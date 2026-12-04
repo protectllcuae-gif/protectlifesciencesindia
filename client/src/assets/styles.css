@@ -919,7 +919,7 @@ h4 { font-size: 16px; font-weight: 600; }
   }
   .ref-hero__stage {
     padding-top: 76px;
-    padding-bottom: clamp(190px, 50vw, 270px);
+    padding-bottom: 18px;
     justify-content: flex-start;
   }
   .ref-hero__clouds {
@@ -927,37 +927,38 @@ h4 { font-size: 16px; font-weight: 600; }
   }
   .ref-hero__landmark {
     display: block;
-    width: 47.5%;
-    height: clamp(200px, 52vw, 310px);
-    bottom: 0;
+    width: 43%;
+    height: clamp(190px, 48vw, 250px);
+    top: auto;
+    bottom: 245px;
   }
   .ref-hero__landmark--dubai {
     left: 0;
-    object-position: 10% bottom;
-    -webkit-mask-image: linear-gradient(90deg, #000 0%, #000 72%, transparent 100%), linear-gradient(180deg, transparent 0%, #000 22%, #000 100%);
+    object-position: 28% bottom;
+    -webkit-mask-image: linear-gradient(90deg, #000 0%, #000 66%, transparent 100%), linear-gradient(180deg, transparent 0%, #000 18%, #000 84%, transparent 100%);
     -webkit-mask-composite: source-in;
-    mask-image: linear-gradient(90deg, #000 0%, #000 72%, transparent 100%), linear-gradient(180deg, transparent 0%, #000 22%, #000 100%);
+    mask-image: linear-gradient(90deg, #000 0%, #000 66%, transparent 100%), linear-gradient(180deg, transparent 0%, #000 18%, #000 84%, transparent 100%);
     mask-composite: intersect;
   }
   .ref-hero__landmark--india {
     right: 0;
-    object-position: 92% bottom;
-    -webkit-mask-image: linear-gradient(270deg, #000 0%, #000 72%, transparent 100%), linear-gradient(180deg, transparent 0%, #000 22%, #000 100%);
+    object-position: 68% bottom;
+    -webkit-mask-image: linear-gradient(270deg, #000 0%, #000 66%, transparent 100%), linear-gradient(180deg, transparent 0%, #000 18%, #000 84%, transparent 100%);
     -webkit-mask-composite: source-in;
-    mask-image: linear-gradient(270deg, #000 0%, #000 72%, transparent 100%), linear-gradient(180deg, transparent 0%, #000 22%, #000 100%);
+    mask-image: linear-gradient(270deg, #000 0%, #000 66%, transparent 100%), linear-gradient(180deg, transparent 0%, #000 18%, #000 84%, transparent 100%);
     mask-composite: intersect;
   }
   .ref-hero__scrim {
     background:
-      linear-gradient(180deg, rgba(4, 19, 15, 0.54) 0%, rgba(4, 19, 15, 0.16) 42%, transparent 62%, transparent 94%, rgba(4, 19, 15, 0.5) 100%);
+      linear-gradient(180deg, rgba(4, 19, 15, 0.54) 0%, rgba(4, 19, 15, 0.12) 34%, transparent 62%, rgba(4, 19, 15, 0.85) 86%, #04130f 100%);
   }
-  .ref-hero__beacon--dubai { left: 2%; width: 140px; height: 220px; }
-  .ref-hero__beacon--india { right: 2%; width: 150px; height: 180px; }
+  .ref-hero__beacon--dubai { left: 2%; top: auto; bottom: 255px; width: 140px; height: 200px; }
+  .ref-hero__beacon--india { right: 2%; top: auto; bottom: 255px; width: 150px; height: 180px; }
   .ref-hero__inner {
     padding-top: 10px;
     padding-bottom: 8px;
   }
-  .ref-hero__route { height: 74px; width: 100%; max-width: 360px; gap: 8px; margin: 2px auto 12px; }
+  .ref-hero__route { height: 74px; width: 100%; max-width: 360px; gap: 8px; margin: 2px auto clamp(175px, 46vw, 220px); }
   .ref-hero__pin-svg { width: 20px; height: 27px; }
   .ref-hero__pin { gap: 5px; }
   .ref-hero__pin span { font-size: 10.5px; letter-spacing: 2.2px; }
