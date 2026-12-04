@@ -1,6 +1,7 @@
-import React, { useEffect, useState } from 'react'
+import React, { useEffect, useState, useMemo } from 'react'
 import { Link, useParams, useOutletContext, useNavigate } from 'react-router-dom'
 import { useProducts } from '../context/ProductContext'
+import { useCampaign } from '../context/CampaignContext'
 import { motion, AnimatePresence } from 'framer-motion'
 import ProductCard from '../components/ProductCard'
 import { Check, ShoppingCart, CreditCard, Star, ShieldCheck, Truck, Award } from 'lucide-react'
@@ -53,41 +54,60 @@ function LoginWall({ onClose }) {
 export default function Product() {
   const { slug } = useParams()
   const navigate  = useNavigate()
-  const [product, setProduct]       = useState(null)
-  const [loading, setLoading]       = useState(true)
   const [addedToCart, setAddedToCart] = useState(false)
   const [showLoginWall, setShowLoginWall] = useState(false)
   const [activeImage, setActiveImage] = useState('')
-  const [relatedProducts, setRelatedProducts] = useState([])
 
   const outletCtx   = useOutletContext()
   const addToCart   = outletCtx?.addToCart
   const currentUser = outletCtx?.currentUser   // ← the logged-in user
 
-  const { products: contextProducts } = useProducts()
+  const { products: contextProducts, loading } = useProducts()
+  const { activePhase, wishlistSlugs, toggleWishlist } = useCampaign()
 
-  useEffect(() => {
-    if (contextProducts && contextProducts.length > 0) {
-      const found = contextProducts.find((p) => p.slug === slug)
-      setProduct(found || null)
-      if (found) {
-        setActiveImage(found.image_url || (found.image_urls && found.image_urls[0]) || '')
-        
-        // Find other products for "You May Also Like"
-        const filtered = contextProducts.filter((p) => p.slug !== slug)
-        // Prioritize products in the same category
-        const sorted = [...filtered].sort((a, b) => {
-          if (a.category === found.category && b.category !== found.category) return -1
-          if (a.category !== found.category && b.category === found.category) return 1
-          return 0
-        })
-        setRelatedProducts(sorted.slice(0, 4))
-      }
-      setLoading(false)
-    }
+  const product = useMemo(() => {
+    if (!contextProducts || contextProducts.length === 0) return null
+    return contextProducts.find((p) => p.slug === slug) || null
   }, [slug, contextProducts])
 
+  const relatedProducts = useMemo(() => {
+    if (!product || !contextProducts) return []
+    const filtered = contextProducts.filter((p) => p.slug !== slug)
+    return [...filtered]
+      .sort((a, b) => {
+        if (a.category === product.category && b.category !== product.category) return -1
+        if (a.category !== product.category && b.category === product.category) return 1
+        return 0
+      })
+      .slice(0, 4)
+  }, [slug, product, contextProducts])
+
+  useEffect(() => {
+    if (product) {
+      setActiveImage(product.image_url || (product.image_urls && product.image_urls[0]) || '')
+    }
+  }, [product])
+
   if (loading) return <div className="message" style={{ padding: '80px 0', textAlign: 'center' }}>Loading product...</div>
+  if (activePhase.hideProducts) {
+    return (
+      <section className="dashboard-page">
+        <div className="dashboard-card" style={{ textAlign: 'center', background: '#080d18', color: '#faf7f0', border: '1px solid rgba(201,168,76,0.4)' }}>
+          <div style={{ fontSize: '44px', marginBottom: '12px' }}>🔒</div>
+          <p style={{ color: '#e8c872', fontSize: '12px', fontWeight: 700, letterSpacing: '0.12em', textTransform: 'uppercase' }}>
+            {activePhase.badge}
+          </p>
+          <h1 style={{ color: '#fff', marginTop: '8px' }}>Formulation Under Wraps</h1>
+          <p style={{ color: 'rgba(250,247,240,0.8)', maxWidth: '460px', margin: '12px auto 24px' }}>
+            {activePhase.id === 'curiosity'
+              ? 'Our products are classified until December 14. Join the VIP list on the home page to unlock the first reveal.'
+              : 'Meet Protect Life Sciences first — full product formulations unlock December 14.'}
+          </p>
+          <Link to="/" className="btn btn-gold">← Return to Preview</Link>
+        </div>
+      </section>
+    )
+  }
   if (!product) return (
     <div className="message" style={{ padding: '80px 0', textAlign: 'center' }}>
       <p>Product not found.</p>
@@ -190,9 +210,21 @@ export default function Product() {
             {cleanSubtitle && <div className="pdp-subtitle-badge">{cleanSubtitle}</div>}
 
             <div className="pdp-price-container">
-              <span className="pdp-price-current">₹{product.price}</span>
-              <span className="pdp-price-original">₹{originalPrice}</span>
-              <span className="pdp-price-discount">20% OFF</span>
+              {activePhase.hidePrices ? (
+                <span className="pdp-price-current" style={{ fontSize: '18px', color: '#8a6d1b' }}>
+                  Launch Price Revealing Dec 20
+                </span>
+              ) : (
+                <>
+                  <span className="pdp-price-current">₹{product.price}</span>
+                  <span className="pdp-price-original">₹{originalPrice}</span>
+                  <span className="pdp-price-discount">
+                    {activePhase.showEarlyRegistration || activePhase.showLaunchLive || activePhase.showUrgency
+                      ? '25% OFF · LAUNCH25'
+                      : '20% OFF'}
+                  </span>
+                </>
+              )}
             </div>
 
             <div className="pdp-certifications">
@@ -229,22 +261,38 @@ export default function Product() {
             )}
 
             <div className="pdp-actions-container">
-              <button
-                className={`pdp-btn pdp-btn--cart ${addedToCart ? 'pdp-btn--added' : ''}`}
-                onClick={handleAddToCart}
-                id="addToCartBtn"
-              >
-                <ShoppingCart size={16} />
-                <span>{addedToCart ? 'Added! ✓' : 'Add to Cart'}</span>
-              </button>
-              <button
-                className="pdp-btn pdp-btn--buy"
-                onClick={handleBuyNow}
-                id="buyNowBtn"
-              >
-                <CreditCard size={16} />
-                <span>Buy Now</span>
-              </button>
+              {activePhase.showWishlistOnly ? (
+                <button
+                  type="button"
+                  className="pdp-btn pdp-btn--cart"
+                  onClick={() => toggleWishlist(product.slug)}
+                >
+                  <span>{wishlistSlugs.includes(product.slug) ? 'Saved to Wishlist ✓' : 'Save to Wishlist +'}</span>
+                </button>
+              ) : !activePhase.allowPurchase ? (
+                <Link to="/" className="pdp-btn pdp-btn--buy" style={{ textDecoration: 'none', justifyContent: 'center' }}>
+                  <span>Register Early for Dec 25 Launch →</span>
+                </Link>
+              ) : (
+                <>
+                  <button
+                    className={`pdp-btn pdp-btn--cart ${addedToCart ? 'pdp-btn--added' : ''}`}
+                    onClick={handleAddToCart}
+                    id="addToCartBtn"
+                  >
+                    <ShoppingCart size={16} />
+                    <span>{addedToCart ? 'Added! ✓' : 'Add to Cart'}</span>
+                  </button>
+                  <button
+                    className="pdp-btn pdp-btn--buy"
+                    onClick={handleBuyNow}
+                    id="buyNowBtn"
+                  >
+                    <CreditCard size={16} />
+                    <span>Buy Now</span>
+                  </button>
+                </>
+              )}
             </div>
 
             {/* Login nudge — shown if not logged in */}

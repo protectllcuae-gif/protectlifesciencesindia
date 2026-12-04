@@ -13,7 +13,12 @@ import {
   FileText,
   Star,
   ArrowLeft,
-  LogOut
+  LogOut,
+  Tag,
+  Award,
+  Layers,
+  Video,
+  Sparkles
 } from 'lucide-react'
 
 // Modular Components
@@ -23,21 +28,34 @@ import CouponManager from '../components/admin/CouponManager'
 import ReviewManager from '../components/admin/ReviewManager'
 import BlogManager from '../components/admin/BlogManager'
 import TeamManager from '../components/admin/TeamManager'
+import OrdersManager from '../components/admin/OrdersManager'
+import CategoriesManager from '../components/admin/CategoriesManager'
+import BrandsManager from '../components/admin/BrandsManager'
+import HeroSlidesManager from '../components/admin/HeroSlidesManager'
+import CelebritiesManager from '../components/admin/CelebritiesManager'
+import CampaignManager from '../components/admin/CampaignManager'
 
 const ADMIN_EMAILS = [
-  'admin@protectgummies.com',
-  'protectlifesciences@gmail.com',
+  ...(import.meta.env.VITE_ADMIN_EMAILS || '')
+    .split(',')
+    .map((e) => e.trim().toLowerCase())
+    .filter(Boolean),
   import.meta.env.VITE_ADMIN_EMAIL?.toLowerCase(),
 ].filter(Boolean)
 
 const NAV_TABS = [
-  { id: 'analytics', label: 'Analytics', icon: BarChart3 },
-  { id: 'products',  label: 'Products',  icon: ShoppingCart },
-  { id: 'orders',    label: 'Orders',    icon: LayoutDashboard },
-  { id: 'coupons',   label: 'Coupons',   icon: Ticket },
-  { id: 'reviews',   label: 'Reviews',   icon: Star },
-  { id: 'blogs',     label: 'Blog',      icon: FileText },
-  { id: 'team',      label: 'Team',      icon: Users },
+  { id: 'analytics',   label: 'Dashboard',   icon: BarChart3 },
+  { id: 'campaign',    label: 'Campaign',    icon: Sparkles },
+  { id: 'products',    label: 'Products',    icon: ShoppingCart },
+  { id: 'orders',      label: 'Orders',      icon: LayoutDashboard },
+  { id: 'categories',  label: 'Categories',  icon: Tag },
+  { id: 'brands',      label: 'Brands',      icon: Award },
+  { id: 'coupons',     label: 'Coupons',     icon: Ticket },
+  { id: 'slides',      label: 'Hero Slides', icon: Layers },
+  { id: 'celebrities', label: 'Celebrities', icon: Video },
+  { id: 'reviews',     label: 'Reviews',     icon: Star },
+  { id: 'blogs',       label: 'Blog',        icon: FileText },
+  { id: 'team',        label: 'Team',        icon: Users },
 ]
 
 export default function Admin() {
@@ -77,20 +95,21 @@ export default function Admin() {
     return () => unsubscribe()
   }, [])
 
+  const fetchOrders = async () => {
+    setOrdersLoading(true)
+    try {
+      const q = query(collection(db, 'orders'), orderBy('createdAt', 'desc'))
+      const snap = await getDocs(q)
+      setOrders(snap.docs.map((d) => ({ id: d.id, ...d.data() })))
+    } catch (err) {
+      console.error(err)
+    } finally {
+      setOrdersLoading(false)
+    }
+  }
+
   useEffect(() => {
     if (!isAdmin || activeTab !== 'orders') return
-    setOrdersLoading(true)
-    const fetchOrders = async () => {
-      try {
-        const q = query(collection(db, 'orders'), orderBy('createdAt', 'desc'))
-        const snap = await getDocs(q)
-        setOrders(snap.docs.map((d) => ({ id: d.id, ...d.data() })))
-      } catch (err) {
-        console.error(err)
-      } finally {
-        setOrdersLoading(false)
-      }
-    }
     fetchOrders()
   }, [isAdmin, activeTab])
 
@@ -373,9 +392,14 @@ export default function Admin() {
             </h1>
             <p className="admin-new-section-subtitle">
               {activeTab === 'analytics' && 'Real-time sales tracking, visitor stats, and catalog performance metrics.'}
+              {activeTab === 'campaign' && 'Select and schedule the Dec 5 – Jan 4 launch campaign timeline live on your storefront.'}
               {activeTab === 'products' && 'Create, edit, and organize Protect catalog items and inventory details.'}
               {activeTab === 'orders' && 'Track and verify customer purchases, delivery status, and order details.'}
+              {activeTab === 'categories' && 'Organize gummy categories, display order, and storefront visibility.'}
+              {activeTab === 'brands' && 'Manage brand lines, partner labels, and accent styling.'}
               {activeTab === 'coupons' && 'Create and manage promotional discounts, customer codes, and special pricing.'}
+              {activeTab === 'slides' && 'Manage homepage hero banners, headlines, and call-to-action links.'}
+              {activeTab === 'celebrities' && 'Manage celebrity and creator endorsements linked to hero products.'}
               {activeTab === 'reviews' && 'Moderate customer testimonials, star ratings, and product feedback.'}
               {activeTab === 'blogs' && 'Write, edit, and publish health, lifestyle, and product knowledge articles.'}
               {activeTab === 'team' && 'Manage administrative permissions, invite dashboard editors, and inspect accounts.'}
@@ -391,12 +415,17 @@ export default function Admin() {
               transition={{ duration: 0.18 }}
             >
               {activeTab === 'analytics' && <AnalyticsDashboard />}
+              {activeTab === 'campaign' && <CampaignManager />}
               {activeTab === 'products' && <ProductManager />}
+              {activeTab === 'categories' && <CategoriesManager />}
+              {activeTab === 'brands' && <BrandsManager />}
               {activeTab === 'coupons' && <CouponManager />}
+              {activeTab === 'slides' && <HeroSlidesManager />}
+              {activeTab === 'celebrities' && <CelebritiesManager />}
               {activeTab === 'reviews' && <ReviewManager />}
               {activeTab === 'blogs' && <BlogManager />}
               {activeTab === 'team' && <TeamManager />}
-              {activeTab === 'orders' && renderOrdersTab()}
+              {activeTab === 'orders' && <OrdersManager orders={orders} loading={ordersLoading} onRefresh={fetchOrders} />}
             </motion.div>
           </AnimatePresence>
         </div>

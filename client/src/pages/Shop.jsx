@@ -1,27 +1,19 @@
-import React, { useEffect, useState } from 'react'
+import React, { useEffect, useState, useMemo } from 'react'
 import { Link } from 'react-router-dom'
 import ProductCard from '../components/ProductCard'
+import CampaignBanner from '../components/CampaignBanner'
 import { useProducts } from '../context/ProductContext'
 import SEO from '../components/SEO'
 
 export default function Shop() {
   const { products: contextProducts, categories: contextCategories, loading } = useProducts()
-  const [filteredProducts, setFilteredProducts] = useState([])
   const [searchQuery, setSearchQuery] = useState('')
   const [selectedCategory, setSelectedCategory] = useState('All')
-  const [categoriesList, setCategoriesList] = useState(['All'])
 
-  useEffect(() => {
-    if (contextProducts) {
-      setFilteredProducts(contextProducts)
-    }
-    if (contextCategories) {
-      setCategoriesList(contextCategories)
-    }
-  }, [contextProducts, contextCategories])
+  const categoriesList = useMemo(() => contextCategories || ['All'], [contextCategories])
 
-  useEffect(() => {
-    if (!contextProducts) return
+  const filteredProducts = useMemo(() => {
+    if (!contextProducts) return []
     let result = contextProducts
     if (selectedCategory !== 'All') {
       result = result.filter((p) => p.category === selectedCategory)
@@ -35,7 +27,7 @@ export default function Shop() {
           (p.full_description && p.full_description.toLowerCase().includes(query))
       )
     }
-    setFilteredProducts(result)
+    return result
   }, [searchQuery, selectedCategory, contextProducts])
 
   useEffect(() => {
@@ -71,6 +63,8 @@ export default function Shop() {
           <p>Explore our complete nutraceutical gummy range for Indian consumers.</p>
         </div>
       </section>
+
+      <CampaignBanner compact />
 
       <div className="section container">
         <div className="search-bar-container">

@@ -1,11 +1,33 @@
-import React, { useEffect, useState, useRef } from 'react'
+import React, { useEffect, useState, useRef, useMemo } from 'react'
 import { Link } from 'react-router-dom'
+import { Calendar, Mail, Gem, Building2, Leaf, Candy, Plane, ArrowRight } from 'lucide-react'
 import ProductCard from '../components/ProductCard'
+import CampaignBanner from '../components/CampaignBanner'
 import { useProducts } from '../context/ProductContext'
+import { useCampaign } from '../context/CampaignContext'
 import SEO from '../components/SEO'
 
+function GoldMapPin({ gradId }) {
+  return (
+    <svg className="ref-hero__pin-svg" viewBox="0 0 28 38" fill="none" aria-hidden="true">
+      <defs>
+        <linearGradient id={gradId} x1="0%" y1="0%" x2="100%" y2="100%">
+          <stop offset="0%" stopColor="#fde68a" />
+          <stop offset="50%" stopColor="#e8c872" />
+          <stop offset="100%" stopColor="#b88928" />
+        </linearGradient>
+      </defs>
+      <path
+        fillRule="evenodd"
+        clipRule="evenodd"
+        d="M14 1C6.82 1 1 6.82 1 14c0 9.1 13 23 13 23s13-13.9 13-23C27 6.82 21.18 1 14 1zm0 8.2a4.8 4.8 0 1 0 0 9.6 4.8 4.8 0 1 0 0-9.6z"
+        fill={`url(#${gradId})`}
+      />
+    </svg>
+  )
+}
+
 export default function Home() {
-  const [featuredProducts, setFeaturedProducts] = useState([])
   const [carouselIndex, setCarouselIndex] = useState(0)
 
   const rawNumber = import.meta.env.VITE_WHATSAPP_NUMBER || '917385060011'
@@ -23,8 +45,12 @@ export default function Home() {
     let targetX = 0, targetY = 0, currentX = 0, currentY = 0, rafId = null
 
     const applyTransform = () => {
-      const scrollOffset = Math.min(window.scrollY, hero.offsetHeight) * 0.08
-      bg.style.transform = `scale(1.1) translate3d(${currentX}px, ${currentY + scrollOffset}px, 0)`
+      if (window.innerWidth <= 900) {
+        bg.style.transform = 'none'
+        return
+      }
+      const scrollOffset = Math.min(window.scrollY, hero.offsetHeight) * 0.04
+      bg.style.transform = `translate3d(${currentX * 0.5}px, ${currentY * 0.5 + scrollOffset}px, 0)`
     }
     const tick = () => {
       currentX += (targetX - currentX) * 0.08
@@ -59,12 +85,22 @@ export default function Home() {
   }, [])
 
   const { products: contextProducts, loading } = useProducts()
+  const { activePhase, registerEmail, registeredEmails } = useCampaign()
+  const [heroEmail, setHeroEmail] = useState('')
+  const [heroJoined, setHeroJoined] = useState(false)
 
-  useEffect(() => {
-    if (contextProducts && contextProducts.length > 0) {
-      const feat = contextProducts.filter((p) => p.is_featured === 1 || p.is_featured === true)
-      setFeaturedProducts(feat.length > 0 ? feat : contextProducts.slice(0, 4))
+  const handleHeroAccess = (e) => {
+    e.preventDefault()
+    if (registerEmail(heroEmail)) {
+      setHeroJoined(true)
+      setHeroEmail('')
     }
+  }
+
+  const featuredProducts = useMemo(() => {
+    if (!contextProducts || contextProducts.length === 0) return []
+    const feat = contextProducts.filter((p) => p.is_featured === 1 || p.is_featured === true)
+    return feat.length > 0 ? feat : contextProducts.slice(0, 4)
   }, [contextProducts])
 
   useEffect(() => {
@@ -107,101 +143,190 @@ export default function Home() {
 
   return (
     <div className="home-wrapper">
-      <SEO 
+      <SEO
         title="Premium Scientific Nutraceutical Gummies"
         description="Discover the science of wellness with Protect Life Sciences. Premium nutraceutical gummies formulated with scientific backing, crafted for taste and health."
         keywords="nutraceutical, gummies, health gummies, stamina gummies, vitamin c, melatonine sleep, garcinia cambogia, protect life sciences"
       />
-      <section className="home-hero is-ready" id="homeHero" ref={heroRef} aria-label="Dubai Skyline Hero">
-        <div className="home-hero__bg" id="heroParallaxBg" ref={bgRef}></div>
-        <div className="home-hero__overlay"></div>
-        <div className="container home-hero__inner">
-          <div className="home-hero__content">
-            <p className="home-hero__eyebrow hero-animate">United Arab Emirates</p>
-            <p className="home-hero__city hero-animate hero-animate--delay-1">Dubai</p>
-            <h1 className="home-hero__title hero-animate hero-animate--delay-2">
-              Protecting Wellness Through <span className="home-hero__title-accent">Quality</span> Gummies
-            </h1>
-            <p className="home-hero__desc hero-animate hero-animate--delay-3">
-              Born in Dubai and trusted across global markets. Premium nutraceutical gummies crafted with
-              pharmaceutical-grade standards for customers in India and beyond.
-            </p>
-            <div className="home-hero__actions hero-animate hero-animate--delay-4">
-              <Link to="/shop" className="home-hero__btn home-hero__btn--primary">
-                Explore Products
-                <span className="home-hero__btn-arrow" aria-hidden="true">→</span>
-              </Link>
-              <Link to="/contact" className="home-hero__btn home-hero__btn--outline">Export Inquiry</Link>
-              <a href={whatsappUrl} target="_blank" rel="noopener noreferrer" className="home-hero__btn home-hero__btn--whatsapp">
-                <span className="home-hero__wa-icon" aria-hidden="true">✆</span>
-                WhatsApp Us
-              </a>
+      <section className="ref-hero is-ready" id="homeHero" ref={heroRef} aria-label="From Dubai to India Launch Hero">
+        <div className="ref-hero__stage">
+          <div className="ref-hero__bg" id="heroParallaxBg" ref={bgRef} aria-hidden="true">
+            <img
+              src="/images/hero-burj-khalifa.jpg"
+              alt=""
+              className="ref-hero__landmark ref-hero__landmark--dubai"
+            />
+            <img
+              src="/images/hero-india-gate.jpg"
+              alt=""
+              className="ref-hero__landmark ref-hero__landmark--india"
+            />
+            <div className="ref-hero__clouds" />
+            <div className="ref-hero__beacon ref-hero__beacon--dubai" />
+            <div className="ref-hero__beacon ref-hero__beacon--india" />
+            <div className="ref-hero__scrim" />
+            <div className="ref-hero__water">
+              <div className="ref-hero__water-shimmer ref-hero__water-shimmer--left" />
+              <div className="ref-hero__water-shimmer ref-hero__water-shimmer--right" />
             </div>
           </div>
-          <div className="home-hero__cards-wrap">
-            {featuredProducts.length > 0 && (
-              <div className="home-hero__carousel" aria-label="Featured products">
-                <div className="home-hero__carousel-track">
-                  {featuredProducts.map((p, index) => (
-                    <Link key={p.id} to={`/product/${p.slug}`}
-                      className={`home-hero__card ${getCarouselCardClass(index)}`}
-                      aria-hidden={getCarouselCardClass(index) !== 'is-active'}
-                    >
-                      <div className="home-hero__card-image"><img src={p.image_url} alt={p.name} /></div>
-                      <div className="home-hero__card-body">
-                        <h2>{p.name}</h2>
-                        <p>{p.category?.toUpperCase() || 'WELLNESS'}</p>
-                      </div>
-                    </Link>
-                  ))}
-                </div>
-                {featuredProducts.length > 1 && (
-                  <div className="home-hero__carousel-controls">
-                    <button type="button" className="home-hero__carousel-btn" onClick={handlePrev} aria-label="Previous product">‹</button>
-                    <div className="home-hero__carousel-dots">
-                      {featuredProducts.map((_, index) => (
-                        <button key={index} type="button"
-                          className={`home-hero__carousel-dot ${index === carouselIndex ? 'is-active' : ''}`}
-                          onClick={() => setCarouselIndex(index)}
-                          aria-label={`Show slide ${index + 1}`}
-                        ></button>
-                      ))}
-                    </div>
-                    <button type="button" className="home-hero__carousel-btn" onClick={handleNext} aria-label="Next product">›</button>
-                  </div>
-                )}
+
+          <div className="container ref-hero__inner">
+            {/* Top Centered Editorial Copy */}
+            <p className="ref-hero__eyebrow hero-animate">FROM DUBAI TO INDIA</p>
+            <h1 className="ref-hero__title hero-animate hero-animate--delay-1">
+              Something <span className="ref-hero__title-italic">Sweet</span>
+              <br />
+              Is Coming.
+            </h1>
+            <p className="ref-hero__subtitle hero-animate hero-animate--delay-2">
+              A delicious new approach to everyday wellness.
+            </p>
+
+            {/* Dubai -> India Dotted Golden Flight Arc */}
+            <div className="ref-hero__route hero-animate hero-animate--delay-2" aria-hidden="true">
+              <div className="ref-hero__pin ref-hero__pin--dubai">
+                <GoldMapPin gradId="goldPinDubai" />
+                <span>DUBAI</span>
               </div>
-            )}
+
+              <div className="ref-hero__arc-wrap">
+                <svg className="ref-hero__arc-svg" viewBox="0 0 400 105" fill="none" preserveAspectRatio="none">
+                  <defs>
+                    <linearGradient id="flightDotGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+                      <stop offset="0%" stopColor="#fde68a" stopOpacity="0.95" />
+                      <stop offset="50%" stopColor="#fffbeb" stopOpacity="1" />
+                      <stop offset="100%" stopColor="#f5c96a" stopOpacity="0.95" />
+                    </linearGradient>
+                    <radialGradient id="flightNodeGlow" cx="50%" cy="50%" r="50%">
+                      <stop offset="0%" stopColor="#ffffff" stopOpacity="1" />
+                      <stop offset="35%" stopColor="#fde68a" stopOpacity="0.95" />
+                      <stop offset="100%" stopColor="#d4af37" stopOpacity="0" />
+                    </radialGradient>
+                    <filter id="flightGlow" x="-20%" y="-40%" width="140%" height="180%">
+                      <feGaussianBlur stdDeviation="2.2" result="blur" />
+                      <feMerge>
+                        <feMergeNode in="blur" />
+                        <feMergeNode in="SourceGraphic" />
+                      </feMerge>
+                    </filter>
+                  </defs>
+                  <path
+                    d="M 10 92 Q 200 -18 390 92"
+                    stroke="url(#flightDotGrad)"
+                    strokeWidth="3.2"
+                    strokeDasharray="0.1 8.5"
+                    strokeLinecap="round"
+                    vectorEffect="non-scaling-stroke"
+                    filter="url(#flightGlow)"
+                  />
+                  <circle cx="10" cy="92" r="9" fill="url(#flightNodeGlow)" />
+                  <circle cx="10" cy="92" r="3" fill="#fffbeb" />
+                  <circle cx="390" cy="92" r="9" fill="url(#flightNodeGlow)" />
+                  <circle cx="390" cy="92" r="3" fill="#fffbeb" />
+                </svg>
+
+                <div className="ref-hero__plane">
+                  <Plane size={28} fill="currentColor" strokeWidth={1.6} />
+                </div>
+              </div>
+
+              <div className="ref-hero__pin ref-hero__pin--india">
+                <GoldMapPin gradId="goldPinIndia" />
+                <span>INDIA</span>
+              </div>
+            </div>
+
+            {/* Launch Date Badge + Email Early Access Bar */}
+            <div className="ref-hero__launch-block hero-animate hero-animate--delay-3">
+              <span className="ref-hero__launch-label">
+                {activePhase.allowPurchase ? 'LAUNCHING IN INDIA' : 'LAUNCHING IN INDIA'}
+              </span>
+              <div className="ref-hero__date-pill">
+                <Calendar size={16} />
+                <span>25.12.2026</span>
+              </div>
+
+              <form className="ref-hero__access-form" onSubmit={handleHeroAccess}>
+                <div className="ref-hero__input-wrap">
+                  <Mail size={16} className="ref-hero__mail-icon" />
+                  <input
+                    type="email"
+                    required
+                    placeholder="Enter your email"
+                    value={heroEmail}
+                    onChange={(e) => setHeroEmail(e.target.value)}
+                    aria-label="Enter your email for early access"
+                  />
+                </div>
+                <button type="submit" className="ref-hero__access-btn">
+                  Get Early Access <ArrowRight size={15} />
+                </button>
+              </form>
+
+              {heroJoined && (
+                <p className="ref-hero__success">
+                  ✓ You're on the VIP list ({registeredEmails.length} early members)!
+                </p>
+              )}
+
+              <p className="ref-hero__micro">
+                Be the first to know, taste and shop Protect.{' '}
+                <Link to="/shop" className="ref-hero__inline-link">Explore Products →</Link>
+              </p>
+            </div>
           </div>
         </div>
 
-        {/* Scroll Hint — inside hero so position:absolute works */}
-        <div className="home-hero__scroll-hint" aria-hidden="true">
-          <span>Scroll</span>
-          <div className="home-hero__scroll-mouse">
-            <div className="home-hero__scroll-dot" />
+        {/* Bottom 4 Brand Pillars */}
+        <div className="ref-hero__pillars-wrap">
+          <div className="container ref-hero__pillars">
+            <div className="ref-hero__pillar">
+              <Gem size={22} />
+              <span>Under techincal guidence from<br />USA team</span>
+            </div>
+            <div className="ref-hero__pillar">
+              <Building2 size={22} />
+              <span>Global wellness<br />Standards</span>
+            </div>
+            <div className="ref-hero__pillar">
+              <Leaf size={22} />
+              <span>Everyday Nutrition</span>
+            </div>
+            <div className="ref-hero__pillar">
+              <Candy size={22} />
+              <span>In a Delicious<br />Gummy Format</span>
+            </div>
           </div>
         </div>
       </section>
 
+      <CampaignBanner />
+
       <section className="trust-bar">
         <div className="trust-marquee">
           <div className="trust-marquee__track">
-            <span className="trust-marquee__item">◆ Orders above ₹999 across India</span>
+            <span className="trust-marquee__item">◆ International Brand · Made in the UAE</span>
+            <span className="trust-marquee__item">◆ Everyday Wellness · Delicious Gummy Format</span>
             <span className="trust-marquee__item">◆ WHO-GMP certified · USFDA standards</span>
-            <span className="trust-marquee__item">◆ Born in Dubai · Exported to 20+ countries</span>
-            <span className="trust-marquee__item">◆ Pharma-grade gummies — pure science, delicious</span>
-            <span className="trust-marquee__item">◆ Orders above ₹999 across India</span>
+            <span className="trust-marquee__item">◆ Free shipping above ₹999 across India</span>
+            <span className="trust-marquee__item">◆ International Brand · Made in the UAE</span>
+            <span className="trust-marquee__item">◆ Everyday Wellness · Delicious Gummy Format</span>
             <span className="trust-marquee__item">◆ WHO-GMP certified · USFDA standards</span>
-            <span className="trust-marquee__item">◆ Born in Dubai · Exported to 20+ countries</span>
-            <span className="trust-marquee__item">◆ Pharma-grade gummies — pure science, delicious</span>
+            <span className="trust-marquee__item">◆ Free shipping above ₹999 across India</span>
           </div>
         </div>
       </section>
 
       <section className="section container">
         <div className="section-head">
-          <h2>Featured Products</h2>
+          <h2>
+            {activePhase.hideProducts
+              ? 'Formulations Under Wraps'
+              : activePhase.showHeroContent
+                ? 'Hero Products & Best Sellers'
+                : 'Featured Products'}
+          </h2>
           <Link to="/shop" className="text-link">View all products</Link>
         </div>
         {loading ? (
@@ -252,6 +377,27 @@ export default function Home() {
           <p>New formulations and exciting products launching soon!</p>
         </div>
       </section>
+
+      {activePhase.showHeroContent && (
+        <section className="section container" style={{ paddingTop: '10px' }}>
+          <div className="section-head">
+            <h2>Science &amp; Wellness Content Hub (Jan 1 – 4)</h2>
+          </div>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '18px' }}>
+            {[
+              { tag: 'Best Seller Guide', title: 'Why Elemental Magnesium 220mg Supports Deeper Sleep & Recovery', slug: 'magnesium' },
+              { tag: 'Weight Management', title: 'Garcinia Cambogia vs. ACV Gummies: Building Your Daily Routine', slug: 'garcinia-cambogia' },
+              { tag: 'Family Wellness', title: 'Inside Our Sugar-Free, Pharma-Grade Kids Multivitamin Formula', slug: 'kids-multivitamin' },
+            ].map((post) => (
+              <article key={post.slug} style={{ background: '#fff', borderRadius: '14px', padding: '20px', border: '1px solid rgba(26,26,26,0.1)' }}>
+                <span style={{ fontSize: '11px', fontWeight: 700, color: '#2d6a4f', textTransform: 'uppercase' }}>{post.tag}</span>
+                <h3 style={{ fontFamily: "'Cormorant Garamond', serif", fontSize: '21px', margin: '8px 0 12px' }}>{post.title}</h3>
+                <Link to={`/product/${post.slug}`} className="text-link" style={{ fontSize: '13px' }}>Explore Hero Product →</Link>
+              </article>
+            ))}
+          </div>
+        </section>
+      )}
 
       <section className="cta-band">
         <div className="container cta-wrap">

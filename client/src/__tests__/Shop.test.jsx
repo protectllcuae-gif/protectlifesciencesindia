@@ -3,6 +3,9 @@ import { BrowserRouter } from 'react-router-dom'
 import { vi } from 'vitest'
 import Shop from '../pages/Shop'
 
+vi.mock('../firebase', () => ({ db: {}, auth: { onAuthStateChanged: () => () => {} } }))
+vi.mock('firebase/firestore', () => ({ doc: vi.fn(), onSnapshot: vi.fn(() => () => {}), setDoc: vi.fn() }))
+
 vi.mock('../context/ProductContext', () => ({
   useProducts: () => ({
     products: [
@@ -32,6 +35,6 @@ describe('Shop page', () => {
 
     await waitFor(() => expect(screen.getByRole('link', { name: /Immune Gummies/i })).toBeInTheDocument())
     expect(screen.getByRole('img', { name: /Immune Gummies/i })).toBeInTheDocument()
-    expect(screen.getByText(/INR 49/i)).toBeInTheDocument()
+    expect(screen.getByText(/₹49/)).toBeInTheDocument()
   })
 })

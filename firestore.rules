@@ -74,6 +74,33 @@ service cloud.firestore {
       allow write: if isAuthenticated();
     }
 
+    // Storefront settings (e.g. launch campaign timeline)
+    match /settings/{docId} {
+      allow read: if true;
+      allow write: if isAuthenticated();
+    }
+
+    // Dynamic storefront categories, brands, hero slides, and endorsements
+    match /categories/{categoryId} {
+      allow read: if true;
+      allow write: if isAuthenticated();
+    }
+
+    match /brands/{brandId} {
+      allow read: if true;
+      allow write: if isAuthenticated();
+    }
+
+    match /heroSlides/{slideId} {
+      allow read: if true;
+      allow write: if isAuthenticated();
+    }
+
+    match /celebrities/{celebId} {
+      allow read: if true;
+      allow write: if isAuthenticated();
+    }
+
   }
 }
 

@@ -7,6 +7,15 @@ export default defineConfig({
   // Vercel: env vars are injected at build time by Vercel — envDir is irrelevant
   envDir: path.resolve(__dirname, '..'),
   plugins: [react()],
+  server: {
+    allowedHosts: ['.lhr.life', 'localhost'],
+    proxy: {
+      '/api': {
+        target: 'http://localhost:3000',
+        changeOrigin: true,
+      },
+    },
+  },
   build: {
     outDir: 'dist',
     rollupOptions: {

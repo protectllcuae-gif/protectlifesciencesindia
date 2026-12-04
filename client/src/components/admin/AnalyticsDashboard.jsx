@@ -1,29 +1,85 @@
 import React, { useEffect, useState } from 'react'
 import { db } from '../../firebase'
 import { collection, getDocs, query, orderBy } from 'firebase/firestore'
+import { TrendingUp, ShoppingBag, Package, Clock } from 'lucide-react'
 
 export default function AnalyticsDashboard() {
-  const [stats, setStats] = useState({ orders: 0, revenue: 0, products: 0, enquiries: 0 })
+  const [stats, setStats] = useState({
+    orders: 0,
+    revenue: 0,
+    products: 0,
+    pendingOrders: 0,
+  })
   const [recentOrders, setRecentOrders] = useState([])
+  const [revenueSeries, setRevenueSeries] = useState([])
+  const [categorySales, setCategorySales] = useState([])
+  const [topProducts, setTopProducts] = useState([])
   const [loading, setLoading] = useState(true)
 
   useEffect(() => {
     const fetchData = async () => {
       try {
-        const [ordersSnap, productsSnap, enquiriesSnap] = await Promise.all([
+        const [ordersSnap, productsSnap] = await Promise.all([
           getDocs(query(collection(db, 'orders'), orderBy('createdAt', 'desc'))),
           getDocs(collection(db, 'products')),
-          getDocs(collection(db, 'enquiries')),
         ])
+
         const orderDocs = ordersSnap.docs.map((d) => ({ id: d.id, ...d.data() }))
-        const revenue = orderDocs.reduce((sum, o) => sum + (o.status === 'paid' ? (o.total || o.totalAmount || 0) : 0), 0)
+        const productDocs = productsSnap.docs.map((d) => ({ id: d.id, ...d.data() }))
+
+        const validOrders = orderDocs.filter((o) => String(o.status || '').toLowerCase() !== 'cancelled')
+        const revenue = validOrders.reduce((sum, o) => sum + (Number(o.total || o.totalAmount) || 0), 0)
+        const pendingOrders = orderDocs.filter((o) => String(o.status || 'pending').toLowerCase() === 'pending').length
+
+        const dayMap = new Map()
+        for (let i = 6; i >= 0; i -= 1) {
+          const d = new Date()
+          d.setDate(d.getDate() - i)
+          const key = d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short' })
+          dayMap.set(key, 0)
+        }
+        validOrders.forEach((o) => {
+          const dt = o.createdAt?.toDate ? o.createdAt.toDate() : o.updatedAt ? new Date(o.updatedAt) : null
+          if (!dt || Number.isNaN(dt.getTime())) return
+          const key = dt.toLocaleDateString('en-IN', { day: '2-digit', month: 'short' })
+          if (dayMap.has(key)) {
+            dayMap.set(key, dayMap.get(key) + (Number(o.total || o.totalAmount) || 0))
+          }
+        })
+        setRevenueSeries(Array.from(dayMap.entries()).map(([date, amount]) => ({ date, amount })))
+
+        const catCounts = new Map()
+        const prodCounts = new Map()
+        validOrders.forEach((o) => {
+          ;(o.items || []).forEach((item) => {
+            const qty = Number(item.quantity) || 1
+            const cat = item.category || 'Wellness'
+            catCounts.set(cat, (catCounts.get(cat) || 0) + qty)
+            const name = item.name || item.slug || 'Product'
+            prodCounts.set(name, (prodCounts.get(name) || 0) + qty)
+          })
+        })
+
+        setCategorySales(
+          Array.from(catCounts.entries())
+            .map(([category, count]) => ({ category, count }))
+            .sort((a, b) => b.count - a.count)
+            .slice(0, 5)
+        )
+        setTopProducts(
+          Array.from(prodCounts.entries())
+            .map(([name, count]) => ({ name, count }))
+            .sort((a, b) => b.count - a.count)
+            .slice(0, 5)
+        )
+
         setStats({
           orders: orderDocs.length,
           revenue,
-          products: productsSnap.size,
-          enquiries: enquiriesSnap.size,
+          products: productDocs.length,
+          pendingOrders,
         })
-        setRecentOrders(orderDocs.slice(0, 8))
+        setRecentOrders(orderDocs.slice(0, 6))
       } catch (err) {
         console.error(err)
       } finally {
@@ -33,82 +89,139 @@ export default function AnalyticsDashboard() {
     fetchData()
   }, [])
 
-  const statCards = [
-    { label: 'Total Orders',    value: stats.orders,                        change: '+12% this month', positive: true  },
-    { label: 'Total Revenue',   value: `₹${stats.revenue.toLocaleString()}`, change: '+18% this month', positive: true  },
-    { label: 'Products Listed', value: stats.products,                      change: 'In catalog',      positive: true  },
-    { label: 'Enquiries',       value: stats.enquiries,                     change: 'New leads',       positive: true  },
+  const kpis = [
+    { label: 'Gross Revenue', value: `₹${stats.revenue.toLocaleString('en-IN')}`, icon: TrendingUp },
+    { label: 'Total Orders', value: stats.orders, icon: ShoppingBag },
+    { label: 'Catalog Size', value: stats.products, icon: Package },
+    { label: 'Pending Orders', value: stats.pendingOrders, icon: Clock },
   ]
+
+  const maxRevenue = Math.max(...revenueSeries.map((d) => d.amount), 1)
+  const maxCatCount = Math.max(...categorySales.map((c) => c.count), 1)
+
+  if (loading) {
+    return <div className="admin-new-empty-msg">Loading analytics...</div>
+  }
 
   return (
     <div>
-      <div className="admin-main__header">
-        <div>
-          <h1 className="admin-main__title">Analytics</h1>
-          <p className="admin-main__subtitle">Business intelligence overview</p>
+      <div className="admin-stats-grid">
+        {kpis.map((kpi) => {
+          const Icon = kpi.icon
+          return (
+            <div key={kpi.label} className="admin-stat-card" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
+              <div>
+                <div className="admin-stat-card__label">{kpi.label}</div>
+                <div className="admin-stat-card__value">{kpi.value}</div>
+              </div>
+              <div style={{ width: '38px', height: '38px', borderRadius: '10px', background: 'rgba(16, 185, 129, 0.14)', color: '#10B981', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                <Icon size={18} />
+              </div>
+            </div>
+          )
+        })}
+      </div>
+
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 280px), 1fr))', gap: '20px' }}>
+        <div className="admin-panel" style={{ marginBottom: 0 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
+            <h3 className="admin-panel__title" style={{ marginBottom: 0, borderBottom: 'none', paddingBottom: 0 }}>Revenue Trend (Last 7 Days)</h3>
+            <span style={{ fontSize: '11px', color: '#10B981', fontWeight: 700 }}>INR</span>
+          </div>
+          <div style={{ height: '160px', display: 'flex', alignItems: 'flex-end', gap: '10px', borderBottom: '1px solid rgba(16, 185, 129, 0.2)', paddingBottom: '8px' }}>
+            {revenueSeries.map((d) => {
+              const pct = Math.max(8, (d.amount / maxRevenue) * 100)
+              return (
+                <div key={d.date} style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '6px', height: '100%', justifyContent: 'flex-end' }}>
+                  <span style={{ fontSize: '10px', color: '#a0beb0', fontWeight: 600 }}>
+                    {d.amount > 0 ? `₹${d.amount.toLocaleString('en-IN')}` : ''}
+                  </span>
+                  <div
+                    style={{
+                      width: '100%',
+                      maxWidth: '28px',
+                      height: `${pct}%`,
+                      borderRadius: '6px 6px 0 0',
+                      background: 'linear-gradient(180deg, #e8c872 0%, #10B981 100%)',
+                    }}
+                  />
+                  <span style={{ fontSize: '10px', color: '#a0beb0', fontWeight: 700 }}>{d.date}</span>
+                </div>
+              )
+            })}
+          </div>
+        </div>
+
+        <div className="admin-panel" style={{ marginBottom: 0 }}>
+          <h3 className="admin-panel__title">Category Sales Distribution</h3>
+          {categorySales.length === 0 ? (
+            <p className="admin-new-empty-msg">No order items recorded yet.</p>
+          ) : (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+              {categorySales.map((c) => (
+                <div key={c.category}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '12.5px', marginBottom: '5px', color: '#e2ede8' }}>
+                    <strong>{c.category}</strong>
+                    <span style={{ color: '#a0beb0' }}>{c.count} units</span>
+                  </div>
+                  <div style={{ height: '8px', borderRadius: '999px', background: '#04140e', overflow: 'hidden' }}>
+                    <div
+                      style={{
+                        width: `${(c.count / maxCatCount) * 100}%`,
+                        height: '100%',
+                        background: 'linear-gradient(90deg, #10B981, #e8c872)',
+                      }}
+                    />
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       </div>
 
-      {loading ? (
-        <div className="spinner"></div>
-      ) : (
-        <>
-          <div className="admin-stats-grid">
-            {statCards.map((card) => (
-              <div key={card.label} className="admin-stat-card">
-                <div className="admin-stat-card__label">{card.label}</div>
-                <div className="admin-stat-card__value">{card.value}</div>
-                <div className={`admin-stat-card__change ${card.positive ? 'positive' : 'negative'}`}>
-                  {card.change}
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 280px), 1fr))', gap: '20px', marginTop: '20px' }}>
+        <div className="admin-panel" style={{ marginBottom: 0 }}>
+          <h3 className="admin-panel__title">Recent Orders</h3>
+          {recentOrders.length === 0 ? (
+            <p className="admin-new-empty-msg">No orders yet.</p>
+          ) : (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+              {recentOrders.map((ord) => (
+                <div key={ord.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', paddingBottom: '10px', borderBottom: '1px solid rgba(16, 185, 129, 0.12)' }}>
+                  <div>
+                    <strong style={{ fontSize: '13px', color: '#10B981' }}>#{ord.id.slice(-6).toUpperCase()}</strong>
+                    <div style={{ fontSize: '12px', color: '#a0beb0' }}>{ord.name || ord.customerName || 'Customer'}</div>
+                  </div>
+                  <div style={{ textAlign: 'right' }}>
+                    <strong style={{ fontSize: '13.5px', color: '#ffffff' }}>₹{(ord.total || 0).toLocaleString('en-IN')}</strong>
+                    <div style={{ fontSize: '11px', color: '#e8c872' }}>{ord.status || 'Pending'}</div>
+                  </div>
                 </div>
-              </div>
-            ))}
-          </div>
+              ))}
+            </div>
+          )}
+        </div>
 
-          <div className="admin-panel">
-            <h2 className="admin-panel__title">Recent Orders</h2>
-            {recentOrders.length === 0 ? (
-              <p style={{ color: 'rgba(255,255,255,0.35)', textAlign: 'center', padding: '32px 0' }}>No orders yet.</p>
-            ) : (
-              <div className="admin-table-wrap">
-                <table className="admin-table">
-                  <thead>
-                    <tr>
-                      <th>Order ID</th>
-                      <th>Customer</th>
-                      <th>Amount</th>
-                      <th>City</th>
-                      <th>Status</th>
-                      <th>Date</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {recentOrders.map((order) => (
-                      <tr key={order.id}>
-                        <td><strong style={{ color: '#e8c872' }}>#{order.id.slice(-6).toUpperCase()}</strong></td>
-                        <td>
-                          <div style={{ color: '#e6edf3', fontSize: '13px' }}>{order.name || order.customerName || '—'}</div>
-                          <div style={{ color: 'rgba(255,255,255,0.35)', fontSize: '11px' }}>{order.email || ''}</div>
-                        </td>
-                        <td><strong style={{ color: '#e6edf3' }}>₹{(order.total || order.totalAmount || 0).toLocaleString()}</strong></td>
-                        <td style={{ color: 'rgba(255,255,255,0.6)' }}>{order.city || '—'}</td>
-                        <td>
-                          <span className={`admin-badge ${order.status === 'paid' ? 'admin-badge--green' : order.status === 'unpaid' ? 'admin-badge--red' : 'admin-badge--yellow'}`}>
-                            {order.status || 'pending'}
-                          </span>
-                        </td>
-                        <td style={{ color: 'rgba(255,255,255,0.4)', fontSize: '12px' }}>
-                          {order.createdAt?.toDate?.()?.toLocaleDateString('en-IN') || '—'}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </div>
-        </>
-      )}
+        <div className="admin-panel" style={{ marginBottom: 0 }}>
+          <h3 className="admin-panel__title">Top Selling Gummies</h3>
+          {topProducts.length === 0 ? (
+            <p className="admin-new-empty-msg">No product sales recorded yet.</p>
+          ) : (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+              {topProducts.map((p, idx) => (
+                <div key={p.name} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', paddingBottom: '10px', borderBottom: '1px solid rgba(16, 185, 129, 0.12)' }}>
+                  <span style={{ fontSize: '13px', color: '#e2ede8' }}>
+                    <strong style={{ color: '#e8c872', marginRight: '8px' }}>#{idx + 1}</strong>
+                    {p.name}
+                  </span>
+                  <strong style={{ fontSize: '12.5px', color: '#10B981' }}>{p.count} sold</strong>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
     </div>
   )
 }

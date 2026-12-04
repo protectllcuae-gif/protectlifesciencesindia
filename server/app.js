@@ -1,8 +1,10 @@
 const path = require('path')
 const fs = require('fs')
+require('dotenv').config({ path: path.resolve(__dirname, '..', '.env') })
 const express = require('express')
 const session = require('express-session')
 const db = require('./db')
+const checkoutRoutes = require('./routes/checkout')
 
 const app = express()
 const PORT = process.env.PORT || 3000
@@ -32,6 +34,11 @@ app.use(
     },
   })
 )
+
+app.use('/api', checkoutRoutes)
+app.get('/api/health', (req, res) => {
+  res.json({ ok: true, service: 'protect-life-sciences-server' })
+})
 
 const clientDist = path.join(__dirname, '..', 'client', 'dist')
 if (fs.existsSync(clientDist)) {
