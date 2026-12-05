@@ -31,12 +31,13 @@ export default function Footer() {
         </div>
 
         <div className="footer__col">
-          <h4>Customer</h4>
+          <h4>Customer &amp; Policies</h4>
           <Link to="/dashboard">My Account</Link>
           <Link to="/cart">Cart</Link>
           <Link to="/checkout">Checkout</Link>
-          <Link to="/login">Login / Sign Up</Link>
-          <Link to="/login?tab=admin">Admin Login</Link>
+          <Link to="/privacy-policy">Privacy Policy</Link>
+          <Link to="/terms">Terms &amp; Conditions</Link>
+          <Link to="/refund-policy">Shipping &amp; Refunds</Link>
         </div>
 
         <div className="footer__col">

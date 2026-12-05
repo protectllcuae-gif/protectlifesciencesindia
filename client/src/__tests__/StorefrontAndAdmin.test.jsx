@@ -5,6 +5,7 @@ import { CampaignProvider } from '../context/CampaignContext'
 import Product from '../pages/Product'
 import Checkout from '../pages/Checkout'
 import Admin from '../pages/Admin'
+import SEO from '../components/SEO'
 
 vi.mock('../firebase', () => ({
   auth: {
@@ -29,6 +30,7 @@ vi.mock('firebase/storage', () => ({
 
 vi.mock('firebase/firestore', () => ({
   collection: vi.fn(),
+  getDoc: vi.fn(() => Promise.resolve({ exists: () => false })),
   getDocs: vi.fn(() => Promise.resolve({ docs: [], size: 0 })),
   query: vi.fn(),
   orderBy: vi.fn(),
@@ -178,5 +180,35 @@ describe('Product, Checkout & Admin End-to-End Logic', () => {
       expect(screen.getByRole('button', { name: new RegExp(`^${label}$`, 'i') })).toBeInTheDocument()
     }
     unmount()
+  })
+
+  it('supports guest checkout without hook errors and strips query params from canonical SEO', async () => {
+    window.history.pushState({}, '', '/checkout?fbclid=meta123&utm_source=fb')
+    render(
+      <MemoryRouter initialEntries={['/checkout']}>
+        <SEO title="Checkout" />
+        <Routes>
+          <Route
+            element={
+              <MockOutlet
+                context={{
+                  currentUser: null,
+                  cart: [{ id: 'magnesium', slug: 'magnesium', name: 'Magnesium Gummies', price: 1000, quantity: 1 }],
+                  clearCart: vi.fn(),
+                }}
+              />
+            }
+          >
+            <Route path="/checkout" element={<Checkout />} />
+          </Route>
+        </Routes>
+      </MemoryRouter>
+    )
+
+    await waitFor(() =>
+      expect(screen.getByText(/Pay Online via Razorpay/i)).toBeInTheDocument()
+    )
+    const canonical = document.querySelector('link[rel="canonical"]')
+    expect(canonical?.getAttribute('href')).toBe(`${window.location.origin}/checkout`)
   })
 })

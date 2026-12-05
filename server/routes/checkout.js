@@ -46,6 +46,96 @@ router.get('/config/razorpay-key', (req, res) => {
   res.json({ keyId, configured: Boolean(keyId && keySecret) })
 })
 
+async function lookupFirestoreCoupon(code) {
+  const projectId = process.env.FIREBASE_PROJECT_ID || process.env.VITE_FIREBASE_PROJECT_ID
+  if (!projectId || !code) return null
+  try {
+    const endpoint = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(projectId)}/databases/(default)/documents:runQuery`
+    const controller = new AbortController()
+    const timer = setTimeout(() => controller.abort(), 3500)
+    const res = await fetch(endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      signal: controller.signal,
+      body: JSON.stringify({
+        structuredQuery: {
+          from: [{ collectionId: 'coupons' }],
+          where: {
+            fieldFilter: {
+              field: { fieldPath: 'code' },
+              op: 'EQUAL',
+              value: { stringValue: code },
+            },
+          },
+          limit: 1,
+        },
+      }),
+    })
+    clearTimeout(timer)
+    if (!res.ok) return null
+    const rows = await res.json()
+    const docData = Array.isArray(rows) ? rows.find((r) => r.document)?.document : null
+    if (!docData || !docData.fields) return null
+    const f = docData.fields
+    const active = f.active?.booleanValue !== false
+    if (!active) return null
+    return {
+      code,
+      type: f.type?.stringValue || 'percentage',
+      discount: Number(f.discount?.integerValue ?? f.discount?.doubleValue ?? 0),
+      minOrder: Number(f.minOrder?.integerValue ?? f.minOrder?.doubleValue ?? 0),
+    }
+  } catch {
+    return null
+  }
+}
+
+async function calculateCheckoutTotals(cart, couponCode, catalog, couponOverride = null) {
+  if (!Array.isArray(cart) || cart.length === 0) {
+    throw new Error('Invalid or empty cart')
+  }
+
+  let subtotal = 0
+  for (const item of cart) {
+    const qty = Number(item.quantity)
+    if (!Number.isInteger(qty) || qty <= 0 || qty > 100) {
+      throw new Error('Invalid item quantity')
+    }
+    const catalogMatch = catalog.find(
+      (p) => p.id === item.id || p.slug === item.slug || p.id === item.productId
+    )
+    if (!catalogMatch) {
+      throw new Error(`Unknown product SKU: ${item.slug || item.id || item.name || 'invalid'}`)
+    }
+    subtotal += Number(catalogMatch.price) * qty
+  }
+
+  let discount = 0
+  if (couponCode && typeof couponCode === 'string') {
+    const normalized = couponCode.trim().toUpperCase()
+    if (normalized === 'LAUNCH25') {
+      discount = Math.round(subtotal * 0.25)
+    } else if (normalized === 'PROTECT10') {
+      discount = Math.round(subtotal * 0.1)
+    } else {
+      const dynamicCoupon = couponOverride || (await lookupFirestoreCoupon(normalized))
+      if (dynamicCoupon && (!dynamicCoupon.minOrder || subtotal >= dynamicCoupon.minOrder)) {
+        discount =
+          dynamicCoupon.type === 'fixed'
+            ? Math.min(subtotal, Math.max(0, Number(dynamicCoupon.discount) || 0))
+            : Math.round(subtotal * (Math.max(0, Number(dynamicCoupon.discount) || 0) / 100))
+      }
+    }
+  }
+
+  const shipping = subtotal >= 999 ? 0 : 99
+  const amount = Math.max(0, subtotal + shipping - discount)
+  if (amount <= 0 || amount > 1_000_000) {
+    throw new Error('Calculated amount out of valid range')
+  }
+  return { subtotal, discount, shipping, amount }
+}
+
 /**
  * POST /api/checkout/razorpay
  * Recalculates cart amount on the server and creates a Razorpay order.
@@ -63,43 +153,13 @@ router.post('/checkout/razorpay', async (req, res) => {
     }
 
     const catalog = await loadCatalogProducts()
-    let subtotal = 0
-
-    for (const item of cart) {
-      const qty = Number(item.quantity) || 1
-      if (qty <= 0) {
-        return res.status(400).json({ error: 'Invalid item quantity' })
-      }
-      const catalogMatch = catalog.find(
-        (p) => p.id === item.id || p.slug === item.slug || p.id === item.productId
-      )
-      if (!catalogMatch) {
-        return res.status(400).json({ error: `Unknown product SKU: ${item.slug || item.id || item.name || 'invalid'}` })
-      }
-      const unitPrice = Number(catalogMatch.price)
-      if (!unitPrice || Number.isNaN(unitPrice) || unitPrice <= 0) {
-        return res.status(400).json({ error: `Invalid product price for ${item.name || item.slug || item.id}` })
-      }
-      subtotal += unitPrice * qty
+    let totals
+    try {
+      totals = await calculateCheckoutTotals(cart, couponCode, catalog)
+    } catch (validationError) {
+      return res.status(400).json({ error: validationError.message })
     }
-
-    // Built-in launch coupon support (LAUNCH25 = 25% off)
-    let discount = 0
-    if (couponCode && typeof couponCode === 'string') {
-      const normalized = couponCode.trim().toUpperCase()
-      if (normalized === 'LAUNCH25') {
-        discount = Math.round(subtotal * 0.25)
-      } else if (normalized === 'PROTECT10') {
-        discount = Math.round(subtotal * 0.10)
-      }
-    }
-
-    const shipping = subtotal >= 999 ? 0 : 99
-    const amount = Math.max(0, subtotal + shipping - discount)
-
-    if (amount <= 0 || amount > 1_000_000) {
-      return res.status(400).json({ error: 'Calculated amount out of valid range' })
-    }
+    const { subtotal, shipping, discount, amount } = totals
 
     const key_id = process.env.RAZORPAY_KEY_ID || process.env.VITE_RAZORPAY_KEY_ID
     const key_secret = process.env.RAZORPAY_KEY_SECRET
@@ -161,7 +221,12 @@ router.post('/checkout/verify', (req, res) => {
       .update(body)
       .digest('hex')
 
-    const isAuthentic = expectedSignature === razorpay_signature
+    const expectedBuf = Buffer.from(expectedSignature, 'hex')
+    const signatureBuf = Buffer.from(String(razorpay_signature), 'hex')
+    const isAuthentic =
+      expectedBuf.length > 0 &&
+      expectedBuf.length === signatureBuf.length &&
+      crypto.timingSafeEqual(expectedBuf, signatureBuf)
     if (!isAuthentic) {
       return res.status(400).json({
         status: 'failed',
@@ -181,5 +246,10 @@ router.post('/checkout/verify', (req, res) => {
     return res.status(500).json({ error: error.message || 'Failed to verify signature.' })
   }
 })
+
+router.helpers = {
+  checkRateLimit,
+  calculateCheckoutTotals,
+}
 
 module.exports = router

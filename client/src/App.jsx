@@ -22,10 +22,30 @@ export default function App() {
   }, [location.pathname])
 
   useEffect(() => {
-    const unsubscribe = auth.onAuthStateChanged((user) => {
+    const unsubscribe = auth.onAuthStateChanged(async (user) => {
       setCurrentUser(user)
       if (user) {
-        setUserRole(localStorage.getItem('userRole') || 'customer')
+        let resolvedRole = 'customer'
+        const emailLower = user.email?.toLowerCase()
+        if (
+          emailLower === 'admin@protectgummies.com' ||
+          emailLower === 'protectlifesciences@gmail.com' ||
+          (import.meta.env.VITE_ADMIN_EMAIL && emailLower === import.meta.env.VITE_ADMIN_EMAIL.toLowerCase())
+        ) {
+          resolvedRole = 'admin'
+        } else {
+          try {
+            const [{ db }, { doc, getDoc }] = await Promise.all([
+              import('./firebase'),
+              import('firebase/firestore'),
+            ])
+            const snap = await getDoc(doc(db, 'admins', user.uid))
+            if (snap.exists()) resolvedRole = 'admin'
+          } catch {
+            // default cleanly to customer
+          }
+        }
+        setUserRole(resolvedRole)
       } else {
         setUserRole(null)
         localStorage.removeItem('userRole')

@@ -27,14 +27,21 @@ export default function SEO({ title, description, keywords, canonical }) {
     }
     metaKeywords.setAttribute('content', keywords || 'nutraceutical, gummies, vitamin c, garcinia cambogia, health gummies, stamina gummies, melatonin sleep')
 
-    // 4. Update Canonical Link
+    // 4. Update Canonical Link (strip tracking query parameters such as fbclid / utm_*)
+    const cleanUrl =
+      canonical ||
+      (typeof window !== 'undefined'
+        ? `${window.location.origin}${window.location.pathname}`
+        : '')
     let linkCanonical = document.querySelector('link[rel="canonical"]')
     if (!linkCanonical) {
       linkCanonical = document.createElement('link')
       linkCanonical.setAttribute('rel', 'canonical')
       document.head.appendChild(linkCanonical)
     }
-    linkCanonical.setAttribute('href', canonical || window.location.href)
+    if (cleanUrl) {
+      linkCanonical.setAttribute('href', cleanUrl)
+    }
 
   }, [title, description, keywords, canonical])
 

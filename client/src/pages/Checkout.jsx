@@ -11,6 +11,7 @@ function loadRazorpayScript() {
     }
     const script = document.createElement('script')
     script.src = 'https://checkout.razorpay.com/v1/checkout.js'
+    script.async = true
     script.onload = () => resolve(true)
     script.onerror = () => resolve(false)
     document.body.appendChild(script)
@@ -21,25 +22,6 @@ import { getAttribution, trackInitiateCheckout, trackPurchase } from '../utils/t
 
 export default function Checkout() {
   const { cart, clearCart, currentUser } = useOutletContext() || { cart: [] }
-
-  /* ── Auth guard ── */
-  if (!currentUser) {
-    return (
-      <section className="auth-guard-page">
-        <div className="auth-guard-card">
-          <div className="auth-guard-icon">🔐</div>
-          <h1 className="auth-guard-title">Sign In to Checkout</h1>
-          <p className="auth-guard-desc">
-            You need to be signed in to complete your purchase. It only takes 30 seconds to create a free account!
-          </p>
-          <div className="auth-guard-actions">
-            <Link to="/login" className="auth-guard-btn auth-guard-btn--primary">Sign In / Create Account</Link>
-            <Link to="/cart" className="auth-guard-btn auth-guard-btn--ghost">← Back to Cart</Link>
-          </div>
-        </div>
-      </section>
-    )
-  }
 
   const [form, setForm] = useState({
     name: currentUser?.displayName || '',
@@ -54,12 +36,23 @@ export default function Checkout() {
   const [razorpayConfig, setRazorpayConfig] = useState({ keyId: null, configured: false })
   const [couponInput, setCouponInput] = useState('')
   const [appliedCoupon, setAppliedCoupon] = useState('')
+  const [appliedCouponData, setAppliedCouponData] = useState(null)
   const [couponMessage, setCouponMessage] = useState('')
   const [loading, setLoading] = useState(false)
   const [submitted, setSubmitted] = useState(false)
   const [placedOrderInfo, setPlacedOrderInfo] = useState(null)
   const [whatsappLink, setWhatsappLink] = useState('')
   const [error, setError] = useState('')
+
+  useEffect(() => {
+    if (currentUser) {
+      setForm((prev) => ({
+        ...prev,
+        name: prev.name || currentUser.displayName || '',
+        email: prev.email || currentUser.email || '',
+      }))
+    }
+  }, [currentUser])
 
   useEffect(() => {
     fetch('/api/config/razorpay-key')
@@ -75,8 +68,6 @@ export default function Checkout() {
         setPaymentMethod('whatsapp')
       })
   }, [])
-
-  const [appliedCouponData, setAppliedCouponData] = useState(null)
 
   const total = cart ? cart.reduce((s, i) => s + i.price * i.quantity, 0) : 0
   const discount = appliedCouponData

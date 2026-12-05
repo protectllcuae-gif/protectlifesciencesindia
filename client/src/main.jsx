@@ -23,6 +23,9 @@ const CustomerDashboard = lazy(() => import('./pages/CustomerDashboard'))
 const Admin = lazy(() => import('./pages/Admin'))
 const AdminLogin = lazy(() => import('./pages/AdminLogin'))
 const LaunchDemo = lazy(() => import('./pages/LaunchDemo'))
+const PrivacyPolicy = lazy(() => import('./pages/LegalPages').then((m) => ({ default: m.PrivacyPolicy })))
+const Terms = lazy(() => import('./pages/LegalPages').then((m) => ({ default: m.Terms })))
+const RefundPolicy = lazy(() => import('./pages/LegalPages').then((m) => ({ default: m.RefundPolicy })))
 const NotFound = lazy(() => import('./pages/NotFound'))
 
 function PageFallback() {
@@ -58,6 +61,9 @@ createRoot(document.getElementById('root')).render(
                   <Route path="admin" element={<Admin />} />
                   <Route path="admin-login" element={<AdminLogin />} />
                   <Route path="launch-demo" element={<LaunchDemo />} />
+                  <Route path="privacy-policy" element={<PrivacyPolicy />} />
+                  <Route path="terms" element={<Terms />} />
+                  <Route path="refund-policy" element={<RefundPolicy />} />
                   <Route path="*" element={<NotFound />} />
                 </Route>
               </Routes>

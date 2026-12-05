@@ -1,11 +1,70 @@
-import React from 'react'
+import React, { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Calendar, Eye, Users, Heart, CheckCircle2, Clock } from 'lucide-react'
+import { Calendar, Eye, Users, Heart, CheckCircle2, Clock, Download } from 'lucide-react'
+import { collection, getDocs, query, orderBy } from 'firebase/firestore'
+import { db } from '../../firebase'
 import { useCampaign, getAutoPhaseByDate } from '../../context/CampaignContext'
+
+function escapeCsvCell(value) {
+  const str = String(value ?? '')
+  const safe = /^[=+\-@\t\r]/.test(str) ? `'${str}` : str
+  return `"${safe.replace(/"/g, '""')}"`
+}
 
 export default function CampaignManager() {
   const { phases, mode, phaseId, setPhaseId, activePhase, registeredEmails, wishlistSlugs } = useCampaign()
   const autoPhaseId = getAutoPhaseByDate()
+  const [waitlistLeads, setWaitlistLeads] = useState([])
+  const [leadsLoading, setLeadsLoading] = useState(false)
+
+  useEffect(() => {
+    let active = true
+    const loadWaitlist = async () => {
+      setLeadsLoading(true)
+      try {
+        const snap = await getDocs(query(collection(db, 'waitlist'), orderBy('createdAt', 'desc')))
+        if (!active) return
+        setWaitlistLeads(snap.docs.map((d) => ({ id: d.id, ...d.data() })))
+      } catch {
+        // fallback cleanly when offline or mocked
+      } finally {
+        if (active) setLeadsLoading(false)
+      }
+    }
+    loadWaitlist()
+    return () => {
+      active = false
+    }
+  }, [])
+
+  const exportWaitlistCsv = () => {
+    const rows = waitlistLeads.length > 0
+      ? waitlistLeads
+      : registeredEmails.map((email) => ({ email, phaseId, source: 'local_cache' }))
+    if (rows.length === 0) return
+
+    const headers = ['Email', 'Phase', 'Source', 'UTM Source', 'UTM Campaign', 'Created At']
+    const csvLines = [
+      headers.map(escapeCsvCell).join(','),
+      ...rows.map((r) => [
+        r.email || '',
+        r.phaseId || '',
+        r.source || '',
+        r.utm_source || '',
+        r.utm_campaign || '',
+        r.createdAt?.toDate?.()?.toISOString?.() || r.createdAt || '',
+      ].map(escapeCsvCell).join(',')),
+    ]
+    const blob = new Blob([csvLines.join('\n')], { type: 'text/csv;charset=utf-8;' })
+    const url = URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    link.href = url
+    link.download = `protect-gummies-waitlist-${new Date().toISOString().slice(0, 10)}.csv`
+    link.click()
+    URL.revokeObjectURL(url)
+  }
+
+  const totalLeadsCount = waitlistLeads.length > 0 ? waitlistLeads.length : registeredEmails.length
 
   return (
     <div>
@@ -29,7 +88,7 @@ export default function CampaignManager() {
         <div className="admin-stat-card" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
           <div>
             <div className="admin-stat-card__label">VIP &amp; Early Reg Leads</div>
-            <div className="admin-stat-card__value">{registeredEmails.length}</div>
+            <div className="admin-stat-card__value">{leadsLoading ? '...' : totalLeadsCount}</div>
           </div>
           <Users size={22} color="#10B981" />
         </div>
@@ -128,6 +187,52 @@ export default function CampaignManager() {
             </div>
           )
         })}
+      </div>
+
+      <div className="admin-panel" style={{ marginTop: '20px' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', flexWrap: 'wrap', marginBottom: '12px' }}>
+          <div>
+            <h3 style={{ margin: 0, fontSize: '16px', color: '#ffffff' }}>Waitlist &amp; Early Access Leads ({totalLeadsCount})</h3>
+            <p style={{ margin: '4px 0 0', fontSize: '12.5px', color: '#a0beb0' }}>
+              Synced from Firestore waitlist signups with Meta Ads UTM attribution.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={exportWaitlistCsv}
+            disabled={totalLeadsCount === 0}
+            className="admin-btn admin-btn--gold admin-btn--sm"
+          >
+            <Download size={14} /> Export CSV
+          </button>
+        </div>
+
+        {waitlistLeads.length === 0 ? (
+          <p style={{ margin: 0, fontSize: '13px', color: '#a0beb0' }}>
+            {leadsLoading ? 'Loading Firestore waitlist...' : 'No Firestore waitlist leads recorded yet.'}
+          </p>
+        ) : (
+          <div style={{ overflowX: 'auto' }}>
+            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '13px', color: '#e5efe9' }}>
+              <thead>
+                <tr style={{ borderBottom: '1px solid rgba(16, 185, 129, 0.2)', textAlign: 'left', color: '#e8c872' }}>
+                  <th style={{ padding: '8px' }}>Email</th>
+                  <th style={{ padding: '8px' }}>Phase</th>
+                  <th style={{ padding: '8px' }}>Source / UTM</th>
+                </tr>
+              </thead>
+              <tbody>
+                {waitlistLeads.slice(0, 50).map((lead) => (
+                  <tr key={lead.id} style={{ borderBottom: '1px solid rgba(16, 185, 129, 0.1)' }}>
+                    <td style={{ padding: '8px' }}>{lead.email}</td>
+                    <td style={{ padding: '8px' }}>{lead.phaseId || 'curiosity'}</td>
+                    <td style={{ padding: '8px' }}>{lead.utm_source || lead.source || 'direct'}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
       </div>
     </div>
   )

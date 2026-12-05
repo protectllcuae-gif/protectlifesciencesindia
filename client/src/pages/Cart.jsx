@@ -3,26 +3,7 @@ import { Link, useOutletContext } from 'react-router-dom'
 import { Trash2 } from 'lucide-react'
 
 export default function Cart() {
-  const { cart, removeFromCart, updateQuantity, currentUser } = useOutletContext() || { cart: [] }
-
-  /* ── Auth guard: must be logged in to view cart ── */
-  if (!currentUser) {
-    return (
-      <section className="auth-guard-page">
-        <div className="auth-guard-card">
-          <div className="auth-guard-icon">🛒</div>
-          <h1 className="auth-guard-title">Sign In to View Your Cart</h1>
-          <p className="auth-guard-desc">
-            Create a free account or sign in to add products, view your cart, and place orders.
-          </p>
-          <div className="auth-guard-actions">
-            <Link to="/login" className="auth-guard-btn auth-guard-btn--primary">Sign In / Create Account</Link>
-            <Link to="/shop" className="auth-guard-btn auth-guard-btn--ghost">← Keep Shopping</Link>
-          </div>
-        </div>
-      </section>
-    )
-  }
+  const { cart, removeFromCart, updateQuantity } = useOutletContext() || { cart: [] }
 
   const total = cart ? cart.reduce((sum, item) => sum + item.price * item.quantity, 0) : 0
   const shipping = total >= 999 ? 0 : 99

@@ -2,65 +2,19 @@ import React, { useEffect, useState, useMemo } from 'react'
 import { Link, useParams, useOutletContext, useNavigate } from 'react-router-dom'
 import { useProducts } from '../context/ProductContext'
 import { useCampaign } from '../context/CampaignContext'
-import { motion, AnimatePresence } from 'framer-motion'
 import ProductCard from '../components/ProductCard'
 import { Check, ShoppingCart, CreditCard, Star, ShieldCheck, Truck, Award } from 'lucide-react'
 import SEO from '../components/SEO'
-
-/* ── Login-wall modal ── */
-function LoginWall({ onClose }) {
-  return (
-    <AnimatePresence>
-      <motion.div
-        className="login-wall-overlay"
-        initial={{ opacity: 0 }}
-        animate={{ opacity: 1 }}
-        exit={{ opacity: 0 }}
-        onClick={onClose}
-        role="dialog"
-        aria-modal="true"
-        aria-label="Login required"
-      >
-        <motion.div
-          className="login-wall-card"
-          initial={{ opacity: 0, scale: 0.92, y: 24 }}
-          animate={{ opacity: 1, scale: 1, y: 0 }}
-          exit={{ opacity: 0, scale: 0.92, y: 24 }}
-          transition={{ duration: 0.28, ease: 'easeOut' }}
-          onClick={e => e.stopPropagation()}
-        >
-          <div className="login-wall-icon">🔒</div>
-          <h2 className="login-wall-title">Login Required</h2>
-          <p className="login-wall-desc">
-            Please sign in or create a free account to add products to your cart and place orders.
-          </p>
-          <div className="login-wall-actions">
-            <Link to="/login" className="login-wall-btn login-wall-btn--primary">
-              Sign In / Create Account
-            </Link>
-            <button className="login-wall-btn login-wall-btn--ghost" onClick={onClose}>
-              Continue Browsing
-            </button>
-          </div>
-          <p className="login-wall-note">
-            🛡 Your data is safe · WHO-GMP certified products
-          </p>
-        </motion.div>
-      </motion.div>
-    </AnimatePresence>
-  )
-}
 
 export default function Product() {
   const { slug } = useParams()
   const navigate  = useNavigate()
   const [addedToCart, setAddedToCart] = useState(false)
-  const [showLoginWall, setShowLoginWall] = useState(false)
   const [activeImage, setActiveImage] = useState('')
 
   const outletCtx   = useOutletContext()
   const addToCart   = outletCtx?.addToCart
-  const currentUser = outletCtx?.currentUser   // ← the logged-in user
+  const currentUser = outletCtx?.currentUser
 
   const { products: contextProducts, loading } = useProducts()
   const { activePhase, wishlistSlugs, toggleWishlist } = useCampaign()
@@ -138,24 +92,13 @@ export default function Product() {
   const cleanSubtitle = subtitle ? subtitle.replace(', ', ' · ') : ''
   const originalPrice = Math.round((product.price / 0.8) / 10) * 10
 
-  /* ── Guard: must be logged in to buy ── */
-  const requireLogin = () => {
-    if (!currentUser) {
-      setShowLoginWall(true)
-      return true   // blocked
-    }
-    return false    // allowed
-  }
-
   const handleAddToCart = () => {
-    if (requireLogin()) return
     if (addToCart) addToCart(product)
     setAddedToCart(true)
     setTimeout(() => setAddedToCart(false), 2000)
   }
 
   const handleBuyNow = () => {
-    if (requireLogin()) return
     if (addToCart) addToCart(product)
     navigate('/cart')
   }
@@ -167,7 +110,6 @@ export default function Product() {
         description={product.short_description || product.full_description?.slice(0, 150)}
         keywords={`${product.name}, ${product.category || 'Gummies'}, health supplement, buy online, protect life sciences`}
       />
-      {showLoginWall && <LoginWall onClose={() => setShowLoginWall(false)} />}
 
       <article className="product-detail">
         <div className="product-detail-meta container">
@@ -295,12 +237,12 @@ export default function Product() {
               )}
             </div>
 
-            {/* Login nudge — shown if not logged in */}
+            {/* Optional sign-in nudge for order tracking — does not block guest checkout */}
             {!currentUser && (
               <div className="pg-pdp-login-nudge">
-                <span>🔒</span>
+                <span>⚡</span>
                 <span>
-                  <Link to="/login">Sign in</Link> or <Link to="/login">create an account</Link> to purchase
+                  Guest checkout enabled · <Link to="/login">Sign in</Link> to save order history
                 </span>
               </div>
             )}

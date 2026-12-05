@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { auth, db } from '../firebase'
 import { signOut } from 'firebase/auth'
-import { collection, getDocs, query, orderBy, where, doc, updateDoc, deleteDoc } from 'firebase/firestore'
+import { collection, getDocs, getDoc, query, orderBy, where, doc, updateDoc, deleteDoc } from 'firebase/firestore'
 import { motion, AnimatePresence } from 'framer-motion'
 import {
   Ticket,
@@ -75,13 +75,18 @@ export default function Admin() {
         let isDbAdmin = false
         if (!isHardcodedAdmin) {
           try {
-            const q = query(
-              collection(db, 'team'),
-              where('email', '==', email),
-              where('isAdmin', '==', true)
-            )
-            const snap = await getDocs(q)
-            isDbAdmin = !snap.empty
+            const adminSnap = await getDoc(doc(db, 'admins', currentUser.uid))
+            if (adminSnap?.exists?.()) {
+              isDbAdmin = true
+            } else {
+              const q = query(
+                collection(db, 'team'),
+                where('email', '==', email),
+                where('isAdmin', '==', true)
+              )
+              const snap = await getDocs(q)
+              isDbAdmin = !snap.empty
+            }
           } catch (err) {
             console.error('Error checking db admin status:', err)
           }
