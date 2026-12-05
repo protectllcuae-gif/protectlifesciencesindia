@@ -16,6 +16,7 @@ export default function Navbar({ cart, currentUser, userRole }) {
   const [cartOpen, setCartOpen]   = useState(false)
   const [scrolled, setScrolled]   = useState(false)
   const cartRef    = useRef(null)
+  const navRef     = useRef(null)
   const navigate   = useNavigate()
   const location   = useLocation()
   const itemCount  = cart ? cart.reduce((s, i) => s + i.quantity, 0) : 0
@@ -27,17 +28,43 @@ export default function Navbar({ cart, currentUser, userRole }) {
     return () => window.removeEventListener('scroll', onScroll)
   }, [])
 
-  /* ── close cart on outside click ── */
+  /* ── close cart & mobile menu on outside interaction or Escape ── */
   useEffect(() => {
     const onClickOutside = (e) => {
       if (cartRef.current && !cartRef.current.contains(e.target)) setCartOpen(false)
+      if (navRef.current && !navRef.current.contains(e.target)) setMenuOpen(false)
+    }
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') {
+        setCartOpen(false)
+        setMenuOpen(false)
+      }
     }
     document.addEventListener('mousedown', onClickOutside)
-    return () => document.removeEventListener('mousedown', onClickOutside)
+    document.addEventListener('touchstart', onClickOutside, { passive: true })
+    document.addEventListener('keydown', onKeyDown)
+    return () => {
+      document.removeEventListener('mousedown', onClickOutside)
+      document.removeEventListener('touchstart', onClickOutside)
+      document.removeEventListener('keydown', onKeyDown)
+    }
   }, [])
 
-  /* ── close mobile menu on route change ── */
-  useEffect(() => { setMenuOpen(false) }, [location.pathname])
+  /* ── close mobile menu & cart on route change ── */
+  useEffect(() => {
+    setMenuOpen(false)
+    setCartOpen(false)
+  }, [location.pathname])
+
+  const toggleCart = () => {
+    setMenuOpen(false)
+    setCartOpen((prev) => !prev)
+  }
+
+  const toggleMenu = () => {
+    setCartOpen(false)
+    setMenuOpen((prev) => !prev)
+  }
 
   const handleLogout = async () => {
     await signOut(auth)
@@ -46,7 +73,7 @@ export default function Navbar({ cart, currentUser, userRole }) {
 
   return (
     <header className="navbar-wrapper" role="banner" aria-label="Site header">
-      <div className="navbar-outer">
+      <div className="navbar-outer" ref={navRef}>
 
         {/* ── Floating pill container ── */}
         <div className={`navbar-pill ${scrolled ? 'navbar-pill--scrolled' : ''}`}>
@@ -94,7 +121,7 @@ export default function Navbar({ cart, currentUser, userRole }) {
               <button
                 id="cartToggleBtn"
                 className="navbar-pill__cart-btn"
-                onClick={() => setCartOpen(!cartOpen)}
+                onClick={toggleCart}
                 aria-label={`Open cart (${itemCount} items)`}
                 aria-expanded={cartOpen}
               >
@@ -167,7 +194,7 @@ export default function Navbar({ cart, currentUser, userRole }) {
             <button
               id="navHamburger"
               className={`navbar-pill__hamburger ${menuOpen ? 'navbar-pill__hamburger--open' : ''}`}
-              onClick={() => setMenuOpen(!menuOpen)}
+              onClick={toggleMenu}
               aria-label={menuOpen ? 'Close menu' : 'Open menu'}
               aria-expanded={menuOpen}
             >

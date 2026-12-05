@@ -209,7 +209,7 @@ h4 { font-size: 16px; font-weight: 600; }
 .navbar-wrapper {
   position: fixed;
   top: 0; left: 0; right: 0;
-  z-index: 1000;
+  z-index: 2100;
   padding: 12px 16px 0;
   pointer-events: none;
 }
@@ -392,7 +392,8 @@ h4 { font-size: 16px; font-weight: 600; }
   padding: 12px 20px;
   border-bottom: 1px solid var(--line-soft);
 }
-.navbar-pill__cart-item img { width: 44px; height: 44px; object-fit: contain; border-radius: 8px; background: var(--cream); }
+.navbar-pill__cart-item img { width: 44px; height: 44px; object-fit: contain; border-radius: 8px; background: var(--cream); flex-shrink: 0; }
+.navbar-pill__cart-item > div { min-width: 0; flex: 1; }
 .navbar-pill__cart-item p { font-size: 13px; color: var(--text-dark); font-weight: 500; }
 .navbar-pill__cart-item span { font-size: 12px; color: var(--text-muted); }
 .navbar-pill__cart-footer {
@@ -752,15 +753,19 @@ h4 { font-size: 16px; font-weight: 600; }
 .ref-hero__pin-svg {
   width: 28px;
   height: 38px;
-  filter: drop-shadow(0 4px 14px rgba(232, 200, 114, 0.45));
+  filter: drop-shadow(0 4px 14px rgba(232, 200, 114, 0.45)) drop-shadow(0 2px 8px rgba(4, 19, 15, 0.85));
 }
 .ref-hero__pin span {
   font-family: "Cormorant Garamond", "Playfair Display", Georgia, serif;
-  font-size: 13px;
+  font-size: 13.5px;
   letter-spacing: 3.5px;
-  color: rgba(248, 243, 230, 0.94);
-  font-weight: 600;
+  color: #fffcf2;
+  font-weight: 700;
   line-height: 1;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: radial-gradient(ellipse at center, rgba(4, 19, 15, 0.72) 0%, rgba(4, 19, 15, 0.35) 56%, transparent 82%);
+  text-shadow: 0 2px 10px rgba(4, 19, 15, 0.98), 0 0 18px rgba(4, 19, 15, 0.95);
 }
 .ref-hero__launch-block {
   display: flex;
@@ -923,57 +928,91 @@ h4 { font-size: 16px; font-weight: 600; }
     justify-content: flex-start;
   }
   .ref-hero__clouds {
-    opacity: 0.85;
+    opacity: 0.88;
   }
   .ref-hero__landmark {
     display: block;
-    width: 43%;
-    height: clamp(190px, 48vw, 250px);
+    width: 44%;
     top: auto;
-    bottom: 245px;
   }
   .ref-hero__landmark--dubai {
     left: 0;
+    bottom: 242px;
+    height: clamp(235px, 62vw, 310px);
     object-position: 28% bottom;
-    -webkit-mask-image: linear-gradient(90deg, #000 0%, #000 66%, transparent 100%), linear-gradient(180deg, transparent 0%, #000 18%, #000 84%, transparent 100%);
+    -webkit-mask-image: linear-gradient(90deg, #000 0%, #000 62%, transparent 100%), linear-gradient(180deg, transparent 0%, #000 18%, #000 78%, transparent 100%);
     -webkit-mask-composite: source-in;
-    mask-image: linear-gradient(90deg, #000 0%, #000 66%, transparent 100%), linear-gradient(180deg, transparent 0%, #000 18%, #000 84%, transparent 100%);
+    mask-image: linear-gradient(90deg, #000 0%, #000 62%, transparent 100%), linear-gradient(180deg, transparent 0%, #000 18%, #000 78%, transparent 100%);
     mask-composite: intersect;
   }
   .ref-hero__landmark--india {
     right: 0;
-    object-position: 68% bottom;
-    -webkit-mask-image: linear-gradient(270deg, #000 0%, #000 66%, transparent 100%), linear-gradient(180deg, transparent 0%, #000 18%, #000 84%, transparent 100%);
+    bottom: 202px;
+    height: clamp(220px, 58vw, 290px);
+    object-position: 72% bottom;
+    -webkit-mask-image: linear-gradient(270deg, #000 0%, #000 62%, transparent 100%), linear-gradient(180deg, transparent 0%, #000 18%, #000 76%, transparent 100%);
     -webkit-mask-composite: source-in;
-    mask-image: linear-gradient(270deg, #000 0%, #000 66%, transparent 100%), linear-gradient(180deg, transparent 0%, #000 18%, #000 84%, transparent 100%);
+    mask-image: linear-gradient(270deg, #000 0%, #000 62%, transparent 100%), linear-gradient(180deg, transparent 0%, #000 18%, #000 76%, transparent 100%);
     mask-composite: intersect;
+  }
+  .ref-hero__water {
+    bottom: 190px;
+    height: 98px;
+    z-index: 1;
+    background:
+      radial-gradient(ellipse 68% 28% at 50% 24%, rgba(232, 200, 114, 0.24) 0%, rgba(244, 162, 89, 0.14) 42%, transparent 78%),
+      linear-gradient(180deg, transparent 0%, rgba(8, 34, 27, 0.42) 38%, rgba(4, 19, 15, 0.94) 84%, #04130f 100%);
   }
   .ref-hero__scrim {
     background:
-      linear-gradient(180deg, rgba(4, 19, 15, 0.54) 0%, rgba(4, 19, 15, 0.12) 34%, transparent 62%, rgba(4, 19, 15, 0.85) 86%, #04130f 100%);
+      linear-gradient(180deg, rgba(4, 19, 15, 0.62) 0%, rgba(4, 19, 15, 0.16) 34%, transparent 56%, rgba(4, 19, 15, 0.88) 72%, #04130f 82%);
   }
-  .ref-hero__beacon--dubai { left: 2%; top: auto; bottom: 255px; width: 140px; height: 200px; }
+  .ref-hero__beacon--dubai { left: 2%; top: auto; bottom: 265px; width: 140px; height: 210px; }
   .ref-hero__beacon--india { right: 2%; top: auto; bottom: 255px; width: 150px; height: 180px; }
   .ref-hero__inner {
-    padding-top: 10px;
-    padding-bottom: 8px;
+    padding-top: 8px;
+    padding-bottom: 6px;
   }
-  .ref-hero__route { height: 74px; width: 100%; max-width: 360px; gap: 8px; margin: 2px auto clamp(175px, 46vw, 220px); }
+  .ref-hero__subtitle {
+    font-size: 13.5px;
+    margin-bottom: 10px;
+  }
+  .ref-hero__route {
+    width: 88%;
+    max-width: 330px;
+    height: 58px;
+    gap: 6px;
+    margin: 2px auto clamp(112px, 28vw, 146px);
+  }
   .ref-hero__pin-svg { width: 20px; height: 27px; }
-  .ref-hero__pin { gap: 5px; }
-  .ref-hero__pin span { font-size: 10.5px; letter-spacing: 2.2px; }
+  .ref-hero__pin { gap: 4px; }
+  .ref-hero__pin span { font-size: 10.5px; letter-spacing: 2.2px; padding: 2px 6px; }
   .ref-hero__plane { top: 43.6%; left: 69%; }
-  .ref-hero__launch-block { max-width: 316px; }
+  .ref-hero__plane svg { width: 24px; height: 24px; }
+  .ref-hero__launch-block { max-width: 318px; }
+  .ref-hero__date-pill { font-size: 21px; padding: 8px 24px; margin-bottom: 14px; }
   .ref-hero__access-form {
     flex-direction: column;
-    border-radius: 18px;
-    padding: 7px;
-    gap: 7px;
+    border: none;
+    border-radius: 0;
+    background: transparent;
+    backdrop-filter: none;
+    box-shadow: none;
+    padding: 0;
+    gap: 10px;
   }
-  .ref-hero__input-wrap { width: 100%; padding: 2px 10px; }
-  .ref-hero__input-wrap input { font-size: 16px; min-height: 42px; }
-  .ref-hero__access-btn { width: 100%; min-height: 44px; }
-  .ref-hero__micro { padding: 0 8px; }
+  .ref-hero__input-wrap {
+    width: 100%;
+    padding: 0 18px;
+    border-radius: 999px;
+    border: 1px solid rgba(232, 200, 114, 0.5);
+    background: rgba(5, 22, 18, 0.82);
+    backdrop-filter: blur(10px);
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28);
+  }
+  .ref-hero__input-wrap input { font-size: 16px; min-height: 46px; }
+  .ref-hero__access-btn { width: 100%; min-height: 48px; border-radius: 999px; font-size: 13.5px; }
+  .ref-hero__micro { padding: 0 8px; margin: 10px auto 0; max-width: 265px; font-size: 12px; }
   .ref-hero__pillars-wrap {
     background: #04130f;
   }
@@ -3193,11 +3232,50 @@ html, body, .app-shell {
   .navbar-pill__hamburger { display: flex; }
 }
 
+@media (max-width: 768px) {
+  .navbar-pill {
+    padding: 8px 10px 8px 14px;
+    gap: 10px;
+  }
+  .navbar-pill__cart-btn,
+  .navbar-pill__hamburger {
+    width: 44px;
+    height: 44px;
+  }
+  .navbar-pill__cart-dropdown {
+    position: fixed;
+    top: 76px;
+    left: 12px;
+    right: 12px;
+    width: auto;
+    max-height: calc(100svh - 94px);
+    display: flex;
+    flex-direction: column;
+    border-radius: 22px;
+    z-index: 2100;
+  }
+  .navbar-pill__cart-items {
+    flex: 1;
+    max-height: 46svh;
+    -webkit-overflow-scrolling: touch;
+  }
+  .navbar-pill__cart-footer {
+    flex-wrap: wrap;
+    padding: 14px 16px;
+  }
+  .navbar-mobile__inner {
+    max-height: calc(100svh - 94px);
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+}
+
 @media (max-width: 640px) {
   .section { padding: 44px 0; }
   .section-head { flex-direction: column; align-items: flex-start; gap: 8px; }
   .navbar-pill__logo-text { display: none; }
   .navbar-wrapper { padding: 10px 12px 0; }
+  .navbar-pill__cart-dropdown { top: 72px; }
   .home-hero { min-height: auto; padding-top: 96px; padding-bottom: 56px; }
   .home-hero__bg {
     background-position: center 72px;
@@ -3299,13 +3377,13 @@ html, body, .app-shell {
 
 @media (max-width: 640px) {
   .whatsapp-float-btn {
-    bottom: 20px;
-    right: 20px;
-    width: 54px;
-    height: 54px;
+    bottom: 14px;
+    right: 14px;
+    width: 48px;
+    height: 48px;
   }
   .whatsapp-float-btn svg {
-    width: 28px;
-    height: 28px;
+    width: 24px;
+    height: 24px;
   }
 }
