@@ -1,10 +1,10 @@
 {
   "buildCommand": "cd client && npm install && npm run build",
   "outputDirectory": "client/dist",
-  "installCommand": "echo skip",
   "framework": null,
   "rewrites": [
-    { "source": "/((?!assets/|images/|favicon|robots\\.txt|.*\\..+).*)", "destination": "/index.html" }
+    { "source": "/api/(.*)", "destination": "/api" },
+    { "source": "/((?!api/|assets/|images/|favicon|robots\\.txt|.*\\..+).*)", "destination": "/index.html" }
   ],
   "headers": [
     {
@@ -16,7 +16,7 @@
     {
       "source": "/images/(.*)",
       "headers": [
-        { "key": "Cache-Control", "value": "public, max-age=86400" }
+        { "key": "Cache-Control", "value": "public, max-age=604800, stale-while-revalidate=86400" }
       ]
     }
   ]

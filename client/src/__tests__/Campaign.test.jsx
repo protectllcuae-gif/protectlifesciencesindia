@@ -1,7 +1,7 @@
 import { render, screen, fireEvent } from '@testing-library/react'
 import { BrowserRouter } from 'react-router-dom'
 import { vi } from 'vitest'
-import { CampaignProvider, getAutoPhaseByDate } from '../context/CampaignContext'
+import { CampaignProvider, getAutoPhaseByDate, useCampaign } from '../context/CampaignContext'
 import CampaignBanner from '../components/CampaignBanner'
 import ProductCard from '../components/ProductCard'
 
@@ -87,5 +87,32 @@ describe('Launch Campaign Phases (Dec 5 - Jan 4)', () => {
     const wishlistBtn = screen.getByRole('button', { name: /Wishlist \+/i })
     fireEvent.click(wishlistBtn)
     expect(screen.getByRole('button', { name: /Saved ✓/i })).toBeInTheDocument()
+  })
+
+  it('validates and normalizes waitlist email submissions cleanly', () => {
+    function WaitlistProbe() {
+      const { registerEmail, registeredEmails } = useCampaign()
+      return (
+        <div>
+          <button type="button" onClick={() => registerEmail('not-an-email')}>Submit Bad</button>
+          <button type="button" onClick={() => registerEmail('  VIP.User@Example.COM  ')}>Submit Good</button>
+          <span data-testid="emails">{registeredEmails.join(',')}</span>
+        </div>
+      )
+    }
+
+    render(
+      <BrowserRouter>
+        <CampaignProvider>
+          <WaitlistProbe />
+        </CampaignProvider>
+      </BrowserRouter>
+    )
+
+    fireEvent.click(screen.getByText('Submit Bad'))
+    expect(screen.getByTestId('emails').textContent).toBe('')
+
+    fireEvent.click(screen.getByText('Submit Good'))
+    expect(screen.getByTestId('emails').textContent).toBe('vip.user@example.com')
   })
 })

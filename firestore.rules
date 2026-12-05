@@ -2,106 +2,110 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
-    // Helper functions
     function isAuthenticated() {
       return request.auth != null;
     }
 
-    // Products: public read, authenticated admin write
+    function isAdmin() {
+      return isAuthenticated() && (
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid)) ||
+        request.auth.token.email == 'admin@protectgummies.com' ||
+        request.auth.token.email == 'protectlifesciences@gmail.com'
+      );
+    }
+
+    // Products & catalog metadata: public read, admin-only write
     match /products/{productId} {
       allow read: if true;
-      allow write: if isAuthenticated();
+      allow write: if isAdmin();
     }
 
-    // Metadata: public read, authenticated admin write
     match /metadata/{docId} {
       allow read: if true;
-      allow write: if isAuthenticated();
+      allow write: if isAdmin();
     }
 
-    // Orders: public create (guest / user checkout), authenticated read & write
+    // Orders: public create on checkout; customers can read only their own orders; admins manage all
     match /orders/{orderId} {
       allow create: if true;
-      allow read, update, delete: if isAuthenticated();
+      allow read: if isAdmin() || (isAuthenticated() && resource.data.userId == request.auth.uid);
+      allow update, delete: if isAdmin();
     }
 
-    // Enquiries / Leads from contact form
+    // Waitlist & Contact enquiries: write-only for public visitors, admin-only read/manage
+    match /waitlist/{entryId} {
+      allow create: if true;
+      allow read, update, delete: if isAdmin();
+    }
+
     match /enquiries/{enquiryId} {
       allow create: if true;
-      allow read, write, delete: if isAuthenticated();
+      allow read, update, delete: if isAdmin();
     }
 
-    // Coupons: public read for checkout validation, authenticated write
+    // Storefront marketing & config collections
     match /coupons/{couponId} {
       allow read: if true;
-      allow write: if isAuthenticated();
+      allow write: if isAdmin();
     }
 
-    // Team members & Admin permissions
     match /team/{memberId} {
       allow read: if true;
-      allow write: if isAuthenticated();
+      allow write: if isAdmin();
     }
 
-    // Reviews & Testimonials
     match /reviews/{reviewId} {
       allow read: if true;
-      allow write: if isAuthenticated();
+      allow write: if isAdmin();
     }
 
-    // Blogs & Insights
     match /blogs/{blogId} {
       allow read: if true;
-      allow write: if isAuthenticated();
+      allow write: if isAdmin();
     }
 
-    // User profiles & customer accounts
-    match /users/{userId} {
-      allow read, write: if isAuthenticated();
-    }
-
-    match /customers/{customerId} {
-      allow read, write: if isAuthenticated();
-    }
-
-    match /clients/{clientId} {
-      allow read, write: if isAuthenticated();
-    }
-
-    // Admins registry
-    match /admins/{adminId} {
-      allow read: if isAuthenticated();
-      allow write: if isAuthenticated();
-    }
-
-    // Storefront settings (e.g. launch campaign timeline)
     match /settings/{docId} {
       allow read: if true;
-      allow write: if isAuthenticated();
+      allow write: if isAdmin();
     }
 
-    // Dynamic storefront categories, brands, hero slides, and endorsements
     match /categories/{categoryId} {
       allow read: if true;
-      allow write: if isAuthenticated();
+      allow write: if isAdmin();
     }
 
     match /brands/{brandId} {
       allow read: if true;
-      allow write: if isAuthenticated();
+      allow write: if isAdmin();
     }
 
     match /heroSlides/{slideId} {
       allow read: if true;
-      allow write: if isAuthenticated();
+      allow write: if isAdmin();
     }
 
     match /celebrities/{celebId} {
       allow read: if true;
-      allow write: if isAuthenticated();
+      allow write: if isAdmin();
     }
 
+    // User / customer profiles: owner or admin only
+    match /users/{userId} {
+      allow read, write: if isAdmin() || (isAuthenticated() && request.auth.uid == userId);
+    }
+
+    match /customers/{customerId} {
+      allow read, write: if isAdmin() || (isAuthenticated() && request.auth.uid == customerId);
+    }
+
+    match /clients/{clientId} {
+      allow read, write: if isAdmin() || (isAuthenticated() && request.auth.uid == clientId);
+    }
+
+    // Admins registry: self-read check allowed, admin-only write
+    match /admins/{adminId} {
+      allow read: if isAuthenticated() && (request.auth.uid == adminId || isAdmin());
+      allow write: if isAdmin();
+    }
   }
 }
-
-

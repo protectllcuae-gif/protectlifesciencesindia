@@ -6,10 +6,15 @@ const Razorpay = require('razorpay')
 
 const router = express.Router()
 
-// Simple in-memory rate limiter (10 requests per 60s per IP)
+// Bounded in-memory rate limiter (10 requests per 60s per IP)
 const rateBuckets = new Map()
 function checkRateLimit(ip, limit = 10, windowMs = 60_000) {
   const now = Date.now()
+  if (rateBuckets.size > 5000) {
+    for (const [key, bucket] of rateBuckets.entries()) {
+      if (now > bucket.resetAt) rateBuckets.delete(key)
+    }
+  }
   const entry = rateBuckets.get(ip) || { count: 0, resetAt: now + windowMs }
   if (now > entry.resetAt) {
     entry.count = 0
@@ -68,7 +73,10 @@ router.post('/checkout/razorpay', async (req, res) => {
       const catalogMatch = catalog.find(
         (p) => p.id === item.id || p.slug === item.slug || p.id === item.productId
       )
-      const unitPrice = catalogMatch ? Number(catalogMatch.price) : Number(item.price)
+      if (!catalogMatch) {
+        return res.status(400).json({ error: `Unknown product SKU: ${item.slug || item.id || item.name || 'invalid'}` })
+      }
+      const unitPrice = Number(catalogMatch.price)
       if (!unitPrice || Number.isNaN(unitPrice) || unitPrice <= 0) {
         return res.status(400).json({ error: `Invalid product price for ${item.name || item.slug || item.id}` })
       }

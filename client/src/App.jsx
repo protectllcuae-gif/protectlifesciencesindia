@@ -3,6 +3,7 @@ import { Outlet, useLocation } from 'react-router-dom'
 import { auth } from './firebase'
 import Navbar from './components/Navbar'
 import Footer from './components/Footer'
+import { captureUtmParams, initMetaPixel, trackAddToCart, trackPageView } from './utils/tracking'
 
 export default function App() {
   const location = useLocation()
@@ -10,6 +11,15 @@ export default function App() {
 
   const [currentUser, setCurrentUser] = useState(null)
   const [userRole, setUserRole] = useState(null)
+
+  useEffect(() => {
+    captureUtmParams()
+    initMetaPixel()
+  }, [])
+
+  useEffect(() => {
+    trackPageView()
+  }, [location.pathname])
 
   useEffect(() => {
     const unsubscribe = auth.onAuthStateChanged((user) => {
@@ -34,10 +44,20 @@ export default function App() {
   })
 
   useEffect(() => {
+    captureUtmParams()
+    initMetaPixel()
+  }, [])
+
+  useEffect(() => {
+    trackPageView()
+  }, [location.pathname])
+
+  useEffect(() => {
     localStorage.setItem('pls_cart', JSON.stringify(cart))
   }, [cart])
 
   const addToCart = (product) => {
+    trackAddToCart(product)
     setCart((prev) => {
       const existing = prev.find((item) => item.slug === product.slug)
       if (existing) {

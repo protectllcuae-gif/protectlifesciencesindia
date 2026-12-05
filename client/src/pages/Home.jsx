@@ -152,13 +152,17 @@ export default function Home() {
         <div className="ref-hero__stage">
           <div className="ref-hero__bg" id="heroParallaxBg" ref={bgRef} aria-hidden="true">
             <img
-              src="/images/hero-burj-khalifa.jpg"
+              src="/images/hero-burj-khalifa.webp"
               alt=""
+              fetchpriority="high"
+              decoding="async"
               className="ref-hero__landmark ref-hero__landmark--dubai"
             />
             <img
-              src="/images/hero-india-gate.jpg"
+              src="/images/hero-india-gate.webp"
               alt=""
+              fetchpriority="high"
+              decoding="async"
               className="ref-hero__landmark ref-hero__landmark--india"
             />
             <div className="ref-hero__clouds" />

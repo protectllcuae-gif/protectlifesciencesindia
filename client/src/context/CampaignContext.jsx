@@ -1,4 +1,5 @@
 import React, { createContext, useContext, useState, useEffect } from 'react'
+import { getAttribution, trackLead } from '../utils/tracking'
 
 export const CAMPAIGN_PHASES = [
   {
@@ -209,38 +210,55 @@ export function CampaignProvider({ children }) {
   })
   const [wishlistSlugs, setWishlistSlugs] = useState([])
 
-  // Subscribe to Firestore settings/campaign so Admin selections sync across all devices
+  // Fetch settings/campaign cleanly with short session cache instead of holding 1M open WebSocket streams
   useEffect(() => {
     if (import.meta.env?.VITEST || import.meta.env?.MODE === 'test') return undefined
     let active = true
-    let unsub = () => {}
+    const SETTINGS_CACHE_KEY = 'pls_campaign_settings_cache'
+    const SETTINGS_TTL_MS = 2 * 60 * 1000
+
+    try {
+      const cachedRaw = sessionStorage.getItem(SETTINGS_CACHE_KEY)
+      if (cachedRaw) {
+        const cached = JSON.parse(cachedRaw)
+        if (cached.timestamp && Date.now() - cached.timestamp < SETTINGS_TTL_MS) {
+          if (cached.mode) setMode(cached.mode)
+          if (cached.mode === 'auto') {
+            setPhaseIdState(getAutoPhaseByDate())
+          } else if (cached.activePhaseId) {
+            setPhaseIdState(cached.activePhaseId)
+          }
+          return undefined
+        }
+      }
+    } catch {
+      // ignore sessionStorage failures
+    }
 
     Promise.all([import('../firebase'), import('firebase/firestore')])
-      .then(([{ db }, { doc, onSnapshot }]) => {
-        if (!active) return
-        unsub = onSnapshot(
-          doc(db, 'settings', 'campaign'),
-          (snap) => {
-            if (snap.exists()) {
-              const data = snap.data()
-              if (data.mode) setMode(data.mode)
-              if (data.mode === 'auto') {
-                setPhaseIdState(getAutoPhaseByDate())
-              } else if (data.activePhaseId) {
-                setPhaseIdState(data.activePhaseId)
-              }
-            }
-          },
-          (err) => {
-            console.warn('Campaign Firestore sync fallback to local:', err.message)
-          }
-        )
+      .then(([{ db }, { doc, getDoc }]) => getDoc(doc(db, 'settings', 'campaign')))
+      .then((snap) => {
+        if (!active || !snap?.exists?.()) return
+        const data = snap.data()
+        try {
+          sessionStorage.setItem(
+            SETTINGS_CACHE_KEY,
+            JSON.stringify({ ...data, timestamp: Date.now() })
+          )
+        } catch {
+          // ignore
+        }
+        if (data.mode) setMode(data.mode)
+        if (data.mode === 'auto') {
+          setPhaseIdState(getAutoPhaseByDate())
+        } else if (data.activePhaseId) {
+          setPhaseIdState(data.activePhaseId)
+        }
       })
       .catch(() => {})
 
     return () => {
       active = false
-      unsub()
     }
   }, [])
 
@@ -256,6 +274,14 @@ export function CampaignProvider({ children }) {
     const resolvedId = nextMode === 'auto' ? getAutoPhaseByDate() : nextId
     setMode(nextMode)
     setPhaseIdState(resolvedId)
+    try {
+      sessionStorage.setItem(
+        'pls_campaign_settings_cache',
+        JSON.stringify({ mode: nextMode, activePhaseId: resolvedId, timestamp: Date.now() })
+      )
+    } catch {
+      // ignore
+    }
     if (import.meta.env?.VITEST || import.meta.env?.MODE === 'test') return
     try {
       const [{ db }, { doc, setDoc }] = await Promise.all([
@@ -278,9 +304,11 @@ export function CampaignProvider({ children }) {
 
   const activePhase = CAMPAIGN_PHASES.find((p) => p.id === phaseId) || CAMPAIGN_PHASES[0]
 
-  const registerEmail = (email) => {
+  const registerEmail = (email, source = 'hero_waitlist') => {
     if (!email || !email.trim()) return false
-    const clean = email.trim()
+    const clean = email.trim().toLowerCase()
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(clean)) return false
+
     setRegisteredEmails((prev) => {
       const next = prev.includes(clean) ? prev : [...prev, clean]
       try {
@@ -290,6 +318,24 @@ export function CampaignProvider({ children }) {
       }
       return next
     })
+
+    trackLead({ source, phase: phaseId })
+
+    if (!(import.meta.env?.VITEST || import.meta.env?.MODE === 'test')) {
+      Promise.all([import('../firebase'), import('firebase/firestore')])
+        .then(([{ db }, { collection, addDoc, serverTimestamp }]) =>
+          addDoc(collection(db, 'waitlist'), {
+            email: clean,
+            phaseId,
+            source,
+            ...getAttribution(),
+            createdAt: serverTimestamp(),
+          })
+        )
+        .catch((err) => {
+          console.warn('Could not persist waitlist signup to Firestore:', err.message)
+        })
+    }
     return true
   }
 

@@ -17,6 +17,8 @@ function loadRazorpayScript() {
   })
 }
 
+import { getAttribution, trackInitiateCheckout, trackPurchase } from '../utils/tracking'
+
 export default function Checkout() {
   const { cart, clearCart, currentUser } = useOutletContext() || { cart: [] }
 
@@ -151,6 +153,7 @@ export default function Checkout() {
       couponCode: appliedCoupon || null,
       total: grandTotal,
       userId: currentUser?.uid || null,
+      ...getAttribution(),
       createdAt: serverTimestamp(),
       ...extraFields,
     })
@@ -248,8 +251,10 @@ export default function Checkout() {
     setLoading(true)
     setError('')
     try {
+      trackInitiateCheckout({ items: cart, total: grandTotal })
       if (paymentMethod === 'razorpay') {
         const result = await handleRazorpayCheckout()
+        trackPurchase({ orderId: result.orderId, total: grandTotal, items: cart })
         setPlacedOrderInfo(result)
         if (clearCart) clearCart()
         setSubmitted(true)
@@ -261,6 +266,7 @@ export default function Checkout() {
           paymentStatus: 'cod_pending',
           paymentMethod: 'WhatsApp / COD',
         })
+        trackPurchase({ orderId: firestoreId, total: grandTotal, items: cart })
         setPlacedOrderInfo({ orderId: firestoreId, method: 'WhatsApp / COD' })
         if (clearCart) clearCart()
         setSubmitted(true)

@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useEffect, useState } from 'react'
-import { collection, getDocs, doc, setDoc, getDoc } from 'firebase/firestore'
+import { collection, getDocs, doc, getDoc } from 'firebase/firestore'
 import { db } from '../firebase'
 import { seedProducts } from '../products-catalog'
 
@@ -58,27 +58,22 @@ export function ProductProvider({ children }) {
         }
 
         // 2. Fetch fresh catalog from Firestore
-        const metaDoc = await getDoc(doc(db, 'metadata', 'catalog'))
         let currentLastUpdated = Date.now()
-        if (metaDoc.exists()) {
-          currentLastUpdated = metaDoc.data().lastUpdated || currentLastUpdated
-        } else {
-          // If metadata doc doesn't exist, create it
-          await setDoc(doc(db, 'metadata', 'catalog'), { lastUpdated: currentLastUpdated })
+        try {
+          const metaDoc = await getDoc(doc(db, 'metadata', 'catalog'))
+          if (metaDoc.exists()) {
+            currentLastUpdated = metaDoc.data().lastUpdated || currentLastUpdated
+          }
+        } catch {
+          // ignore metadata read errors for anonymous storefront visitors
         }
 
         const snapshot = await getDocs(collection(db, 'products'))
         if (cancelled) return
         let docs = snapshot.docs.map((doc) => ({ id: doc.id, ...doc.data() }))
-        
+
         if (docs.length === 0) {
-          // Seed default products to Firestore if database is empty
-          const seedPromises = seedProducts.map(async (p) => {
-            const docRef = doc(db, 'products', p.slug)
-            await setDoc(docRef, p)
-            return { id: p.slug, ...p }
-          })
-          docs = await Promise.all(seedPromises)
+          docs = seedProducts.map((p) => ({ id: p.slug, ...p }))
         }
 
         setProducts(docs)
