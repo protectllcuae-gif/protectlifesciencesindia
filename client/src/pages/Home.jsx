@@ -1,8 +1,9 @@
 import React, { useEffect, useState, useRef, useMemo } from 'react'
 import { Link } from 'react-router-dom'
-import { Calendar, Mail, Gem, Building2, Leaf, Candy, Plane, ArrowRight } from 'lucide-react'
+import { Calendar, Mail, Gem, Building2, Leaf, Candy, Plane, ArrowRight, User, MessageCircle } from 'lucide-react'
 import ProductCard from '../components/ProductCard'
 import CampaignBanner from '../components/CampaignBanner'
+import WaitlistConfirmModal from '../components/WaitlistConfirmModal'
 import { useProducts } from '../context/ProductContext'
 import { useCampaign } from '../context/CampaignContext'
 import SEO from '../components/SEO'
@@ -85,15 +86,43 @@ export default function Home() {
   }, [])
 
   const { products: contextProducts, loading } = useProducts()
-  const { activePhase, registerEmail, registeredEmails } = useCampaign()
+  const { activePhase, verifyAndRegisterLead } = useCampaign()
+  const [heroName, setHeroName] = useState('')
+  const [heroWhatsapp, setHeroWhatsapp] = useState('')
   const [heroEmail, setHeroEmail] = useState('')
-  const [heroJoined, setHeroJoined] = useState(false)
+  const [heroError, setHeroError] = useState('')
+  const [duplicateNotice, setDuplicateNotice] = useState(false)
+  const [heroSubmitting, setHeroSubmitting] = useState(false)
+  const [confirmedLead, setConfirmedLead] = useState(null)
+  const [lastLead, setLastLead] = useState(null)
 
-  const handleHeroAccess = (e) => {
+  const handleHeroAccess = async (e) => {
     e.preventDefault()
-    if (registerEmail(heroEmail)) {
-      setHeroJoined(true)
+    if (heroSubmitting) return
+    setHeroError('')
+    setDuplicateNotice(false)
+    setHeroSubmitting(true)
+    try {
+      const outcome = await verifyAndRegisterLead(
+        { name: heroName, whatsapp: heroWhatsapp, email: heroEmail },
+        'hero_waitlist'
+      )
+      if (!outcome.valid) {
+        if (outcome.duplicate && outcome.existingLead) {
+          setDuplicateNotice(true)
+          setLastLead(outcome.existingLead)
+        } else {
+          setHeroError(outcome.error)
+        }
+        return
+      }
+      setConfirmedLead(outcome.lead)
+      setLastLead(outcome.lead)
+      setHeroName('')
+      setHeroWhatsapp('')
       setHeroEmail('')
+    } finally {
+      setHeroSubmitting(false)
     }
   }
 
@@ -244,35 +273,91 @@ export default function Home() {
             {/* Launch Date Badge + Email Early Access Bar */}
             <div className="ref-hero__launch-block hero-animate hero-animate--delay-3">
               <span className="ref-hero__launch-label">
-                {activePhase.allowPurchase ? 'LAUNCHING IN INDIA' : 'LAUNCHING IN INDIA'}
+                {activePhase.allowPurchase ? 'NOW AVAILABLE IN INDIA' : 'LAUNCHING IN INDIA'}
               </span>
               <div className="ref-hero__date-pill">
                 <Calendar size={16} />
                 <span>25.12.2026</span>
               </div>
 
-              <form className="ref-hero__access-form" onSubmit={handleHeroAccess}>
-                <div className="ref-hero__input-wrap">
-                  <Mail size={16} className="ref-hero__mail-icon" />
-                  <input
-                    type="email"
-                    required
-                    placeholder="Enter your email"
-                    value={heroEmail}
-                    onChange={(e) => setHeroEmail(e.target.value)}
-                    aria-label="Enter your email for early access"
-                  />
+              <form className="ref-hero__access-form ref-hero__access-form--multi" onSubmit={handleHeroAccess} noValidate>
+                <div className="ref-hero__form-top">
+                  <div className="ref-hero__input-wrap ref-hero__input-wrap--pill">
+                    <User size={15} className="ref-hero__mail-icon" />
+                    <input
+                      type="text"
+                      required
+                      placeholder="Full Name"
+                      value={heroName}
+                      onChange={(e) => setHeroName(e.target.value)}
+                      aria-label="Enter your full name"
+                    />
+                  </div>
+                  <div className="ref-hero__input-wrap ref-hero__input-wrap--pill">
+                    <MessageCircle size={15} className="ref-hero__mail-icon" />
+                    <input
+                      type="tel"
+                      inputMode="tel"
+                      required
+                      placeholder="WhatsApp No."
+                      value={heroWhatsapp}
+                      onChange={(e) => setHeroWhatsapp(e.target.value)}
+                      aria-label="Enter your WhatsApp number"
+                    />
+                  </div>
                 </div>
-                <button type="submit" className="ref-hero__access-btn">
-                  Get Early Access <ArrowRight size={15} />
-                </button>
+                <div className="ref-hero__form-bottom">
+                  <div className="ref-hero__input-wrap">
+                    <Mail size={16} className="ref-hero__mail-icon" />
+                    <input
+                      type="email"
+                      required
+                      placeholder="Enter your email"
+                      value={heroEmail}
+                      onChange={(e) => setHeroEmail(e.target.value)}
+                      aria-label="Enter your email for early access"
+                    />
+                  </div>
+                  <button type="submit" className="ref-hero__access-btn" disabled={heroSubmitting}>
+                    {heroSubmitting ? 'Verifying...' : 'Get Early Access'} {!heroSubmitting && <ArrowRight size={15} />}
+                  </button>
+                </div>
               </form>
 
-              {heroJoined && (
-                <p className="ref-hero__success">
-                  ✓ You're on the VIP list ({registeredEmails.length} early members)!
-                </p>
+              {heroError && (
+                <p className="ref-hero__form-error" role="alert">{heroError}</p>
               )}
+
+              {lastLead && (
+                <div
+                  className={duplicateNotice ? 'ref-hero__vip-notice' : 'ref-hero__success'}
+                  role="status"
+                >
+                  <span>
+                    {duplicateNotice ? (
+                      <>
+                        ✦ You&apos;re already on the VIP Early Access list, <strong>{lastLead.name || 'VIP Member'}</strong>!
+                      </>
+                    ) : (
+                      <>
+                        ✓ VIP Pass Confirmed for <strong>{lastLead.name}</strong> ({lastLead.whatsapp})
+                      </>
+                    )}
+                  </span>
+                  <button
+                    type="button"
+                    className="ref-hero__view-pass"
+                    onClick={() => setConfirmedLead(lastLead)}
+                  >
+                    View VIP Pass
+                  </button>
+                </div>
+              )}
+
+              <WaitlistConfirmModal
+                lead={confirmedLead}
+                onClose={() => setConfirmedLead(null)}
+              />
 
               <p className="ref-hero__micro">
                 Be the first to know, taste and shop Protect.{' '}
@@ -287,7 +372,7 @@ export default function Home() {
           <div className="container ref-hero__pillars">
             <div className="ref-hero__pillar">
               <Gem size={22} />
-              <span>Under techincal guidence from<br />USA team</span>
+              <span>Under technical guidance from<br />USA team</span>
             </div>
             <div className="ref-hero__pillar">
               <Building2 size={22} />
@@ -389,16 +474,24 @@ export default function Home() {
           </div>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '18px' }}>
             {[
-              { tag: 'Best Seller Guide', title: 'Why Elemental Magnesium 220mg Supports Deeper Sleep & Recovery', slug: 'magnesium' },
-              { tag: 'Weight Management', title: 'Garcinia Cambogia vs. ACV Gummies: Building Your Daily Routine', slug: 'garcinia-cambogia' },
-              { tag: 'Family Wellness', title: 'Inside Our Sugar-Free, Pharma-Grade Kids Multivitamin Formula', slug: 'kids-multivitamin' },
-            ].map((post) => (
-              <article key={post.slug} style={{ background: '#fff', borderRadius: '14px', padding: '20px', border: '1px solid rgba(26,26,26,0.1)' }}>
-                <span style={{ fontSize: '11px', fontWeight: 700, color: '#2d6a4f', textTransform: 'uppercase' }}>{post.tag}</span>
-                <h3 style={{ fontFamily: "'Cormorant Garamond', serif", fontSize: '21px', margin: '8px 0 12px' }}>{post.title}</h3>
-                <Link to={`/product/${post.slug}`} className="text-link" style={{ fontSize: '13px' }}>Explore Hero Product →</Link>
-              </article>
-            ))}
+              { tag: 'Best Seller Guide', title: 'Why Elemental Magnesium 220mg Supports Deeper Sleep & Recovery', keyword: 'magnesium' },
+              { tag: 'Weight Management', title: 'Garcinia Cambogia vs. ACV Gummies: Building Your Daily Routine', keyword: 'garcinia' },
+              { tag: 'Family Wellness', title: 'Inside Our Sugar-Free, Pharma-Grade Kids Multivitamin Formula', keyword: 'kids' },
+            ].map((post) => {
+              const matched = contextProducts?.find(
+                (p) => p.slug?.toLowerCase().includes(post.keyword) || p.name?.toLowerCase().includes(post.keyword)
+              )
+              const targetTo = matched ? `/product/${matched.slug}` : '/shop'
+              return (
+                <article key={post.keyword} style={{ background: '#fff', borderRadius: '14px', padding: '20px', border: '1px solid rgba(26,26,26,0.1)' }}>
+                  <span style={{ fontSize: '11px', fontWeight: 700, color: '#2d6a4f', textTransform: 'uppercase' }}>{post.tag}</span>
+                  <h3 style={{ fontFamily: "'Cormorant Garamond', serif", fontSize: '21px', margin: '8px 0 12px' }}>{post.title}</h3>
+                  <Link to={targetTo} className="text-link" style={{ fontSize: '13px' }}>
+                    {matched ? 'Explore Hero Product →' : 'Explore Catalog →'}
+                  </Link>
+                </article>
+              )
+            })}
           </div>
         </section>
       )}
@@ -406,7 +499,13 @@ export default function Home() {
       <section className="cta-band">
         <div className="container cta-wrap">
           <h2>The Science of Health. The Joy of Taste.</h2>
-          <Link to="/shop" className="btn btn-gold">Shop Now</Link>
+          {activePhase.allowPurchase ? (
+            <Link to="/shop" className="btn btn-gold">Shop Now</Link>
+          ) : activePhase.hideProducts ? (
+            <a href="#homeHero" className="btn btn-gold">Join VIP Early Access</a>
+          ) : (
+            <Link to="/shop" className="btn btn-gold">Explore Lineup</Link>
+          )}
         </div>
       </section>
     </div>

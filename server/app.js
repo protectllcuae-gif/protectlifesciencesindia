@@ -5,6 +5,7 @@ const express = require('express')
 const session = require('express-session')
 const db = require('./db')
 const checkoutRoutes = require('./routes/checkout')
+const waitlistRoutes = require('./routes/waitlist')
 
 const app = express()
 const PORT = process.env.PORT || 3000
@@ -12,6 +13,10 @@ const dbReady = db.initDatabase()
 
 app.use(express.urlencoded({ extended: true }))
 app.use(express.json())
+app.use((req, res, next) => {
+  res.setHeader('Cross-Origin-Opener-Policy', 'same-origin-allow-popups')
+  next()
+})
 
 app.use(async (req, res, next) => {
   try {
@@ -36,6 +41,7 @@ app.use(
 )
 
 app.use('/api', checkoutRoutes)
+app.use('/api', waitlistRoutes)
 app.get('/api/health', (req, res) => {
   res.json({ ok: true, service: 'protect-life-sciences-server' })
 })

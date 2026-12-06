@@ -34,17 +34,17 @@ const PHASE_DETAILS = {
   },
   intent: {
     storefrontChanges: [
-      'Full ₹ pricing + Early-Bird Offer (LAUNCH25 — 25% OFF) revealed',
+      'Full ₹ pricing revealed ahead of the Dec 25 launch',
       'Early-Bird Registration banner unlocks 24h early access on Dec 25',
       'Pre-launch countdown builds urgency for Dec 25 checkout',
     ],
-    cta: 'Register Early & Lock 25% Off',
+    cta: 'Register Early for 24h Early Access',
   },
   launch: {
     storefrontChanges: [
       '"WE ARE LIVE!" celebratory launch banner across Home & Shop',
       'Full Cart & Checkout unlocked immediately',
-      'Launch offer code LAUNCH25 highlighted on all products',
+      'Direct Buy Now & Cart experience live on all products',
     ],
     cta: 'Add to Cart & Buy Now',
   },
@@ -67,11 +67,11 @@ const PHASE_DETAILS = {
 }
 
 export default function LaunchDemo() {
-  const { phases, phaseId, setPhaseId, activePhase, registeredEmails, wishlistSlugs } = useCampaign()
+  const { phases, phaseId, previewPhaseId, resetPreviewPhase, isLocalPreview, activePhase, registeredEmails, wishlistSlugs } = useCampaign()
   const navigate = useNavigate()
 
   const previewOnPage = (id, path) => {
-    setPhaseId(id)
+    previewPhaseId(id)
     navigate(path)
   }
 
@@ -137,6 +137,16 @@ export default function LaunchDemo() {
               >
                 Open Shop →
               </button>
+              {isLocalPreview && (
+                <button
+                  type="button"
+                  onClick={resetPreviewPhase}
+                  className="btn btn-outline-dark"
+                  style={{ padding: '8px 14px', fontSize: '12px', color: '#e8c872', borderColor: 'rgba(232, 200, 114, 0.45)' }}
+                >
+                  Reset to Live Storefront
+                </button>
+              )}
             </div>
           </div>
         </div>
@@ -205,7 +215,7 @@ export default function LaunchDemo() {
                 <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
                   <button
                     type="button"
-                    onClick={() => setPhaseId(phase.id)}
+                    onClick={() => previewPhaseId(phase.id)}
                     style={{
                       flex: 1,
                       padding: '9px 12px',

@@ -12,7 +12,7 @@ function escapeCsvCell(value) {
 }
 
 export default function CampaignManager() {
-  const { phases, mode, phaseId, setPhaseId, activePhase, registeredEmails, wishlistSlugs } = useCampaign()
+  const { phases, mode, phaseId, setPhaseId, activePhase, registeredEmails, registeredLeads, wishlistSlugs } = useCampaign()
   const autoPhaseId = getAutoPhaseByDate()
   const [waitlistLeads, setWaitlistLeads] = useState([])
   const [leadsLoading, setLeadsLoading] = useState(false)
@@ -40,19 +40,23 @@ export default function CampaignManager() {
   const exportWaitlistCsv = () => {
     const rows = waitlistLeads.length > 0
       ? waitlistLeads
-      : registeredEmails.map((email) => ({ email, phaseId, source: 'local_cache' }))
+      : registeredLeads.length > 0
+        ? registeredLeads
+        : registeredEmails.map((email) => ({ name: '', whatsapp: '', email, phaseId, source: 'local_cache' }))
     if (rows.length === 0) return
 
-    const headers = ['Email', 'Phase', 'Source', 'UTM Source', 'UTM Campaign', 'Created At']
+    const headers = ['Name', 'WhatsApp', 'Email', 'Phase', 'Source', 'UTM Source', 'UTM Campaign', 'Created At']
     const csvLines = [
       headers.map(escapeCsvCell).join(','),
       ...rows.map((r) => [
+        r.name || '',
+        r.whatsapp || '',
         r.email || '',
         r.phaseId || '',
         r.source || '',
         r.utm_source || '',
         r.utm_campaign || '',
-        r.createdAt?.toDate?.()?.toISOString?.() || r.createdAt || '',
+        r.createdAt?.toDate?.()?.toISOString?.() || r.createdAt || r.registeredAt || '',
       ].map(escapeCsvCell).join(',')),
     ]
     const blob = new Blob([csvLines.join('\n')], { type: 'text/csv;charset=utf-8;' })
@@ -216,6 +220,8 @@ export default function CampaignManager() {
             <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '13px', color: '#e5efe9' }}>
               <thead>
                 <tr style={{ borderBottom: '1px solid rgba(16, 185, 129, 0.2)', textAlign: 'left', color: '#e8c872' }}>
+                  <th style={{ padding: '8px' }}>Name</th>
+                  <th style={{ padding: '8px' }}>WhatsApp</th>
                   <th style={{ padding: '8px' }}>Email</th>
                   <th style={{ padding: '8px' }}>Phase</th>
                   <th style={{ padding: '8px' }}>Source / UTM</th>
@@ -224,6 +230,8 @@ export default function CampaignManager() {
               <tbody>
                 {waitlistLeads.slice(0, 50).map((lead) => (
                   <tr key={lead.id} style={{ borderBottom: '1px solid rgba(16, 185, 129, 0.1)' }}>
+                    <td style={{ padding: '8px' }}>{lead.name || '-'}</td>
+                    <td style={{ padding: '8px' }}>{lead.whatsapp || '-'}</td>
                     <td style={{ padding: '8px' }}>{lead.email}</td>
                     <td style={{ padding: '8px' }}>{lead.phaseId || 'curiosity'}</td>
                     <td style={{ padding: '8px' }}>{lead.utm_source || lead.source || 'direct'}</td>
@@ -231,6 +239,11 @@ export default function CampaignManager() {
                 ))}
               </tbody>
             </table>
+            {waitlistLeads.length > 50 && (
+              <p style={{ margin: '10px 0 0', fontSize: '12px', color: '#a0beb0' }}>
+                Showing latest 50 of {waitlistLeads.length} leads — export CSV for the full list.
+              </p>
+            )}
           </div>
         )}
       </div>

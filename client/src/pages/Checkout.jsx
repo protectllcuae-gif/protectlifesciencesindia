@@ -19,9 +19,11 @@ function loadRazorpayScript() {
 }
 
 import { getAttribution, trackInitiateCheckout, trackPurchase } from '../utils/tracking'
+import { useCampaign } from '../context/CampaignContext'
 
 export default function Checkout() {
   const { cart, clearCart, currentUser } = useOutletContext() || { cart: [] }
+  const { activePhase } = useCampaign()
 
   const [form, setForm] = useState({
     name: currentUser?.displayName || '',
@@ -268,6 +270,26 @@ export default function Checkout() {
     } finally {
       setLoading(false)
     }
+  }
+
+  if (!activePhase.allowPurchase && !submitted) {
+    return (
+      <section className="dashboard-page">
+        <div className="dashboard-card" style={{ textAlign: 'center', padding: '60px 40px', background: '#080d18', color: '#faf7f0', border: '1px solid rgba(201,168,76,0.4)' }}>
+          <div style={{ fontSize: '44px', marginBottom: '12px' }}>🔒</div>
+          <p style={{ color: '#e8c872', fontSize: '12px', fontWeight: 700, letterSpacing: '0.12em', textTransform: 'uppercase' }}>
+            {activePhase.badge}
+          </p>
+          <h1 style={{ color: '#fff', marginTop: '8px' }}>Checkout Opens Dec 25</h1>
+          <p style={{ marginTop: '12px', color: 'rgba(250,247,240,0.8)', maxWidth: '440px', marginInline: 'auto' }}>
+            Orders open at Grand Launch on December 25. Join the VIP Early Access list so you don&apos;t miss the drop.
+          </p>
+          <Link to="/" className="btn btn-gold" style={{ marginTop: '24px', display: 'inline-block' }}>
+            Join VIP Early Access →
+          </Link>
+        </div>
+      </section>
+    )
   }
 
   if (!cart || cart.length === 0) {

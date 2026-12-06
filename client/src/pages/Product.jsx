@@ -160,11 +160,7 @@ export default function Product() {
                 <>
                   <span className="pdp-price-current">₹{product.price}</span>
                   <span className="pdp-price-original">₹{originalPrice}</span>
-                  <span className="pdp-price-discount">
-                    {activePhase.showEarlyRegistration || activePhase.showLaunchLive || activePhase.showUrgency
-                      ? '25% OFF · LAUNCH25'
-                      : '20% OFF'}
-                  </span>
+                  <span className="pdp-price-discount">20% OFF</span>
                 </>
               )}
             </div>

@@ -69,7 +69,7 @@ export default function ProductCard({ product }) {
       )}
       {activePhase.showEarlyRegistration && (
         <span style={{ position: 'absolute', top: '12px', left: '12px', zIndex: 3, background: '#c9a84c', color: '#080d18', fontSize: '10px', fontWeight: 700, padding: '4px 10px', borderRadius: '999px' }}>
-          25% EARLY BIRD · LAUNCH25
+          EARLY ACCESS · DEC 25
         </span>
       )}
       <Link

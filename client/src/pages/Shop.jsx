@@ -3,10 +3,12 @@ import { Link } from 'react-router-dom'
 import ProductCard from '../components/ProductCard'
 import CampaignBanner from '../components/CampaignBanner'
 import { useProducts } from '../context/ProductContext'
+import { useCampaign } from '../context/CampaignContext'
 import SEO from '../components/SEO'
 
 export default function Shop() {
   const { products: contextProducts, categories: contextCategories, loading } = useProducts()
+  const { activePhase } = useCampaign()
   const [searchQuery, setSearchQuery] = useState('')
   const [selectedCategory, setSelectedCategory] = useState('All')
 
@@ -67,34 +69,47 @@ export default function Shop() {
       <CampaignBanner compact />
 
       <div className="section container">
-        <div className="search-bar-container">
-          <div className="search-input-wrapper">
-            <input
-              type="text"
-              className="search-input"
-              placeholder="Search gummies by name or benefits..."
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-            />
-          </div>
-        </div>
+        {!activePhase.hideProducts && (
+          <>
+            <div className="search-bar-container">
+              <div className="search-input-wrapper">
+                <input
+                  type="text"
+                  className="search-input"
+                  placeholder="Search gummies by name or benefits..."
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                />
+              </div>
+            </div>
 
-        {categoriesList && categoriesList.length > 1 && (
-          <div className="category-tabs">
-            {categoriesList.map((category) => (
-              <button
-                key={category}
-                className={`category-tab ${selectedCategory === category ? 'active' : ''}`}
-                onClick={() => setSelectedCategory(category)}
-              >
-                {category}
-              </button>
-            ))}
-          </div>
+            {categoriesList && categoriesList.length > 1 && (
+              <div className="category-tabs">
+                {categoriesList.map((category) => (
+                  <button
+                    key={category}
+                    className={`category-tab ${selectedCategory === category ? 'active' : ''}`}
+                    onClick={() => setSelectedCategory(category)}
+                  >
+                    {category}
+                  </button>
+                ))}
+              </div>
+            )}
+          </>
         )}
 
         {loading ? (
           <div className="message" style={{ textAlign: 'center' }}>Loading catalog...</div>
+        ) : activePhase.hideProducts ? (
+          <div className="product-grid">
+            {(contextProducts?.length > 0
+              ? contextProducts.slice(0, 4)
+              : Array.from({ length: 4 }, (_, idx) => ({ id: `locked-${idx}`, slug: `locked-${idx}` }))
+            ).map((product) => (
+              <ProductCard key={product.id} product={product} />
+            ))}
+          </div>
         ) : filteredProducts.length === 0 ? (
           <div className="message" style={{ textAlign: 'center', padding: '40px 0' }}>
             No gummies found matching your criteria.

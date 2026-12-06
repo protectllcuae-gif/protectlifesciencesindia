@@ -9,11 +9,19 @@ export default defineConfig({
   plugins: [react()],
   server: {
     allowedHosts: ['.lhr.life', 'localhost'],
+    headers: {
+      'Cross-Origin-Opener-Policy': 'same-origin-allow-popups',
+    },
     proxy: {
       '/api': {
         target: 'http://localhost:3000',
         changeOrigin: true,
       },
+    },
+  },
+  preview: {
+    headers: {
+      'Cross-Origin-Opener-Policy': 'same-origin-allow-popups',
     },
   },
   build: {

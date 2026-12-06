@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useState, useEffect } from 'react'
 import { getAttribution, trackLead } from '../utils/tracking'
+import { validateWaitlistEmail, validateWaitlistLead } from '../utils/waitlistValidation'
 
 export const CAMPAIGN_PHASES = [
   {
@@ -189,9 +190,17 @@ const CampaignContext = createContext(null)
 
 const isTestEnv = Boolean(import.meta.env?.VITEST || import.meta.env?.MODE === 'test')
 const DEFAULT_CAMPAIGN_PHASE = isTestEnv ? 'live' : 'curiosity'
+const LOCAL_PREVIEW_FLAG_KEY = 'pls_campaign_local_preview'
 
 export function CampaignProvider({ children }) {
   const [mode, setMode] = useState('manual') // 'auto' | 'manual'
+  const [isLocalPreview, setIsLocalPreview] = useState(() => {
+    try {
+      return sessionStorage.getItem(LOCAL_PREVIEW_FLAG_KEY) === '1'
+    } catch {
+      return false
+    }
+  })
   const [phaseId, setPhaseIdState] = useState(() => {
     try {
       return localStorage.getItem('pls_demo_phase') || DEFAULT_CAMPAIGN_PHASE
@@ -208,14 +217,30 @@ export function CampaignProvider({ children }) {
       return []
     }
   })
+  const [registeredLeads, setRegisteredLeads] = useState(() => {
+    try {
+      const saved = localStorage.getItem('pls_campaign_leads')
+      return saved ? JSON.parse(saved) : []
+    } catch {
+      return []
+    }
+  })
   const [wishlistSlugs, setWishlistSlugs] = useState([])
 
-  // Fetch settings/campaign cleanly with short session cache instead of holding 1M open WebSocket streams
+  // Fetch settings/campaign cleanly: apply short cache optimistically, then always refresh from Firestore unless local preview is active
   useEffect(() => {
     if (import.meta.env?.VITEST || import.meta.env?.MODE === 'test') return undefined
     let active = true
     const SETTINGS_CACHE_KEY = 'pls_campaign_settings_cache'
     const SETTINGS_TTL_MS = 2 * 60 * 1000
+
+    let localPreviewActive = false
+    try {
+      localPreviewActive = sessionStorage.getItem(LOCAL_PREVIEW_FLAG_KEY) === '1'
+    } catch {
+      localPreviewActive = false
+    }
+    if (localPreviewActive) return undefined
 
     try {
       const cachedRaw = sessionStorage.getItem(SETTINGS_CACHE_KEY)
@@ -228,7 +253,6 @@ export function CampaignProvider({ children }) {
           } else if (cached.activePhaseId) {
             setPhaseIdState(cached.activePhaseId)
           }
-          return undefined
         }
       }
     } catch {
@@ -270,11 +294,60 @@ export function CampaignProvider({ children }) {
     }
   }, [phaseId])
 
+  const previewPhaseId = (nextId) => {
+    setMode('manual')
+    setIsLocalPreview(true)
+    setPhaseIdState(nextId)
+    try {
+      sessionStorage.setItem(LOCAL_PREVIEW_FLAG_KEY, '1')
+    } catch {
+      // ignore
+    }
+  }
+
+  const resetPreviewPhase = async () => {
+    setIsLocalPreview(false)
+    try {
+      sessionStorage.removeItem(LOCAL_PREVIEW_FLAG_KEY)
+      localStorage.removeItem('pls_demo_phase')
+    } catch {
+      // ignore
+    }
+    if (isTestEnv) {
+      setPhaseIdState(DEFAULT_CAMPAIGN_PHASE)
+      return
+    }
+    try {
+      const [{ db }, { doc, getDoc }] = await Promise.all([
+        import('../firebase'),
+        import('firebase/firestore'),
+      ])
+      const snap = await getDoc(doc(db, 'settings', 'campaign'))
+      if (snap?.exists?.()) {
+        const data = snap.data()
+        if (data.mode) setMode(data.mode)
+        if (data.mode === 'auto') {
+          setPhaseIdState(getAutoPhaseByDate())
+          return
+        }
+        if (data.activePhaseId) {
+          setPhaseIdState(data.activePhaseId)
+          return
+        }
+      }
+    } catch {
+      // ignore
+    }
+    setPhaseIdState(DEFAULT_CAMPAIGN_PHASE)
+  }
+
   const setPhaseId = async (nextId, nextMode = 'manual') => {
     const resolvedId = nextMode === 'auto' ? getAutoPhaseByDate() : nextId
+    setIsLocalPreview(false)
     setMode(nextMode)
     setPhaseIdState(resolvedId)
     try {
+      sessionStorage.removeItem(LOCAL_PREVIEW_FLAG_KEY)
       sessionStorage.setItem(
         'pls_campaign_settings_cache',
         JSON.stringify({ mode: nextMode, activePhaseId: resolvedId, timestamp: Date.now() })
@@ -304,13 +377,64 @@ export function CampaignProvider({ children }) {
 
   const activePhase = CAMPAIGN_PHASES.find((p) => p.id === phaseId) || CAMPAIGN_PHASES[0]
 
-  const registerEmail = (email, source = 'hero_waitlist') => {
-    if (!email || !email.trim()) return false
-    const clean = email.trim().toLowerCase()
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(clean)) return false
+  const findExistingLead = (email, whatsapp = '') => {
+    const cleanEmail = String(email || '').trim().toLowerCase()
+    const cleanDigits = String(whatsapp || '').replace(/\D/g, '')
+    const normalizedWa =
+      cleanDigits.length === 10
+        ? `+91 ${cleanDigits}`
+        : cleanDigits.length === 12 && cleanDigits.startsWith('91')
+          ? `+91 ${cleanDigits.slice(2)}`
+          : String(whatsapp || '').trim()
+
+    const byLead = registeredLeads.find(
+      (item) =>
+        (cleanEmail && item.email === cleanEmail) ||
+        (normalizedWa && item.whatsapp === normalizedWa)
+    )
+    if (byLead) return byLead
+    if (cleanEmail && registeredEmails.includes(cleanEmail)) {
+      return { name: 'VIP Member', email: cleanEmail, whatsapp: '', phaseId }
+    }
+    return null
+  }
+
+  const registerEmail = (input, source = 'hero_waitlist') => {
+    const isPayloadObj = typeof input === 'object' && input !== null
+    let leadRecord
+
+    if (isPayloadObj) {
+      const check = validateWaitlistLead(input)
+      if (!check.valid) return false
+      leadRecord = {
+        ...check.lead,
+        authProvider: input.authProvider || 'form',
+        emailVerified: Boolean(input.emailVerified),
+        phaseId,
+        source,
+        registeredAt: new Date().toISOString(),
+      }
+    } else {
+      const check = validateWaitlistEmail(input)
+      if (!check.valid) return false
+      leadRecord = {
+        name: '',
+        whatsapp: '',
+        email: check.email,
+        authProvider: 'form',
+        emailVerified: false,
+        phaseId,
+        source,
+        registeredAt: new Date().toISOString(),
+      }
+    }
+
+    if (findExistingLead(leadRecord.email, leadRecord.whatsapp)) {
+      return false
+    }
 
     setRegisteredEmails((prev) => {
-      const next = prev.includes(clean) ? prev : [...prev, clean]
+      const next = prev.includes(leadRecord.email) ? prev : [...prev, leadRecord.email]
       try {
         localStorage.setItem('pls_campaign_emails', JSON.stringify(next))
       } catch {
@@ -319,13 +443,27 @@ export function CampaignProvider({ children }) {
       return next
     })
 
+    setRegisteredLeads((prev) => {
+      const next = [leadRecord, ...prev]
+      try {
+        localStorage.setItem('pls_campaign_leads', JSON.stringify(next))
+      } catch {
+        // ignore
+      }
+      return next
+    })
+
     trackLead({ source, phase: phaseId })
 
-    if (!(import.meta.env?.VITEST || import.meta.env?.MODE === 'test')) {
+    if (!isTestEnv) {
       Promise.all([import('../firebase'), import('firebase/firestore')])
         .then(([{ db }, { collection, addDoc, serverTimestamp }]) =>
           addDoc(collection(db, 'waitlist'), {
-            email: clean,
+            name: leadRecord.name,
+            whatsapp: leadRecord.whatsapp,
+            email: leadRecord.email,
+            authProvider: leadRecord.authProvider || 'form',
+            emailVerified: Boolean(leadRecord.emailVerified),
             phaseId,
             source,
             ...getAttribution(),
@@ -336,7 +474,57 @@ export function CampaignProvider({ children }) {
           console.warn('Could not persist waitlist signup to Firestore:', err.message)
         })
     }
-    return true
+    return leadRecord
+  }
+
+  const verifyAndRegisterLead = async (input, source = 'hero_waitlist') => {
+    const check = validateWaitlistLead(input)
+    if (!check.valid) {
+      return { valid: false, error: check.error }
+    }
+
+    const existingDuplicate = findExistingLead(check.lead.email, check.lead.whatsapp)
+    if (existingDuplicate) {
+      return {
+        valid: false,
+        duplicate: true,
+        existingLead: existingDuplicate,
+        error: 'This email or WhatsApp number is already registered for VIP Early Access.',
+      }
+    }
+
+    if (!isTestEnv && !input?.emailVerified) {
+      try {
+        const controller = new AbortController()
+        const timer = setTimeout(() => controller.abort(), 2500)
+        const res = await fetch('/api/waitlist/validate', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          signal: controller.signal,
+          body: JSON.stringify({ email: check.lead.email }),
+        })
+        clearTimeout(timer)
+        if (res.status === 400 || res.status === 429) {
+          const data = await res.json().catch(() => ({}))
+          return { valid: false, error: data.error || 'Please check your email address.' }
+        }
+      } catch {
+        // Fail open when backend API/DNS is unreachable
+      }
+    }
+
+    const lead = registerEmail(
+      {
+        ...check.lead,
+        authProvider: input?.authProvider || 'form',
+        emailVerified: Boolean(input?.emailVerified),
+      },
+      source
+    )
+    if (!lead) {
+      return { valid: false, error: 'This email or WhatsApp number is already registered.' }
+    }
+    return { valid: true, lead }
   }
 
   const toggleWishlist = (slug) => {
@@ -352,10 +540,16 @@ export function CampaignProvider({ children }) {
         mode,
         phaseId,
         setPhaseId,
+        previewPhaseId,
+        resetPreviewPhase,
+        isLocalPreview,
         activePhase,
         isDemoActive: phaseId !== 'live',
         registeredEmails,
+        registeredLeads,
+        findExistingLead,
         registerEmail,
+        verifyAndRegisterLead,
         wishlistSlugs,
         toggleWishlist,
       }}
@@ -373,10 +567,16 @@ export function useCampaign() {
       mode: 'manual',
       phaseId: 'live',
       setPhaseId: () => {},
+      previewPhaseId: () => {},
+      resetPreviewPhase: () => {},
+      isLocalPreview: false,
       activePhase: CAMPAIGN_PHASES[0],
       isDemoActive: false,
       registeredEmails: [],
+      registeredLeads: [],
+      findExistingLead: () => null,
       registerEmail: () => false,
+      verifyAndRegisterLead: async () => ({ valid: false, error: 'Waitlist unavailable.' }),
       wishlistSlugs: [],
       toggleWishlist: () => {},
     }

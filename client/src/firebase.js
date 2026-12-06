@@ -33,8 +33,9 @@ export const auth = getAuth(app)
 export const db = getFirestore(app)
 export const storage = getStorage(app)
 export const provider = new GoogleAuthProvider()
+provider.setCustomParameters({ prompt: 'select_account' })
 
-export async function signInWithGoogle(){
+export async function signInWithGoogle() {
   const result = await signInWithPopup(auth, provider)
   return result.user
 }

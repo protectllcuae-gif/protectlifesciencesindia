@@ -4,6 +4,9 @@ import { vi } from 'vitest'
 import { CampaignProvider, getAutoPhaseByDate, useCampaign } from '../context/CampaignContext'
 import CampaignBanner from '../components/CampaignBanner'
 import ProductCard from '../components/ProductCard'
+import LaunchDemo from '../pages/LaunchDemo'
+import Cart from '../pages/Cart'
+import { setDoc } from 'firebase/firestore'
 
 vi.mock('../firebase', () => ({
   db: {},
@@ -89,14 +92,25 @@ describe('Launch Campaign Phases (Dec 5 - Jan 4)', () => {
     expect(screen.getByRole('button', { name: /Saved ✓/i })).toBeInTheDocument()
   })
 
-  it('validates and normalizes waitlist email submissions cleanly', () => {
+  it('validates, rejects disposable/fake data, and deduplicates waitlist lead submissions cleanly', () => {
     function WaitlistProbe() {
-      const { registerEmail, registeredEmails } = useCampaign()
+      const { registerEmail, registeredEmails, registeredLeads } = useCampaign()
       return (
         <div>
-          <button type="button" onClick={() => registerEmail('not-an-email')}>Submit Bad</button>
-          <button type="button" onClick={() => registerEmail('  VIP.User@Example.COM  ')}>Submit Good</button>
+          <button
+            type="button"
+            onClick={() => registerEmail({ name: 'Riya Patel', whatsapp: '9876543210', email: 'riya@tempmail.com' })}
+          >
+            Submit Bad
+          </button>
+          <button
+            type="button"
+            onClick={() => registerEmail({ name: 'Riya Patel', whatsapp: '9820098200', email: '  Riya.Patel@Gmail.COM  ' })}
+          >
+            Submit Good
+          </button>
           <span data-testid="emails">{registeredEmails.join(',')}</span>
+          <span data-testid="lead-wa">{registeredLeads[0]?.whatsapp || ''}</span>
         </div>
       )
     }
@@ -113,6 +127,30 @@ describe('Launch Campaign Phases (Dec 5 - Jan 4)', () => {
     expect(screen.getByTestId('emails').textContent).toBe('')
 
     fireEvent.click(screen.getByText('Submit Good'))
-    expect(screen.getByTestId('emails').textContent).toBe('vip.user@example.com')
+    expect(screen.getByTestId('emails').textContent).toBe('riya.patel@gmail.com')
+    expect(screen.getByTestId('lead-wa').textContent).toBe('+91 9820098200')
+  })
+
+  it('keeps LaunchDemo phase switches local without writing Firestore and locks Cart in pre-launch phases', async () => {
+    setDoc.mockClear()
+    sessionStorage.clear()
+    localStorage.setItem('pls_demo_phase', 'curiosity')
+
+    render(
+      <BrowserRouter>
+        <CampaignProvider>
+          <LaunchDemo />
+          <Cart />
+        </CampaignProvider>
+      </BrowserRouter>
+    )
+
+    expect(screen.getByText(/Cart Unlocks Dec 25/i)).toBeInTheDocument()
+
+    // Activate Intent phase locally in LaunchDemo — must NOT write to Firestore or show LAUNCH25
+    const activateBtns = screen.getAllByRole('button', { name: /Activate Phase/i })
+    fireEvent.click(activateBtns[3]) // Phase 4: intent
+    expect(setDoc).not.toHaveBeenCalled()
+    expect(screen.queryByText(/CODE: LAUNCH25/i)).not.toBeInTheDocument()
   })
 })

@@ -1,8 +1,9 @@
 import React, { useState, useEffect } from 'react'
 import { Link } from 'react-router-dom'
 import { motion } from 'framer-motion'
-import { Copy, Check, Sparkles, Lock, Flame, Award } from 'lucide-react'
+import { Sparkles, Lock, Flame, Award } from 'lucide-react'
 import { useCampaign } from '../context/CampaignContext'
+import WaitlistConfirmModal from './WaitlistConfirmModal'
 
 const MYSTERY_HINTS = [
   'Hint #1: Formulated in Dubai with 100% pharmaceutical-grade purity.',
@@ -40,10 +41,15 @@ function useCountdown(targetDate) {
 }
 
 export default function CampaignBanner({ compact = false }) {
-  const { activePhase, isDemoActive, registerEmail, registeredEmails } = useCampaign()
+  const { activePhase, isDemoActive, verifyAndRegisterLead } = useCampaign()
+  const [name, setName] = useState('')
+  const [whatsapp, setWhatsapp] = useState('')
   const [email, setEmail] = useState('')
-  const [submitted, setSubmitted] = useState(false)
-  const [copiedCode, setCopiedCode] = useState(false)
+  const [formError, setFormError] = useState('')
+  const [duplicateNotice, setDuplicateNotice] = useState(false)
+  const [submitting, setSubmitting] = useState(false)
+  const [confirmedLead, setConfirmedLead] = useState(null)
+  const [lastLead, setLastLead] = useState(null)
   const [hintIndex, setHintIndex] = useState(0)
   const [hintRevealed, setHintRevealed] = useState(false)
 
@@ -51,27 +57,37 @@ export default function CampaignBanner({ compact = false }) {
 
   if (!isDemoActive) return null
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault()
-    if (registerEmail(email)) {
-      setSubmitted(true)
+    if (submitting) return
+    setFormError('')
+    setDuplicateNotice(false)
+    setSubmitting(true)
+    try {
+      const outcome = await verifyAndRegisterLead({ name, whatsapp, email }, 'campaign_banner')
+      if (!outcome.valid) {
+        if (outcome.duplicate && outcome.existingLead) {
+          setDuplicateNotice(true)
+          setLastLead(outcome.existingLead)
+        } else {
+          setFormError(outcome.error)
+        }
+        return
+      }
+      setConfirmedLead(outcome.lead)
+      setLastLead(outcome.lead)
+      setName('')
+      setWhatsapp('')
       setEmail('')
+    } finally {
+      setSubmitting(false)
     }
-  }
-
-  const handleCopyCoupon = () => {
-    navigator.clipboard?.writeText('LAUNCH25')
-    setCopiedCode(true)
-    setTimeout(() => setCopiedCode(false), 2200)
   }
 
   const showEmailForm =
     activePhase.showMysteryTeaser ||
     activePhase.showBrandFocus ||
     activePhase.showEarlyRegistration
-
-  const showCouponPill =
-    activePhase.showEarlyRegistration || activePhase.showLaunchLive || activePhase.showUrgency
 
   return (
     <motion.section
@@ -139,10 +155,10 @@ export default function CampaignBanner({ compact = false }) {
               lineHeight: 1.15,
             }}
           >
-            {activePhase.id === 'curiosity' && 'Something Pure Is Arriving Dec 25. Products Under Wraps.'}
+            {activePhase.id === 'curiosity' && 'Something Pure Is Arriving Dec 25. First Reveal Dec 14.'}
             {activePhase.id === 'brand' && 'Meet Protect Life Sciences — Born in Dubai, Trusted Globally.'}
             {activePhase.id === 'products' && 'The Formulations Are Revealed. Launch Pricing Unlocks Dec 20.'}
-            {activePhase.id === 'intent' && 'Early-Bird Launch Offer: 25% OFF — Lock Your VIP Access Now'}
+            {activePhase.id === 'intent' && 'Launch Pricing Revealed — Register for 24h Early Access'}
             {activePhase.id === 'launch' && '🎉 We Are Live! Official India Launch — Shop Now'}
             {activePhase.id === 'urgency' && '⏳ Final Hours: Launch Offer Ends Dec 31 Midnight!'}
             {activePhase.id === 'hero' && '★ Best Sellers & Science Guides — Discover Our Hero Formulations'}
@@ -179,33 +195,6 @@ export default function CampaignBanner({ compact = false }) {
                   {MYSTERY_HINTS[hintIndex]}
                 </span>
               )}
-            </div>
-          )}
-
-          {/* Interactive Copyable Coupon Pill in Phases 4, 5, 6 */}
-          {showCouponPill && (
-            <div style={{ display: 'inline-flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
-              <button
-                type="button"
-                onClick={handleCopyCoupon}
-                style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '8px',
-                  padding: '8px 16px',
-                  borderRadius: '10px',
-                  border: '1px dashed #e8c872',
-                  background: 'rgba(201, 168, 76, 0.16)',
-                  color: '#fef3c7',
-                  fontSize: '13px',
-                  fontWeight: 700,
-                  cursor: 'pointer',
-                }}
-              >
-                <span>CODE: LAUNCH25 (25% OFF)</span>
-                {copiedCode ? <Check size={14} color="#86efac" /> : <Copy size={14} />}
-                {copiedCode && <span style={{ color: '#86efac', fontSize: '11px' }}>Copied!</span>}
-              </button>
             </div>
           )}
         </div>
@@ -247,50 +236,134 @@ export default function CampaignBanner({ compact = false }) {
           )}
 
           {showEmailForm ? (
-            <form onSubmit={handleSubmit} style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center', width: '100%' }}>
-              <input
-                type="email"
-                required
-                placeholder={
-                  activePhase.showEarlyRegistration
-                    ? 'Enter email for 24h early access...'
-                    : 'Enter email for VIP reveal...'
-                }
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                style={{
-                  padding: '10px 14px',
-                  borderRadius: '8px',
-                  border: '1px solid rgba(232, 200, 114, 0.45)',
-                  background: 'rgba(255,255,255,0.1)',
-                  color: '#fff',
-                  fontSize: '14px',
-                  flex: '1 1 200px',
-                  minWidth: 0,
-                  minHeight: '44px',
-                }}
-              />
-              <button
-                type="submit"
-                style={{
-                  padding: '10px 18px',
-                  borderRadius: '8px',
-                  border: 'none',
-                  background: '#c9a84c',
-                  color: '#080d18',
-                  fontWeight: 700,
-                  fontSize: '13px',
-                  cursor: 'pointer',
-                }}
-              >
-                {activePhase.showEarlyRegistration ? 'Register Early' : 'Notify Me'}
-              </button>
-              {submitted && (
-                <span style={{ fontSize: '12px', color: '#86efac', width: '100%' }}>
-                  ✓ Registered! ({registeredEmails.length} VIPs in list)
+            <>
+              <form onSubmit={handleSubmit} noValidate style={{ display: 'flex', flexDirection: 'column', gap: '8px', width: '100%' }}>
+              <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                <input
+                  type="text"
+                  required
+                  placeholder="Full Name"
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  style={{
+                    padding: '10px 14px',
+                    borderRadius: '8px',
+                    border: '1px solid rgba(232, 200, 114, 0.45)',
+                    background: 'rgba(255,255,255,0.1)',
+                    color: '#fff',
+                    fontSize: '14px',
+                    flex: '1 1 140px',
+                    minWidth: 0,
+                    minHeight: '42px',
+                  }}
+                />
+                <input
+                  type="tel"
+                  required
+                  placeholder="WhatsApp Number"
+                  value={whatsapp}
+                  onChange={(e) => setWhatsapp(e.target.value)}
+                  style={{
+                    padding: '10px 14px',
+                    borderRadius: '8px',
+                    border: '1px solid rgba(232, 200, 114, 0.45)',
+                    background: 'rgba(255,255,255,0.1)',
+                    color: '#fff',
+                    fontSize: '14px',
+                    flex: '1 1 150px',
+                    minWidth: 0,
+                    minHeight: '42px',
+                  }}
+                />
+              </div>
+              <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center', width: '100%' }}>
+                <input
+                  type="email"
+                  required
+                  placeholder={
+                    activePhase.showEarlyRegistration
+                      ? 'Enter email for 24h early access...'
+                      : 'Enter email for VIP reveal...'
+                  }
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  style={{
+                    padding: '10px 14px',
+                    borderRadius: '8px',
+                    border: '1px solid rgba(232, 200, 114, 0.45)',
+                    background: 'rgba(255,255,255,0.1)',
+                    color: '#fff',
+                    fontSize: '14px',
+                    flex: '1 1 200px',
+                    minWidth: 0,
+                    minHeight: '44px',
+                  }}
+                />
+                <button
+                  type="submit"
+                  disabled={submitting}
+                  style={{
+                    padding: '10px 18px',
+                    borderRadius: '8px',
+                    border: 'none',
+                    background: '#c9a84c',
+                    color: '#080d18',
+                    fontWeight: 700,
+                    fontSize: '13px',
+                    cursor: 'pointer',
+                    minHeight: '44px',
+                  }}
+                >
+                  {submitting ? 'Verifying...' : activePhase.showEarlyRegistration ? 'Register Early' : 'Notify Me'}
+                </button>
+              </div>
+              {formError && (
+                <span role="alert" style={{ fontSize: '12px', color: '#fca5a5', width: '100%' }}>
+                  {formError}
                 </span>
               )}
+              {lastLead && (
+                <div
+                  role="status"
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    flexWrap: 'wrap',
+                    gap: '8px',
+                    fontSize: '12px',
+                    color: duplicateNotice ? '#fde68a' : '#86efac',
+                    width: '100%',
+                  }}
+                >
+                  <span>
+                    {duplicateNotice
+                      ? `✦ You're already on the VIP Early Access list, ${lastLead.name || 'VIP Member'}!`
+                      : `✓ VIP Confirmed for ${lastLead.name || 'VIP Member'}${lastLead.whatsapp ? ` (${lastLead.whatsapp})` : ''}!`}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setConfirmedLead(lastLead)}
+                    style={{
+                      background: 'rgba(232, 200, 114, 0.18)',
+                      border: '1px solid rgba(232, 200, 114, 0.55)',
+                      color: '#fde68a',
+                      borderRadius: '999px',
+                      padding: '2px 10px',
+                      fontSize: '11px',
+                      fontWeight: 700,
+                      cursor: 'pointer',
+                    }}
+                  >
+                    View VIP Pass
+                  </button>
+                </div>
+              )}
             </form>
+            <WaitlistConfirmModal
+              lead={confirmedLead}
+              onClose={() => setConfirmedLead(null)}
+            />
+          </>
           ) : (
             <Link
               to="/shop"

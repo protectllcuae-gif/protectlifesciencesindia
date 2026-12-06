@@ -3,6 +3,7 @@ import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom'
 import { signOut } from 'firebase/auth'
 import { auth } from '../firebase'
 import { motion, AnimatePresence } from 'framer-motion'
+import { useCampaign } from '../context/CampaignContext'
 
 const NAV_LINKS = [
   { name: 'Home',    path: '/' },
@@ -19,6 +20,7 @@ export default function Navbar({ cart, currentUser, userRole }) {
   const navRef     = useRef(null)
   const navigate   = useNavigate()
   const location   = useLocation()
+  const { activePhase } = useCampaign()
   const itemCount  = cart ? cart.reduce((s, i) => s + i.quantity, 0) : 0
 
   /* ── scroll listener ── */
@@ -155,7 +157,16 @@ export default function Navbar({ cart, currentUser, userRole }) {
                       <h3>Cart</h3>
                       <button className="navbar-pill__cart-close" onClick={() => setCartOpen(false)} aria-label="Close cart">&times;</button>
                     </div>
-                    {!cart || cart.length === 0 ? (
+                    {!activePhase.allowPurchase ? (
+                      <div style={{ padding: '16px', textAlign: 'center' }}>
+                        <p className="navbar-pill__cart-empty" style={{ marginBottom: '12px' }}>
+                          Pre-launch mode — checkout unlocks Dec 25.
+                        </p>
+                        <Link to="/" className="btn btn-gold navbar-pill__cart-view" onClick={() => setCartOpen(false)}>
+                          Join VIP Waitlist
+                        </Link>
+                      </div>
+                    ) : !cart || cart.length === 0 ? (
                       <p className="navbar-pill__cart-empty">Your cart is empty.</p>
                     ) : (
                       <>
