@@ -2,14 +2,14 @@ import React, { useState, useEffect, useRef } from 'react'
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom'
 import { signOut } from 'firebase/auth'
 import { auth } from '../firebase'
-import { motion, AnimatePresence } from 'framer-motion'
+import { Home as HomeIcon, ShoppingBag, Info, Phone } from 'lucide-react'
 import { useCampaign } from '../context/CampaignContext'
 
 const NAV_LINKS = [
-  { name: 'Home',    path: '/' },
-  { name: 'Shop',    path: '/shop' },
-  { name: 'About',   path: '/about' },
-  { name: 'Contact', path: '/contact' },
+  { name: 'Home',    path: '/',        icon: HomeIcon },
+  { name: 'Shop',    path: '/shop',    icon: ShoppingBag },
+  { name: 'About',   path: '/about',   icon: Info },
+  { name: 'Contact', path: '/contact', icon: Phone },
 ]
 
 export default function Navbar({ cart, currentUser, userRole }) {
@@ -42,20 +42,19 @@ export default function Navbar({ cart, currentUser, userRole }) {
         setMenuOpen(false)
       }
     }
-    document.addEventListener('mousedown', onClickOutside)
-    document.addEventListener('touchstart', onClickOutside, { passive: true })
+    document.addEventListener('pointerdown', onClickOutside)
     document.addEventListener('keydown', onKeyDown)
     return () => {
-      document.removeEventListener('mousedown', onClickOutside)
-      document.removeEventListener('touchstart', onClickOutside)
+      document.removeEventListener('pointerdown', onClickOutside)
       document.removeEventListener('keydown', onKeyDown)
     }
   }, [])
 
-  /* ── close mobile menu & cart on route change ── */
+  /* ── close mobile menu & cart on route change and sync scroll state ── */
   useEffect(() => {
     setMenuOpen(false)
     setCartOpen(false)
+    setScrolled(window.scrollY > 20)
   }, [location.pathname])
 
   const toggleCart = () => {
@@ -75,6 +74,13 @@ export default function Navbar({ cart, currentUser, userRole }) {
 
   return (
     <header className="navbar-wrapper" role="banner" aria-label="Site header">
+      {(menuOpen || cartOpen) && (
+        <div
+          className="navbar-mobile-backdrop"
+          onClick={() => { setMenuOpen(false); setCartOpen(false) }}
+          aria-hidden="true"
+        />
+      )}
       <div className="navbar-outer" ref={navRef}>
 
         {/* ── Floating pill container ── */}
@@ -141,57 +147,62 @@ export default function Navbar({ cart, currentUser, userRole }) {
               </button>
 
               {/* Cart dropdown */}
-              <AnimatePresence>
-                {cartOpen && (
-                  <motion.div
-                    className="navbar-pill__cart-dropdown"
-                    id="cartDropdown"
-                    role="dialog"
-                    aria-label="Cart preview"
-                    initial={{ opacity: 0, y: -10, scale: 0.97 }}
-                    animate={{ opacity: 1, y: 0, scale: 1 }}
-                    exit={{ opacity: 0, y: -10, scale: 0.97 }}
-                    transition={{ duration: 0.2, ease: 'easeOut' }}
-                  >
-                    <div className="navbar-pill__cart-header">
-                      <h3>Cart</h3>
-                      <button className="navbar-pill__cart-close" onClick={() => setCartOpen(false)} aria-label="Close cart">&times;</button>
+              {cartOpen && (
+                <div
+                  className="navbar-pill__cart-dropdown"
+                  id="cartDropdown"
+                  role="dialog"
+                  aria-label="Cart preview"
+                >
+                  <div className="navbar-pill__cart-header">
+                    <h3>Cart</h3>
+                    <button className="navbar-pill__cart-close" onClick={() => setCartOpen(false)} aria-label="Close cart">&times;</button>
+                  </div>
+                  {!activePhase.allowPurchase ? (
+                    <div style={{ padding: '16px', textAlign: 'center' }}>
+                      <p className="navbar-pill__cart-empty" style={{ marginBottom: '12px' }}>
+                        Pre-launch mode — checkout unlocks Dec 25.
+                      </p>
+                      <Link to="/" className="btn btn-gold navbar-pill__cart-view" onClick={() => setCartOpen(false)}>
+                        Join VIP Waitlist
+                      </Link>
                     </div>
-                    {!activePhase.allowPurchase ? (
-                      <div style={{ padding: '16px', textAlign: 'center' }}>
-                        <p className="navbar-pill__cart-empty" style={{ marginBottom: '12px' }}>
-                          Pre-launch mode — checkout unlocks Dec 25.
-                        </p>
-                        <Link to="/" className="btn btn-gold navbar-pill__cart-view" onClick={() => setCartOpen(false)}>
-                          Join VIP Waitlist
-                        </Link>
-                      </div>
-                    ) : !cart || cart.length === 0 ? (
-                      <p className="navbar-pill__cart-empty">Your cart is empty.</p>
-                    ) : (
-                      <>
-                        <ul className="navbar-pill__cart-items">
-                          {cart.map((item) => (
-                            <li key={item.slug} className="navbar-pill__cart-item">
-                              <img src={item.image_url} alt={item.name} />
-                              <div>
-                                <p>{item.name}</p>
-                                <span>₹{item.price} × {item.quantity}</span>
-                              </div>
-                            </li>
-                          ))}
-                        </ul>
-                        <div className="navbar-pill__cart-footer">
-                          <strong>Total: ₹{cart.reduce((s, i) => s + i.price * i.quantity, 0).toLocaleString()}</strong>
-                          <Link to="/cart" className="btn btn-gold navbar-pill__cart-view" onClick={() => setCartOpen(false)}>
+                  ) : !cart || cart.length === 0 ? (
+                    <p className="navbar-pill__cart-empty">Your cart is empty.</p>
+                  ) : (
+                    <>
+                      <ul className="navbar-pill__cart-items">
+                        {cart.map((item) => (
+                          <li key={item.slug} className="navbar-pill__cart-item">
+                            <img src={item.image_url} alt={item.name} />
+                            <div>
+                              <p>{item.name}</p>
+                              <span>₹{item.price} × {item.quantity}</span>
+                            </div>
+                          </li>
+                        ))}
+                      </ul>
+                      <div className="navbar-pill__cart-footer">
+                        <strong>Total: ₹{cart.reduce((s, i) => s + i.price * i.quantity, 0).toLocaleString()}</strong>
+                        <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+                          <Link to="/cart" className="btn btn-outline-dark navbar-pill__cart-view" onClick={() => setCartOpen(false)}>
                             View Cart
                           </Link>
+                          {activePhase.allowPurchase && (
+                            <Link
+                              to={currentUser ? '/checkout' : '/login?redirect=/checkout'}
+                              className="btn btn-gold navbar-pill__cart-view"
+                              onClick={() => setCartOpen(false)}
+                            >
+                              Checkout →
+                            </Link>
+                          )}
                         </div>
-                      </>
-                    )}
-                  </motion.div>
-                )}
-              </AnimatePresence>
+                      </div>
+                    </>
+                  )}
+                </div>
+              )}
             </div>
 
             {/* Auth CTA */}
@@ -214,24 +225,20 @@ export default function Navbar({ cart, currentUser, userRole }) {
           </div>
         </div>
 
-        {/* ── Mobile menu (animated) ── */}
-        <AnimatePresence>
-          {menuOpen && (
-            <motion.div
-              className="navbar-mobile"
-              id="mobileNavMenu"
-              initial={{ opacity: 0, y: -12 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -12 }}
-              transition={{ duration: 0.25, ease: 'easeOut' }}
-              aria-label="Mobile navigation"
-            >
-              <div className="navbar-mobile__inner">
+        {/* ── Mobile menu ── */}
+        {menuOpen && (
+          <div
+            className="navbar-mobile"
+            id="mobileNavMenu"
+            aria-label="Mobile navigation"
+          >
+            <div className="navbar-mobile__inner">
                 <nav className="navbar-mobile__links">
                   {NAV_LINKS.map((link) => {
                     const isActive = link.path === '/'
                       ? location.pathname === '/'
                       : location.pathname.startsWith(link.path)
+                    const Icon = link.icon
                     return (
                       <Link
                         key={link.name}
@@ -239,7 +246,8 @@ export default function Navbar({ cart, currentUser, userRole }) {
                         className={`navbar-mobile__link ${isActive ? 'navbar-mobile__link--active' : ''}`}
                         onClick={() => setMenuOpen(false)}
                       >
-                        {link.name}
+                        <Icon size={17} />
+                        <span>{link.name}</span>
                       </Link>
                     )
                   })}
@@ -258,12 +266,32 @@ export default function Navbar({ cart, currentUser, userRole }) {
                   )}
                   <p className="navbar-mobile__note">Protect Life Sciences · Sharjah, UAE</p>
                 </div>
-              </div>
-            </motion.div>
-          )}
-        </AnimatePresence>
+            </div>
+          </div>
+        )}
 
       </div>
+
+      {/* ── Thumb-Friendly Mobile Bottom Tab Bar ── */}
+      <nav className="mobile-bottom-nav" aria-label="Mobile quick tabs">
+        {NAV_LINKS.map((link) => {
+          const isActive = link.path === '/'
+            ? location.pathname === '/'
+            : location.pathname.startsWith(link.path)
+          const Icon = link.icon
+          return (
+            <Link
+              key={link.name}
+              to={link.path}
+              className={`mobile-bottom-nav__tab ${isActive ? 'is-active' : ''}`}
+              aria-current={isActive ? 'page' : undefined}
+            >
+              <Icon size={18} strokeWidth={isActive ? 2.3 : 1.9} />
+              <span>{link.name}</span>
+            </Link>
+          )
+        })}
+      </nav>
     </header>
   )
 }

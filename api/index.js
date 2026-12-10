@@ -5,7 +5,13 @@ const waitlistRoutes = require('../server/routes/waitlist')
 const app = express()
 
 app.use(express.urlencoded({ extended: true }))
-app.use(express.json())
+app.use(
+  express.json({
+    verify: (req, _res, buf) => {
+      req.rawBody = buf
+    },
+  })
+)
 
 app.use('/api', checkoutRoutes)
 app.use('/api', waitlistRoutes)

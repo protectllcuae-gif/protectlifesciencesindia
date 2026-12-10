@@ -12,7 +12,13 @@ const PORT = process.env.PORT || 3000
 const dbReady = db.initDatabase()
 
 app.use(express.urlencoded({ extended: true }))
-app.use(express.json())
+app.use(
+  express.json({
+    verify: (req, _res, buf) => {
+      req.rawBody = buf
+    },
+  })
+)
 app.use((req, res, next) => {
   res.setHeader('Cross-Origin-Opener-Policy', 'same-origin-allow-popups')
   next()

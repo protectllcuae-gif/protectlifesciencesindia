@@ -40,6 +40,43 @@ function useCountdown(targetDate) {
   return timeLeft
 }
 
+function CountdownGrid({ label, timeLeft }) {
+  if (!timeLeft) return null
+  return (
+    <div style={{ width: '100%' }}>
+      <div style={{ fontSize: '10.5px', textTransform: 'uppercase', letterSpacing: '0.1em', color: '#e8c872', fontWeight: 700, marginBottom: '6px' }}>
+        {label}
+      </div>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: '8px', maxWidth: '280px' }}>
+        {[
+          { label: 'Days', val: timeLeft.days },
+          { label: 'Hrs', val: timeLeft.hours },
+          { label: 'Min', val: timeLeft.minutes },
+          { label: 'Sec', val: timeLeft.seconds },
+        ].map((unit) => (
+          <div
+            key={unit.label}
+            style={{
+              padding: '8px 4px',
+              borderRadius: '10px',
+              background: 'rgba(255,255,255,0.08)',
+              border: '1px solid rgba(232, 200, 114, 0.3)',
+              textAlign: 'center',
+            }}
+          >
+            <div style={{ fontSize: '18px', fontWeight: 700, color: '#fff', lineHeight: 1 }}>
+              {String(unit.val).padStart(2, '0')}
+            </div>
+            <div style={{ fontSize: '9.5px', color: '#e8c872', textTransform: 'uppercase', marginTop: '3px' }}>
+              {unit.label}
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  )
+}
+
 export default function CampaignBanner({ compact = false }) {
   const { activePhase, isDemoActive, verifyAndRegisterLead } = useCampaign()
   const [name, setName] = useState('')
@@ -54,6 +91,7 @@ export default function CampaignBanner({ compact = false }) {
   const [hintRevealed, setHintRevealed] = useState(false)
 
   const countdown = useCountdown(activePhase.targetDate)
+  const launchCountdown = useCountdown(activePhase.launchTargetDate)
 
   if (!isDemoActive) return null
 
@@ -156,8 +194,8 @@ export default function CampaignBanner({ compact = false }) {
             }}
           >
             {activePhase.id === 'curiosity' && 'Something Pure Is Arriving Dec 25. First Reveal Dec 14.'}
-            {activePhase.id === 'brand' && 'Meet Protect Life Sciences — Born in Dubai, Trusted Globally.'}
-            {activePhase.id === 'products' && 'The Formulations Are Revealed. Launch Pricing Unlocks Dec 20.'}
+            {activePhase.id === 'brand' && 'Meet Protect Gummies. A Sweeter Way to Wellness.'}
+            {activePhase.id === 'products' && 'Meet Your New Daily Dose of Goodness.'}
             {activePhase.id === 'intent' && 'Launch Pricing Revealed — Register for 24h Early Access'}
             {activePhase.id === 'launch' && '🎉 We Are Live! Official India Launch — Shop Now'}
             {activePhase.id === 'urgency' && '⏳ Final Hours: Launch Offer Ends Dec 31 Midnight!'}
@@ -199,39 +237,14 @@ export default function CampaignBanner({ compact = false }) {
           )}
         </div>
 
-        {/* Right Side: Live Countdown + Lead Form / CTA */}
+        {/* Right Side: Live Countdown(s) + Lead Form / CTA */}
         <div style={{ display: 'flex', flexDirection: 'column', gap: '14px', alignItems: 'flex-start', flex: '1 1 280px', maxWidth: '100%' }}>
-          {countdown && (
-            <div style={{ width: '100%' }}>
-              <div style={{ fontSize: '10.5px', textTransform: 'uppercase', letterSpacing: '0.1em', color: '#e8c872', fontWeight: 700, marginBottom: '6px' }}>
-                {activePhase.countdownLabel}
-              </div>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: '8px', maxWidth: '280px' }}>
-                {[
-                  { label: 'Days', val: countdown.days },
-                  { label: 'Hrs', val: countdown.hours },
-                  { label: 'Min', val: countdown.minutes },
-                  { label: 'Sec', val: countdown.seconds },
-                ].map((unit) => (
-                  <div
-                    key={unit.label}
-                    style={{
-                      padding: '8px 4px',
-                      borderRadius: '10px',
-                      background: 'rgba(255,255,255,0.08)',
-                      border: '1px solid rgba(232, 200, 114, 0.3)',
-                      textAlign: 'center',
-                    }}
-                  >
-                    <div style={{ fontSize: '18px', fontWeight: 700, color: '#fff', lineHeight: 1 }}>
-                      {String(unit.val).padStart(2, '0')}
-                    </div>
-                    <div style={{ fontSize: '9.5px', color: '#e8c872', textTransform: 'uppercase', marginTop: '3px' }}>
-                      {unit.label}
-                    </div>
-                  </div>
-                ))}
-              </div>
+          {(countdown || launchCountdown) && (
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '14px', width: '100%' }}>
+              <CountdownGrid label={activePhase.countdownLabel} timeLeft={countdown} />
+              {launchCountdown && activePhase.launchTargetDate !== activePhase.targetDate && (
+                <CountdownGrid label={activePhase.launchCountdownLabel || 'India Launch (Dec 25)'} timeLeft={launchCountdown} />
+              )}
             </div>
           )}
 

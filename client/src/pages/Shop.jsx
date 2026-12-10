@@ -35,19 +35,11 @@ export default function Shop() {
   useEffect(() => {
     if (loading) return
     const targets = Array.from(document.querySelectorAll('.product-card'))
-    targets.forEach((el, index) => {
-      el.classList.add('reveal-on-scroll')
-      el.style.setProperty('--reveal-delay', `${Math.min((index % 4) * 80, 320)}ms`)
+    targets.forEach((el) => {
+      el.classList.remove('reveal-on-scroll')
+      el.classList.add('is-visible')
+      el.style.removeProperty('--reveal-delay')
     })
-    if (!window.IntersectionObserver) { targets.forEach((t) => t.classList.add('is-visible')); return }
-    const observer = new IntersectionObserver(
-      (entries) => entries.forEach((entry) => {
-        if (entry.isIntersecting) { entry.target.classList.add('is-visible'); observer.unobserve(entry.target) }
-      }),
-      { threshold: 0.1, rootMargin: '0px 0px -5% 0px' }
-    )
-    targets.forEach((t) => observer.observe(t))
-    return () => observer.disconnect()
   }, [loading, filteredProducts])
 
   return (

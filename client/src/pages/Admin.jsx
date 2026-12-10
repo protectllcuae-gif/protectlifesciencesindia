@@ -18,7 +18,8 @@ import {
   Award,
   Layers,
   Video,
-  Sparkles
+  Sparkles,
+  BookOpen
 } from 'lucide-react'
 
 // Modular Components
@@ -34,19 +35,14 @@ import BrandsManager from '../components/admin/BrandsManager'
 import HeroSlidesManager from '../components/admin/HeroSlidesManager'
 import CelebritiesManager from '../components/admin/CelebritiesManager'
 import CampaignManager from '../components/admin/CampaignManager'
-
-const ADMIN_EMAILS = [
-  ...(import.meta.env.VITE_ADMIN_EMAILS || '')
-    .split(',')
-    .map((e) => e.trim().toLowerCase())
-    .filter(Boolean),
-  import.meta.env.VITE_ADMIN_EMAIL?.toLowerCase(),
-].filter(Boolean)
+import BrochureManager from '../components/admin/BrochureManager'
+import { ADMIN_EMAILS } from '../utils/adminConfig'
 
 const NAV_TABS = [
   { id: 'analytics',   label: 'Dashboard',   icon: BarChart3 },
   { id: 'campaign',    label: 'Campaign',    icon: Sparkles },
   { id: 'products',    label: 'Products',    icon: ShoppingCart },
+  { id: 'brochure',    label: 'Brochure',    icon: BookOpen },
   { id: 'orders',      label: 'Orders',      icon: LayoutDashboard },
   { id: 'categories',  label: 'Categories',  icon: Tag },
   { id: 'brands',      label: 'Brands',      icon: Award },
@@ -369,6 +365,23 @@ export default function Admin() {
       {/* Redesigned Tab Navigation Bar */}
       <div style={{ background: '#061C14', paddingBottom: '16px', paddingTop: '4px' }}>
         <div className="admin-new-tabs-container">
+          <div className="admin-mobile-tab-select-wrap">
+            <label htmlFor="adminMobileTabSelect" className="admin-mobile-tab-select-label">
+              Jump to Section
+            </label>
+            <select
+              id="adminMobileTabSelect"
+              className="admin-mobile-tab-select"
+              value={activeTab}
+              onChange={(e) => setActiveTab(e.target.value)}
+            >
+              {NAV_TABS.map((tab) => (
+                <option key={tab.id} value={tab.id}>
+                  {tab.label}
+                </option>
+              ))}
+            </select>
+          </div>
           <div className="admin-new-tabs">
             {NAV_TABS.map((tab) => {
               const TabIcon = tab.icon
@@ -377,7 +390,14 @@ export default function Admin() {
                 <button
                   key={tab.id}
                   className={`admin-new-tab ${isActive ? 'admin-new-tab--active' : ''}`}
-                  onClick={() => setActiveTab(tab.id)}
+                  onClick={(e) => {
+                    setActiveTab(tab.id)
+                    e.currentTarget?.scrollIntoView?.({
+                      behavior: 'smooth',
+                      inline: 'center',
+                      block: 'nearest',
+                    })
+                  }}
                 >
                   <TabIcon size={14} />
                   <span>{tab.label}</span>
@@ -399,6 +419,7 @@ export default function Admin() {
               {activeTab === 'analytics' && 'Real-time sales tracking, visitor stats, and catalog performance metrics.'}
               {activeTab === 'campaign' && 'Select and schedule the Dec 5 – Jan 4 launch campaign timeline live on your storefront.'}
               {activeTab === 'products' && 'Create, edit, and organize Protect catalog items and inventory details.'}
+              {activeTab === 'brochure' && 'Preview and download a print-ready A4 product marketing brochure PDF for store salesmen.'}
               {activeTab === 'orders' && 'Track and verify customer purchases, delivery status, and order details.'}
               {activeTab === 'categories' && 'Organize gummy categories, display order, and storefront visibility.'}
               {activeTab === 'brands' && 'Manage brand lines, partner labels, and accent styling.'}
@@ -421,7 +442,8 @@ export default function Admin() {
             >
               {activeTab === 'analytics' && <AnalyticsDashboard />}
               {activeTab === 'campaign' && <CampaignManager />}
-              {activeTab === 'products' && <ProductManager />}
+              {activeTab === 'products' && <ProductManager onOpenBrochure={() => setActiveTab('brochure')} />}
+              {activeTab === 'brochure' && <BrochureManager />}
               {activeTab === 'categories' && <CategoriesManager />}
               {activeTab === 'brands' && <BrandsManager />}
               {activeTab === 'coupons' && <CouponManager />}

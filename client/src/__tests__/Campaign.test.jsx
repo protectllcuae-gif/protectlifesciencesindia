@@ -6,7 +6,19 @@ import CampaignBanner from '../components/CampaignBanner'
 import ProductCard from '../components/ProductCard'
 import LaunchDemo from '../pages/LaunchDemo'
 import Cart from '../pages/Cart'
+import Home from '../pages/Home'
 import { setDoc } from 'firebase/firestore'
+
+vi.mock('../context/ProductContext', () => ({
+  useProducts: () => ({
+    products: [
+      { id: 'magnesium', slug: 'magnesium', name: 'Magnesium Gummies - Cherry Flavour', price: 1180, short_description: 'Sleep support', category: 'Minerals & Vitamins', is_featured: 1, image_url: '/images/products/magnesium.jpg' },
+      { id: 'vitamin-c', slug: 'vitamin-c', name: 'Vitamin C Gummies - Orange Flavour', price: 580, short_description: 'Immunity support', category: 'Immunity', is_featured: 1, image_url: '/images/products/vitamin-c.jpg' },
+    ],
+    categories: ['All', 'Minerals & Vitamins', 'Immunity'],
+    loading: false,
+  }),
+}))
 
 vi.mock('../firebase', () => ({
   db: {},
@@ -152,5 +164,42 @@ describe('Launch Campaign Phases (Dec 5 - Jan 4)', () => {
     fireEvent.click(activateBtns[3]) // Phase 4: intent
     expect(setDoc).not.toHaveBeenCalled()
     expect(screen.queryByText(/CODE: LAUNCH25/i)).not.toBeInTheDocument()
+  })
+
+  it('renders brand story subsections & dual reveal/Dec 25 timers in Phase 2 and hero slideshow in Phase 3', () => {
+    localStorage.setItem('pls_demo_phase', 'brand')
+    const { unmount } = render(
+      <BrowserRouter>
+        <CampaignProvider>
+          <Home />
+        </CampaignProvider>
+      </BrowserRouter>
+    )
+
+    expect(screen.getByRole('heading', { level: 1, name: /Meet Protect Gummies\./i })).toBeInTheDocument()
+    expect(screen.getAllByText(/An international wellness brand bringing a delicious new approach/i).length).toBeGreaterThan(0)
+    expect(screen.getByRole('heading', { name: /THE PROTECT STORY/i })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: /^Origin$/i })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: /^Philosophy$/i })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: /^Why Gummies$/i })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: /^What Makes Protect Different$/i })).toBeInTheDocument()
+    expect(screen.getAllByText(/Product Lineup Unlocks In/i).length).toBeGreaterThan(0)
+    expect(screen.getAllByText(/India Launch \(Dec 25\)/i).length).toBeGreaterThan(0)
+    expect(screen.getByRole('button', { name: /Get Early Access/i })).toBeInTheDocument()
+    unmount()
+
+    localStorage.setItem('pls_demo_phase', 'products')
+    render(
+      <BrowserRouter>
+        <CampaignProvider>
+          <Home />
+        </CampaignProvider>
+      </BrowserRouter>
+    )
+
+    expect(screen.getByRole('heading', { level: 1, name: /Meet Your New/i })).toBeInTheDocument()
+    expect(screen.getByText(/Nine delicious ways to make everyday wellness a little sweeter/i)).toBeInTheDocument()
+    expect(screen.getByLabelText(/Product Showcase Slideshow/i)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /Next product slide/i })).toBeInTheDocument()
   })
 })

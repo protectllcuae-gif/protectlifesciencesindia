@@ -64,6 +64,8 @@ export const CAMPAIGN_PHASES = [
     showHeroContent: false,
     targetDate: '2026-12-14T00:00:00+05:30',
     countdownLabel: 'Product Lineup Unlocks In',
+    launchTargetDate: '2026-12-25T00:00:00+05:30',
+    launchCountdownLabel: 'India Launch (Dec 25)',
   },
   {
     id: 'products',
@@ -85,6 +87,8 @@ export const CAMPAIGN_PHASES = [
     showHeroContent: false,
     targetDate: '2026-12-20T00:00:00+05:30',
     countdownLabel: 'Launch Offers & Pricing In',
+    launchTargetDate: '2026-12-25T00:00:00+05:30',
+    launchCountdownLabel: 'India Launch (Dec 25)',
   },
   {
     id: 'intent',

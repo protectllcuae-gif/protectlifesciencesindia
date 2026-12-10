@@ -4,9 +4,11 @@ import {
   collection, getDocs, addDoc, updateDoc, deleteDoc, doc, setDoc, serverTimestamp
 } from 'firebase/firestore'
 import { ref, uploadBytes, getDownloadURL } from 'firebase/storage'
+import { seedProducts } from '../../products-catalog'
+import { DEFAULT_INITIAL_STOCK, getStockStatus, normalizeStock } from '../../utils/inventory'
 
 const EMPTY_FORM = {
-  name: '', slug: '', category: '', price: '', short_description: '',
+  name: '', slug: '', category: '', price: '', stock: String(DEFAULT_INITIAL_STOCK), short_description: '',
   full_description: '', benefits: '', image_url: '', image_urls: [], is_featured: false
 }
 
@@ -18,7 +20,7 @@ const PRESET_CATEGORIES = [
   'Immunity'
 ]
 
-export default function ProductManager() {
+export default function ProductManager({ onOpenBrochure } = {}) {
   const [products, setProducts] = useState([])
   const [loading, setLoading] = useState(true)
   const [form, setForm] = useState(EMPTY_FORM)
@@ -27,6 +29,8 @@ export default function ProductManager() {
   const [showForm, setShowForm] = useState(false)
   const [imageFiles, setImageFiles] = useState([])
   const [error, setError] = useState('')
+  const [syncNotice, setSyncNotice] = useState('')
+  const [syncingPrices, setSyncingPrices] = useState(false)
 
   const fetchProducts = async () => {
     try {
@@ -90,6 +94,7 @@ export default function ProductManager() {
       const data = {
         ...form,
         price: parseFloat(form.price) || 0,
+        stock: normalizeStock(form.stock, 0),
         image_url: mergedUrls[0] || '',
         image_urls: mergedUrls,
         updatedAt: serverTimestamp(),
@@ -118,7 +123,12 @@ export default function ProductManager() {
   }
 
   const handleEdit = (product) => {
-    setForm({ ...EMPTY_FORM, ...product, image_urls: product.image_urls || (product.image_url ? [product.image_url] : []) })
+    setForm({
+      ...EMPTY_FORM,
+      ...product,
+      stock: String(normalizeStock(product.stock, DEFAULT_INITIAL_STOCK)),
+      image_urls: product.image_urls || (product.image_url ? [product.image_url] : []),
+    })
     setEditId(product.id)
     setImageFiles([])
     setShowForm(true)
@@ -139,13 +149,89 @@ export default function ProductManager() {
 
   const autoSlug = (name) => name.toLowerCase().replace(/\s+/g, '-').replace(/[^a-z0-9-]/g, '')
 
+  const handleSyncCatalogPrices = async () => {
+    if (syncingPrices) return
+    setSyncingPrices(true)
+    setError('')
+    setSyncNotice('')
+    try {
+      const priceBySlug = new Map(seedProducts.map((item) => [item.slug, item.price]))
+      let updatedCount = 0
+
+      if (products.length === 0) {
+        for (const item of seedProducts) {
+          await setDoc(doc(db, 'products', item.slug), { stock: DEFAULT_INITIAL_STOCK, ...item }, { merge: true })
+          updatedCount += 1
+        }
+      } else {
+        for (const existing of products) {
+          const targetPrice = priceBySlug.get(existing.slug)
+          const updates = {}
+          if (typeof targetPrice === 'number' && existing.price !== targetPrice) {
+            updates.price = targetPrice
+          }
+          if (typeof existing.stock !== 'number' || Number.isNaN(existing.stock)) {
+            updates.stock = DEFAULT_INITIAL_STOCK
+          }
+          if (Object.keys(updates).length > 0) {
+            updates.updatedAt = serverTimestamp()
+            await updateDoc(doc(db, 'products', existing.id), updates)
+            updatedCount += 1
+          }
+        }
+      }
+
+      await setDoc(doc(db, 'metadata', 'catalog'), { lastUpdated: Date.now() }, { merge: true })
+      localStorage.removeItem('pls_products_cache')
+      await fetchProducts()
+      setSyncNotice(
+        updatedCount > 0
+          ? `Updated ${updatedCount} product prices in Firestore.`
+          : 'All Firestore product prices are already up to date.'
+      )
+    } catch (err) {
+      setError(err?.message || 'Failed to sync MRP prices to Firestore.')
+    } finally {
+      setSyncingPrices(false)
+    }
+  }
+
   return (
     <div>
-      <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: '24px' }}>
+      <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', flexWrap: 'wrap', marginBottom: '24px' }}>
+        <button
+          type="button"
+          className="admin-btn admin-btn--ghost"
+          onClick={handleSyncCatalogPrices}
+          disabled={syncingPrices || loading}
+        >
+          {syncingPrices ? 'Syncing MRP...' : '↻ Sync Updated MRP Prices'}
+        </button>
+        {onOpenBrochure && (
+          <button type="button" className="admin-btn admin-btn--ghost" onClick={onOpenBrochure}>
+            📄 Sales Brochure PDF
+          </button>
+        )}
         <button className="admin-btn admin-btn--gold" onClick={() => { setShowForm(!showForm); setEditId(null); setForm(EMPTY_FORM); setImageFiles([]) }}>
           {showForm ? '✕ Close Form' : '+ Add Product'}
         </button>
       </div>
+      {syncNotice && (
+        <div
+          role="status"
+          style={{
+            background: 'rgba(16, 185, 129, 0.14)',
+            border: '1px solid rgba(134, 239, 172, 0.4)',
+            color: '#86efac',
+            padding: '10px 14px',
+            borderRadius: '10px',
+            marginBottom: '16px',
+            fontSize: '13px',
+          }}
+        >
+          ✓ {syncNotice}
+        </div>
+      )}
 
       {showForm && (
         <div className="admin-panel" style={{ marginBottom: '28px' }}>
@@ -166,6 +252,7 @@ export default function ProductManager() {
                 </select>
               </label>
               <label>Price (₹) *<input name="price" type="number" value={form.price} onChange={handleChange} required placeholder="499" /></label>
+              <label>Stock (Units) *<input name="stock" type="number" min="0" value={form.stock} onChange={handleChange} required placeholder="100" /></label>
               <label style={{ flexDirection: 'row', alignItems: 'center', gap: '10px', paddingTop: '22px' }}>
                 <input type="checkbox" name="is_featured" checked={!!form.is_featured} onChange={handleChange} style={{ width: '16px', height: '16px' }} />
                 Featured Product
@@ -245,12 +332,21 @@ export default function ProductManager() {
                     <th>Name</th>
                     <th>Category</th>
                     <th>Price</th>
+                    <th>Stock</th>
                     <th>Featured</th>
                     <th>Actions</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {products.map((p) => (
+                  {products.map((p) => {
+                    const stockInfo = getStockStatus(p.stock)
+                    const stockBadgeClass =
+                      stockInfo.status === 'out'
+                        ? 'admin-badge--red'
+                        : stockInfo.status === 'low'
+                          ? 'admin-badge--yellow'
+                          : 'admin-badge--green'
+                    return (
                     <tr key={p.id}>
                       <td>
                         <img src={p.image_url} alt={p.name} style={{ width: '48px', height: '48px', objectFit: 'contain', borderRadius: '8px', background: 'rgba(255,255,255,0.06)', padding: '4px' }} />
@@ -261,6 +357,9 @@ export default function ProductManager() {
                       </td>
                       <td>{p.category || '—'}</td>
                       <td><strong style={{ color: '#e8c872' }}>₹{p.price}</strong></td>
+                      <td>
+                        <span className={`admin-badge ${stockBadgeClass}`}>{stockInfo.label}</span>
+                      </td>
                       <td>
                         <span className={`admin-badge ${p.is_featured ? 'admin-badge--green' : 'admin-badge--yellow'}`}>
                           {p.is_featured ? 'Yes' : 'No'}
@@ -273,7 +372,7 @@ export default function ProductManager() {
                         </div>
                       </td>
                     </tr>
-                  ))}
+                  )})}
                 </tbody>
               </table>
             </div>
@@ -303,6 +402,10 @@ export default function ProductManager() {
                     <div>
                       <span className="admin-product-card__label">Price</span>
                       <span className="admin-product-card__val" style={{ color: '#e8c872' }}>₹{p.price}</span>
+                    </div>
+                    <div>
+                      <span className="admin-product-card__label">Stock</span>
+                      <span className="admin-product-card__val">{getStockStatus(p.stock).label}</span>
                     </div>
                   </div>
 

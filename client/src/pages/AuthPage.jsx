@@ -8,13 +8,12 @@ import {
 } from 'firebase/auth'
 import { doc, setDoc, serverTimestamp } from 'firebase/firestore'
 import { auth, db, signInWithGoogle } from '../firebase'
+import { ADMIN_EMAILS, isAdminEmail } from '../utils/adminConfig'
 
-/* ── Admin email whitelist (same as Admin.jsx) ── */
-const ADMIN_EMAILS = [
-  'admin@protectgummies.com',
-  'protectlifesciences@gmail.com',
-  import.meta.env.VITE_ADMIN_EMAIL?.toLowerCase(),
-].filter(Boolean)
+function getSafeRedirect(searchParams) {
+  const raw = searchParams.get('redirect') || ''
+  return raw.startsWith('/') && !raw.startsWith('//') ? raw : ''
+}
 
 /* ── Error message mapper ── */
 const authError = (code) => ({
@@ -60,7 +59,8 @@ function Field({ label, type = 'text', value, onChange, placeholder, id }) {
 /* ════════════════════════════════════
    CUSTOMER PANEL  (Login + Signup)
 ════════════════════════════════════ */
-function CustomerPanel({ navigate }) {
+function CustomerPanel({ navigate, redirectTo = '' }) {
+  const targetRoute = redirectTo || '/dashboard'
   const [mode, setMode] = useState('login')   // 'login' | 'signup' | 'forgot'
   const [email, setEmail]       = useState('')
   const [password, setPassword] = useState('')
@@ -77,14 +77,14 @@ function CustomerPanel({ navigate }) {
     try {
       if (mode === 'login') {
         await signInWithEmailAndPassword(auth, email.trim(), password)
-        navigate('/dashboard', { replace: true })
+        navigate(targetRoute, { replace: true })
       } else if (mode === 'signup') {
         const cred = await createUserWithEmailAndPassword(auth, email.trim(), password)
         await setDoc(doc(db, 'customers', cred.user.uid), {
           name, email: email.trim(), role: 'customer', createdAt: serverTimestamp()
         })
-        setSuccess('Account created! Taking you to your dashboard…')
-        setTimeout(() => navigate('/dashboard', { replace: true }), 1200)
+        setSuccess(redirectTo ? 'Account created! Taking you to checkout…' : 'Account created! Taking you to your dashboard…')
+        setTimeout(() => navigate(targetRoute, { replace: true }), 1000)
       } else if (mode === 'forgot') {
         if (!email.trim()) {
           setError('Please enter your email address.')
@@ -105,7 +105,7 @@ function CustomerPanel({ navigate }) {
     setBusy(true); reset()
     try {
       await signInWithGoogle()
-      navigate('/dashboard', { replace: true })
+      navigate(targetRoute, { replace: true })
     } catch (err) {
       setError(authError(err.code))
     } finally {
@@ -138,7 +138,9 @@ function CustomerPanel({ navigate }) {
           transition={{ duration: 0.22 }}
         >
           <p className="auth2-sub">
-            {mode === 'login' && 'Welcome back! Sign in to your customer account.'}
+            {mode === 'login' && (redirectTo === '/checkout'
+              ? 'Sign in to complete your checkout safely — your cart items are saved.'
+              : 'Welcome back! Sign in to your customer account.')}
             {mode === 'signup' && 'Create a free account to order and track your wellness products.'}
             {mode === 'forgot' && 'Enter your email address and we will send you a link to reset your password.'}
           </p>
@@ -303,18 +305,18 @@ export default function AuthPage() {
   const [searchParams] = useSearchParams()
   // Allow ?tab=admin to deep-link directly to admin panel
   const defaultTab = searchParams.get('tab') === 'admin' ? 'admin' : 'customer'
+  const redirectTo = getSafeRedirect(searchParams)
   const [tab, setTab] = useState(defaultTab)
 
   /* Redirect if already logged in */
   useEffect(() => {
     const unsub = auth.onAuthStateChanged((user) => {
       if (!user) return
-      const isAdmin = ADMIN_EMAILS.includes(user.email?.toLowerCase())
-      if (isAdmin) navigate('/admin', { replace: true })
-      else navigate('/dashboard', { replace: true })
+      if (isAdminEmail(user.email)) navigate('/admin', { replace: true })
+      else navigate(redirectTo || '/dashboard', { replace: true })
     })
     return () => unsub()
-  }, [navigate])
+  }, [navigate, redirectTo])
 
   return (
     <div className="auth2-page">
@@ -377,7 +379,7 @@ export default function AuthPage() {
             transition={{ duration: 0.25 }}
           >
             {tab === 'customer'
-              ? <CustomerPanel navigate={navigate} />
+              ? <CustomerPanel navigate={navigate} redirectTo={redirectTo} />
               : <AdminPanel navigate={navigate} />
             }
           </motion.div>

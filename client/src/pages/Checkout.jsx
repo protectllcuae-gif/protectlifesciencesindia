@@ -20,10 +20,19 @@ function loadRazorpayScript() {
 
 import { getAttribution, trackInitiateCheckout, trackPurchase } from '../utils/tracking'
 import { useCampaign } from '../context/CampaignContext'
+import { useProducts } from '../context/ProductContext'
+import PaymentStatusModal from '../components/PaymentStatusModal'
+import {
+  CheckoutFlowError,
+  validateCheckoutForm,
+  mapPaymentFailureToPopup,
+} from '../utils/paymentErrors'
+import { adjustProductStockForOrder, validateCartStock } from '../utils/inventory'
 
 export default function Checkout() {
   const { cart, clearCart, currentUser } = useOutletContext() || { cart: [] }
   const { activePhase } = useCampaign()
+  const { products: catalogProducts } = useProducts()
 
   const [form, setForm] = useState({
     name: currentUser?.displayName || '',
@@ -45,6 +54,8 @@ export default function Checkout() {
   const [placedOrderInfo, setPlacedOrderInfo] = useState(null)
   const [whatsappLink, setWhatsappLink] = useState('')
   const [error, setError] = useState('')
+  const [statusModal, setStatusModal] = useState(null)
+  const [pendingPaidOrder, setPendingPaidOrder] = useState(null)
 
   useEffect(() => {
     if (currentUser) {
@@ -133,24 +144,63 @@ export default function Checkout() {
     setCouponMessage('Invalid coupon code. Try LAUNCH25 or PROTECT10.')
   }
 
-  const saveOrderToFirestore = async (extraFields = {}) => {
-    const docRef = await addDoc(collection(db, 'orders'), {
-      ...form,
-      customerName: form.name,
-      customerEmail: form.email,
-      customerPhone: form.phone,
-      items: cart,
-      subtotal: total,
-      shipping,
-      discount,
-      couponCode: appliedCoupon || null,
-      total: grandTotal,
-      userId: currentUser?.uid || null,
-      ...getAttribution(),
-      createdAt: serverTimestamp(),
-      ...extraFields,
-    })
-    return docRef.id
+  const buildOrderPayload = (extraFields = {}) => ({
+    ...form,
+    customerName: form.name,
+    customerEmail: form.email,
+    customerPhone: form.phone,
+    items: cart,
+    subtotal: total,
+    shipping,
+    discount,
+    couponCode: appliedCoupon || null,
+    total: grandTotal,
+    userId: currentUser?.uid || null,
+    ...getAttribution(),
+    ...extraFields,
+  })
+
+  const saveOrderToFirestore = async (extraFields = {}, basePayload = null) => {
+    const payload = basePayload || buildOrderPayload(extraFields)
+    let didDeductStock = Boolean(payload.stockDeducted)
+
+    if (!didDeductStock) {
+      try {
+        const stockResult = await adjustProductStockForOrder(payload.items || cart, -1, {
+          productsList: catalogProducts,
+        })
+        didDeductStock = Boolean(stockResult?.adjusted)
+      } catch (stockErr) {
+        console.warn('Inventory deduction skipped or failed cleanly:', stockErr)
+      }
+    }
+
+    try {
+      const docRef = await addDoc(collection(db, 'orders'), {
+        ...payload,
+        stockDeducted: didDeductStock,
+        stockRestored: false,
+        createdAt: serverTimestamp(),
+      })
+      return docRef.id
+    } catch (saveErr) {
+      if (didDeductStock && !payload.stockDeducted) {
+        await adjustProductStockForOrder(payload.items || cart, 1, {
+          productsList: catalogProducts,
+        }).catch(() => {})
+      }
+      throw saveErr
+    }
+  }
+
+  const trySavePaidOrderWithRetry = async (extraFields, basePayload = null) => {
+    const payload = basePayload || buildOrderPayload(extraFields)
+    try {
+      return await saveOrderToFirestore(extraFields, payload)
+    } catch {
+      await new Promise((r) => setTimeout(r, 350))
+      return await saveOrderToFirestore(extraFields, payload)
+    }
   }
 
   const buildWhatsappUrl = () => {
@@ -163,33 +213,64 @@ export default function Checkout() {
   const handleRazorpayCheckout = async () => {
     const scriptLoaded = await loadRazorpayScript()
     if (!scriptLoaded) {
-      throw new Error('Failed to load Razorpay payment gateway. Please check your connection.')
+      throw new CheckoutFlowError(
+        'SCRIPT_BLOCKED',
+        'Failed to load Razorpay payment gateway. Please check your connection or disable any ad-blocker.'
+      )
     }
 
     const clientOrderRef = `PLS-${Date.now()}`
-    const orderRes = await fetch('/api/checkout/razorpay', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        cart,
-        couponCode: appliedCoupon || null,
-        orderId: clientOrderRef,
-      }),
-    })
+    let orderRes
+    try {
+      orderRes = await fetch('/api/checkout/razorpay', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          cart,
+          couponCode: appliedCoupon || null,
+          orderId: clientOrderRef,
+        }),
+      })
+    } catch {
+      throw new CheckoutFlowError(
+        'NETWORK_ERROR',
+        'Network error while connecting to Razorpay order service.'
+      )
+    }
 
-    const rpOrder = await orderRes.json()
+    const rpOrder = await orderRes.json().catch(() => ({}))
     if (!orderRes.ok) {
-      throw new Error(rpOrder.error || 'Could not initialize Razorpay order.')
+      const code =
+        orderRes.status === 429
+          ? 'RATE_LIMITED'
+          : orderRes.status === 400
+          ? 'ORDER_VALIDATION_ERROR'
+          : 'GATEWAY_AUTH_OR_SERVER'
+      throw new CheckoutFlowError(code, rpOrder.error || 'Could not initialize Razorpay order.', {
+        httpStatus: orderRes.status,
+      })
     }
 
     return new Promise((resolve, reject) => {
+      let settled = false
+      const settleReject = (err) => {
+        if (settled) return
+        settled = true
+        reject(err)
+      }
+      const settleResolve = (val) => {
+        if (settled) return
+        settled = true
+        resolve(val)
+      }
+
       const options = {
-        key: razorpayConfig.keyId,
+        key: razorpayConfig.keyId || import.meta.env.VITE_RAZORPAY_KEY_ID,
         amount: rpOrder.amount,
         currency: rpOrder.currency || 'INR',
         name: 'Protect Life Sciences',
         description: 'Premium Nutraceutical Gummies',
-        order_id: rpOrder.id,
+        order_id: rpOrder.order_id || rpOrder.id,
         prefill: {
           name: form.name,
           email: form.email,
@@ -198,56 +279,197 @@ export default function Checkout() {
         theme: { color: '#163829' },
         handler: async (response) => {
           try {
-            const verifyRes = await fetch('/api/checkout/verify', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({
-                ...response,
-                orderId: clientOrderRef,
-              }),
-            })
-            const verifyData = await verifyRes.json()
-            if (!verifyRes.ok || verifyData.status !== 'success') {
-              reject(new Error(verifyData.message || 'Payment signature verification failed.'))
+            let verifyRes
+            try {
+              verifyRes = await fetch('/api/checkout/verify', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                  ...response,
+                  orderId: clientOrderRef,
+                }),
+              })
+            } catch {
+              settleReject(
+                new CheckoutFlowError(
+                  'SIGNATURE_VERIFICATION_FAILED',
+                  'Network error while verifying payment signature.',
+                  {
+                    paymentId: response?.razorpay_payment_id,
+                    razorpayOrderId: response?.razorpay_order_id,
+                  }
+                )
+              )
               return
             }
 
-            const firestoreId = await saveOrderToFirestore({
+            const verifyData = await verifyRes.json().catch(() => ({}))
+            if (!verifyRes.ok || (verifyData.status !== 'success' && !verifyData.verified)) {
+              settleReject(
+                new CheckoutFlowError(
+                  'SIGNATURE_VERIFICATION_FAILED',
+                  verifyData.message || 'Payment signature verification failed.',
+                  {
+                    httpStatus: verifyRes.status,
+                    paymentId: response?.razorpay_payment_id,
+                    razorpayOrderId: response?.razorpay_order_id,
+                  }
+                )
+              )
+              return
+            }
+
+            const paidExtras = {
               status: 'Processing',
               paymentStatus: 'paid',
               paymentMethod: 'Razorpay',
               paymentId: response.razorpay_payment_id,
               razorpayOrderId: response.razorpay_order_id,
-            })
+              verificationToken: verifyData.verificationToken || null,
+            }
+            const paidPayload = buildOrderPayload(paidExtras)
 
-            resolve({
+            let firestoreId
+            try {
+              firestoreId = await trySavePaidOrderWithRetry(paidExtras, paidPayload)
+            } catch {
+              const recoveryState = {
+                payload: paidPayload,
+                paymentId: response.razorpay_payment_id,
+                razorpayOrderId: response.razorpay_order_id,
+              }
+              try {
+                localStorage.setItem('pls_pending_paid_order', JSON.stringify(recoveryState))
+              } catch {
+                // ignore storage limits
+              }
+              setPendingPaidOrder(recoveryState)
+              settleReject(
+                new CheckoutFlowError(
+                  'DB_SAVE_AFTER_PAYMENT_FAILED',
+                  'Payment received, but saving the order failed temporarily.',
+                  {
+                    paymentId: response.razorpay_payment_id,
+                    razorpayOrderId: response.razorpay_order_id,
+                  }
+                )
+              )
+              return
+            }
+
+            settleResolve({
               orderId: firestoreId,
               paymentId: response.razorpay_payment_id,
               method: 'Razorpay (Paid)',
             })
           } catch (err) {
-            reject(err)
+            settleReject(err)
           }
         },
         modal: {
-          ondismiss: () => reject(new Error('Payment cancelled. You can retry or choose WhatsApp / COD.')),
+          ondismiss: () =>
+            settleReject(
+              new CheckoutFlowError(
+                'PAYMENT_CANCELLED',
+                'Payment cancelled. You can retry or choose Cash on Delivery / WhatsApp.'
+              )
+            ),
         },
       }
 
       const rzp = new window.Razorpay(options)
+      if (typeof rzp.on === 'function') {
+        rzp.on('payment.failed', (failRes) => {
+          const reason =
+            failRes?.error?.description ||
+            failRes?.error?.reason ||
+            'Payment failed at bank or UPI app. Please retry.'
+          settleReject(
+            new CheckoutFlowError('PAYMENT_BANK_FAILED', reason, {
+              description: reason,
+              paymentId: failRes?.error?.metadata?.payment_id,
+              razorpayOrderId: failRes?.error?.metadata?.order_id || rpOrder.order_id || rpOrder.id,
+            })
+          )
+        })
+      }
       rzp.open()
     })
   }
 
-  const handleSubmit = async (e) => {
-    e.preventDefault()
-    setLoading(true)
+  const executeCheckout = async (methodOverride = null) => {
+    if (loading) return
+    if (!currentUser) {
+      const msg = 'Please sign in to your customer account before placing an order.'
+      setError(msg)
+      setStatusModal({
+        severity: 'warning',
+        code: 'AUTH_REQUIRED',
+        badge: 'ACCOUNT REQUIRED',
+        title: 'Sign In to Complete Order',
+        message: msg,
+        hint: 'Click Sign In in the top bar or reload to sign in with Email or Google — your cart stays saved.',
+        canRetry: false,
+        canSaveRecovery: false,
+        canSwitchCod: false,
+      })
+      return
+    }
+    const activeMethod = methodOverride || paymentMethod
     setError('')
+    setStatusModal(null)
+
+    const validation = validateCheckoutForm(form)
+    if (!validation.valid) {
+      setError(validation.message)
+      setStatusModal({
+        severity: 'warning',
+        code: validation.code,
+        badge: 'CHECKOUT DETAILS',
+        title: validation.title,
+        message: validation.message,
+        hint: validation.hint,
+        canRetry: false,
+        canSaveRecovery: false,
+        canSwitchCod: false,
+      })
+      return
+    }
+
+    const stockCheck = validateCartStock(cart, catalogProducts)
+    if (!stockCheck.ok) {
+      const first = stockCheck.insufficient[0]
+      const msg =
+        first.available <= 0
+          ? `${first.name} is currently out of stock.`
+          : `${first.name} only has ${first.available} unit(s) left in stock (requested ${first.requested}).`
+      setError(msg)
+      setStatusModal({
+        severity: 'warning',
+        code: 'INSUFFICIENT_STOCK',
+        badge: 'INVENTORY CHECK',
+        title: 'Insufficient Stock Available',
+        message: msg,
+        hint: 'Please adjust the quantity in your cart before proceeding with payment.',
+        canRetry: false,
+        canSaveRecovery: false,
+        canSwitchCod: false,
+      })
+      return
+    }
+
+    setLoading(true)
     try {
       trackInitiateCheckout({ items: cart, total: grandTotal })
-      if (paymentMethod === 'razorpay') {
+      if (activeMethod === 'razorpay') {
         const result = await handleRazorpayCheckout()
         trackPurchase({ orderId: result.orderId, total: grandTotal, items: cart })
+        setPendingPaidOrder(null)
+        try {
+          localStorage.removeItem('pls_pending_paid_order')
+        } catch {
+          // ignore
+        }
         setPlacedOrderInfo(result)
         if (clearCart) clearCart()
         setSubmitted(true)
@@ -267,6 +489,61 @@ export default function Checkout() {
     } catch (err) {
       console.error(err)
       setError(err.message || 'Failed to place order. Please try again.')
+      setStatusModal(
+        mapPaymentFailureToPopup(err, {
+          grandTotal,
+          name: form.name,
+          phone: form.phone,
+          whatsappNumber: import.meta.env.VITE_WHATSAPP_NUMBER,
+        })
+      )
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  const handleSubmit = async (e) => {
+    e.preventDefault()
+    await executeCheckout()
+  }
+
+  const handleRetryRecoverySave = async () => {
+    if (!pendingPaidOrder || loading) return
+    setLoading(true)
+    try {
+      const firestoreId = await saveOrderToFirestore({}, pendingPaidOrder.payload)
+      trackPurchase({ orderId: firestoreId, total: grandTotal, items: cart })
+      setStatusModal(null)
+      setError('')
+      setPendingPaidOrder(null)
+      try {
+        localStorage.removeItem('pls_pending_paid_order')
+      } catch {
+        // ignore
+      }
+      setPlacedOrderInfo({
+        orderId: firestoreId,
+        paymentId: pendingPaidOrder.paymentId,
+        method: 'Razorpay (Paid)',
+      })
+      if (clearCart) clearCart()
+      setSubmitted(true)
+    } catch (err) {
+      setError('Still unable to save to database. Please use the WhatsApp Receipt button below.')
+      setStatusModal(
+        mapPaymentFailureToPopup(
+          new CheckoutFlowError('DB_SAVE_AFTER_PAYMENT_FAILED', err?.message || 'Save failed', {
+            paymentId: pendingPaidOrder.paymentId,
+            razorpayOrderId: pendingPaidOrder.razorpayOrderId,
+          }),
+          {
+            grandTotal,
+            name: form.name,
+            phone: form.phone,
+            whatsappNumber: import.meta.env.VITE_WHATSAPP_NUMBER,
+          }
+        )
+      )
     } finally {
       setLoading(false)
     }
@@ -292,31 +569,55 @@ export default function Checkout() {
     )
   }
 
-  if (!cart || cart.length === 0) {
-    if (submitted) {
-      return (
-        <section className="pg-checkout-page">
-          <div className="pg-success-box" style={{ margin: '60px auto' }}>
-            <div className="pg-success-icon">✓</div>
-            <h1>Order Confirmed!</h1>
-            <p>
-              Thank you, {form.name}! Your order <strong>{placedOrderInfo?.orderId}</strong> ({placedOrderInfo?.method}) has been recorded.
-              {placedOrderInfo?.paymentId && (
-                <> Payment ID: <code>{placedOrderInfo.paymentId}</code>.</>
-              )}
-            </p>
-            {whatsappLink && (
-              <a href={whatsappLink} target="_blank" rel="noopener noreferrer" className="btn btn-gold" style={{ display: 'inline-flex', textDecoration: 'none', marginTop: '16px', marginBottom: '24px' }}>
-                💬 Complete Order on WhatsApp
-              </a>
-            )}
-            <br />
-            <Link to="/shop" className="btn btn-ghost" style={{ display: 'inline-flex', textDecoration: 'none' }}>Continue Shopping</Link>
+  if (!currentUser && !submitted) {
+    return (
+      <section className="dashboard-page">
+        <div className="dashboard-card" style={{ textAlign: 'center', padding: '56px 32px' }}>
+          <div style={{ fontSize: '44px', marginBottom: '12px' }}>🔐</div>
+          <p className="eyebrow" style={{ color: 'var(--green-mid)' }}>ACCOUNT REQUIRED</p>
+          <h1>Sign In Required to Checkout</h1>
+          <p style={{ marginTop: '12px', color: 'var(--text-muted)', maxWidth: '460px', marginInline: 'auto' }}>
+            Please sign in or create your free Protect customer account to complete checkout, pay safely, and track your orders in My Account.
+            {cart && cart.length > 0 ? ` Your ${cart.length} cart item${cart.length !== 1 ? 's are' : ' is'} saved.` : ''}
+          </p>
+          <div style={{ display: 'flex', gap: '12px', justifyContent: 'center', flexWrap: 'wrap', marginTop: '24px' }}>
+            <Link to="/login?redirect=/checkout" className="btn btn-gold">
+              Sign In / Create Account →
+            </Link>
+            <Link to="/cart" className="btn btn-outline-dark">
+              ← Back to Cart
+            </Link>
           </div>
-        </section>
-      )
-    }
+        </div>
+      </section>
+    )
+  }
 
+  if (submitted) {
+    return (
+      <section className="pg-checkout-page">
+        <div className="pg-success-box" style={{ margin: '60px auto' }}>
+          <div className="pg-success-icon">✓</div>
+          <h1>Order Confirmed!</h1>
+          <p>
+            Thank you, {form.name}! Your order <strong>{placedOrderInfo?.orderId}</strong> ({placedOrderInfo?.method}) has been recorded.
+            {placedOrderInfo?.paymentId && (
+              <> Payment ID: <code>{placedOrderInfo.paymentId}</code>.</>
+            )}
+          </p>
+          {whatsappLink && (
+            <a href={whatsappLink} target="_blank" rel="noopener noreferrer" className="btn btn-gold" style={{ display: 'inline-flex', textDecoration: 'none', marginTop: '16px', marginBottom: '24px' }}>
+              💬 Complete Order on WhatsApp
+            </a>
+          )}
+          <br />
+          <Link to="/shop" className="btn btn-ghost" style={{ display: 'inline-flex', textDecoration: 'none' }}>Continue Shopping</Link>
+        </div>
+      </section>
+    )
+  }
+
+  if (!cart || cart.length === 0) {
     return (
       <section className="dashboard-page">
         <div className="dashboard-card" style={{ textAlign: 'center' }}>
@@ -387,6 +688,11 @@ export default function Checkout() {
               />
               <div>
                 <strong>Pay Online via Razorpay (UPI / Cards / Netbanking)</strong>
+                {razorpayConfig.configured && razorpayConfig.mode === 'test' && (
+                  <div style={{ fontSize: '11.5px', color: '#8a6d1b', marginTop: '3px', lineHeight: 1.4 }}>
+                    Test Mode: Mobile GPay/PhonePe app switches simulate approval automatically. Use UPI ID <code>failure@razorpay</code> or Netbanking → Failure to test declines.
+                  </div>
+                )}
                 {!razorpayConfig.configured && (
                   <div style={{ fontSize: '12px', color: '#8a6d1b' }}>
                     Configure RAZORPAY_KEY_ID &amp; RAZORPAY_KEY_SECRET in .env to enable live online payments.
@@ -472,6 +778,19 @@ export default function Checkout() {
           </div>
         </div>
       </div>
+
+      <PaymentStatusModal
+        modal={statusModal}
+        loading={loading}
+        onClose={() => setStatusModal(null)}
+        onRetryPayment={() => executeCheckout('razorpay')}
+        onRetryRecoverySave={handleRetryRecoverySave}
+        onSwitchToCod={() => {
+          setPaymentMethod('whatsapp')
+          setError('')
+          setStatusModal(null)
+        }}
+      />
     </section>
   )
 }

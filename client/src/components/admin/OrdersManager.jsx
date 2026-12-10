@@ -1,19 +1,32 @@
 import React, { useState } from 'react'
-import { Download, ChevronDown, ChevronUp, Trash2, Truck } from 'lucide-react'
+import { Download, ChevronDown, ChevronUp, Trash2, Truck, Printer, FileText, X, RotateCcw } from 'lucide-react'
 import { doc, updateDoc, deleteDoc } from 'firebase/firestore'
 import { db } from '../../firebase'
+import {
+  COURIER_PARTNERS,
+  formatOrderDeliverySheet,
+  generateDeliverySheetsPdf,
+} from '../../utils/deliverySheetPdf'
+import { ORDER_STATUS_OPTIONS, updateAdminOrderWithInventory } from '../../utils/inventory'
 
-const STATUS_OPTIONS = ['All', 'Pending', 'Processing', 'Shipped', 'Delivered', 'Cancelled']
+const STATUS_OPTIONS = ORDER_STATUS_OPTIONS
 
 const STATUS_BADGE_CLASS = {
   Pending: 'admin-badge--yellow',
   pending: 'admin-badge--yellow',
   Processing: 'admin-badge--blue',
+  processing: 'admin-badge--blue',
   paid: 'admin-badge--green',
   Shipped: 'admin-badge--blue',
+  shipped: 'admin-badge--blue',
   Delivered: 'admin-badge--green',
   delivered: 'admin-badge--green',
+  'Return Requested': 'admin-badge--yellow',
+  'return requested': 'admin-badge--yellow',
+  Returned: 'admin-badge--red',
+  returned: 'admin-badge--red',
   Cancelled: 'admin-badge--red',
+  cancelled: 'admin-badge--red',
   unpaid: 'admin-badge--red',
 }
 
@@ -21,7 +34,11 @@ export default function OrdersManager({ orders, loading, onRefresh }) {
   const [filter, setFilter] = useState('All')
   const [expandedId, setExpandedId] = useState(null)
   const [trackingMap, setTrackingMap] = useState({})
+  const [courierMap, setCourierMap] = useState({})
+  const [notesMap, setNotesMap] = useState({})
   const [savingId, setSavingId] = useState(null)
+  const [printOrders, setPrintOrders] = useState(null)
+  const [pdfDownloading, setPdfDownloading] = useState(false)
 
   const normalizeStatus = (s) => (s ? String(s).toLowerCase() : 'pending')
 
@@ -30,13 +47,10 @@ export default function OrdersManager({ orders, loading, onRefresh }) {
     return normalizeStatus(o.status) === filter.toLowerCase()
   })
 
-  const handleStatusChange = async (orderId, newStatus) => {
-    setSavingId(orderId)
+  const handleStatusChange = async (ord, newStatus, extraFields = {}) => {
+    setSavingId(ord.id)
     try {
-      await updateDoc(doc(db, 'orders', orderId), {
-        status: newStatus,
-        updatedAt: new Date().toISOString(),
-      })
+      await updateAdminOrderWithInventory(ord, newStatus, extraFields, [])
       if (onRefresh) await onRefresh()
     } catch (err) {
       console.error('Failed to update order status:', err)
@@ -45,18 +59,23 @@ export default function OrdersManager({ orders, loading, onRefresh }) {
     }
   }
 
-  const handleSaveTracking = async (orderId) => {
-    const tn = (trackingMap[orderId] || '').trim()
-    if (!tn) return
+  const handleSaveTracking = async (ord) => {
+    const orderId = ord.id
+    const tn = (trackingMap[orderId] ?? ord.trackingNumber ?? '').trim()
+    const courierPartner = (courierMap[orderId] ?? ord.courierPartner ?? '').trim()
+    const dispatchNotes = (notesMap[orderId] ?? ord.dispatchNotes ?? '').trim()
+    if (!tn && !courierPartner && !dispatchNotes) return
     setSavingId(orderId)
     try {
       await updateDoc(doc(db, 'orders', orderId), {
         trackingNumber: tn,
+        courierPartner: courierPartner || 'Delhivery',
+        dispatchNotes,
         updatedAt: new Date().toISOString(),
       })
       if (onRefresh) await onRefresh()
     } catch (err) {
-      console.error('Failed to save tracking number:', err)
+      console.error('Failed to save courier & tracking details:', err)
     } finally {
       setSavingId(null)
     }
@@ -72,20 +91,58 @@ export default function OrdersManager({ orders, loading, onRefresh }) {
     }
   }
 
+  const buildOverridesById = () => {
+    const map = {}
+    for (const o of orders) {
+      map[o.id] = {
+        courierPartner: courierMap[o.id] ?? o.courierPartner,
+        trackingNumber: trackingMap[o.id] ?? o.trackingNumber,
+        dispatchNotes: notesMap[o.id] ?? o.dispatchNotes,
+      }
+    }
+    return map
+  }
+
+  const handleDownloadDeliveryPdf = async (targetOrders) => {
+    if (!targetOrders || targetOrders.length === 0 || pdfDownloading) return
+    setPdfDownloading(true)
+    try {
+      const pdfBlob = await generateDeliverySheetsPdf(targetOrders, buildOverridesById())
+      const url = URL.createObjectURL(pdfBlob)
+      const a = document.createElement('a')
+      const slug =
+        targetOrders.length === 1
+          ? `delivery_sheet_${targetOrders[0].id.slice(-8).toUpperCase()}.pdf`
+          : `dispatch_delivery_sheets_${new Date().toISOString().slice(0, 10)}.pdf`
+      a.href = url
+      a.download = slug
+      a.click()
+      URL.revokeObjectURL(url)
+    } catch (err) {
+      console.error('Failed to generate delivery sheet PDF:', err)
+    } finally {
+      setPdfDownloading(false)
+    }
+  }
+
   const exportCSV = () => {
     const rows = [
-      ['Order ID', 'Customer', 'Email', 'Phone', 'Items', 'Total', 'Payment Method', 'Payment ID', 'Status', 'Tracking', 'Date'],
+      ['Order ID', 'Customer', 'Email', 'Phone', 'Shipping Address', 'Pincode', 'Items', 'Total', 'Payment Method', 'Payment ID', 'Status', 'Courier Partner', 'Tracking', 'Notes', 'Date'],
       ...orders.map((o) => [
         o.id,
         `"${(o.name || o.customerName || '').replace(/"/g, '""')}"`,
         o.email || o.customerEmail || '',
         o.phone || o.customerPhone || '',
+        `"${[o.address, o.city, o.state].filter(Boolean).join(', ').replace(/"/g, '""')}"`,
+        o.pincode || '',
         `"${(o.items || []).map((i) => `${i.name} x${i.quantity}`).join(' | ').replace(/"/g, '""')}"`,
         o.total || 0,
         o.paymentMethod || 'WhatsApp / COD',
         o.paymentId || '',
         o.status || 'Pending',
+        `"${(o.courierPartner || '').replace(/"/g, '""')}"`,
         o.trackingNumber || '',
+        `"${(o.dispatchNotes || '').replace(/"/g, '""')}"`,
         o.createdAt?.toDate ? o.createdAt.toDate().toLocaleDateString('en-IN') : '—',
       ]),
     ]
@@ -99,9 +156,11 @@ export default function OrdersManager({ orders, loading, onRefresh }) {
     URL.revokeObjectURL(url)
   }
 
+  const overridesById = buildOverridesById()
+
   return (
     <div className="admin-panel">
-      <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: '12px', marginBottom: '20px' }}>
+      <div className="admin-orders-toolbar" style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: '12px', marginBottom: '20px' }}>
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
           {STATUS_OPTIONS.map((status) => {
             const count =
@@ -122,9 +181,20 @@ export default function OrdersManager({ orders, loading, onRefresh }) {
           })}
         </div>
 
-        <button type="button" onClick={exportCSV} className="admin-btn admin-btn--gold admin-btn--sm">
-          <Download size={14} /> Export Ledger CSV
-        </button>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
+          {filtered.length > 0 && (
+            <button
+              type="button"
+              onClick={() => setPrintOrders(filtered)}
+              className="admin-btn admin-btn--ghost admin-btn--sm"
+            >
+              <Printer size={14} /> Delivery Sheets ({filtered.length})
+            </button>
+          )}
+          <button type="button" onClick={exportCSV} className="admin-btn admin-btn--gold admin-btn--sm">
+            <Download size={14} /> Export Ledger CSV
+          </button>
+        </div>
       </div>
 
       {loading ? (
@@ -177,6 +247,11 @@ export default function OrdersManager({ orders, loading, onRefresh }) {
                           {ord.paymentMethod}
                         </span>
                       )}
+                      {ord.courierPartner && (
+                        <span style={{ fontSize: '11px', color: '#86efac', fontWeight: 600 }}>
+                          &bull; {ord.courierPartner}
+                        </span>
+                      )}
                     </div>
                     <div style={{ fontSize: '12px', color: '#c8dad0', marginTop: '4px' }}>
                       {customerName} &bull; {customerEmail} &bull; {dateStr}
@@ -222,59 +297,290 @@ export default function OrdersManager({ orders, loading, onRefresh }) {
                         <div style={{ fontSize: '10px', fontWeight: 700, color: '#10B981', textTransform: 'uppercase', letterSpacing: '1px' }}>
                           Payment &amp; Fulfillment
                         </div>
-                        <div style={{ fontSize: '12.5px', color: '#c8dad0', marginTop: '6px' }}>
+                        <div style={{ fontSize: '12.5px', color: '#c8dad0', marginTop: '6px', lineHeight: 1.6 }}>
                           Payment ID: <code style={{ color: '#e8c872' }}>{ord.paymentId || 'N/A'}</code><br />
-                          Coupon: <strong>{ord.couponCode || 'None'}</strong>
+                          Coupon: <strong>{ord.couponCode || 'None'}</strong><br />
+                          Courier: <strong>{ord.courierPartner || 'Unassigned'}</strong><br />
+                          AWB / Tracking: <code style={{ color: '#86efac' }}>{ord.trackingNumber || 'Pending'}</code><br />
+                          Inventory: <strong>{ord.stockRestored ? 'Restocked ✓' : ord.stockDeducted ? 'Deducted ✓' : 'Standard'}</strong>
                         </div>
                       </div>
                     </div>
 
-                    <div className="admin-form" style={{ display: 'flex', flexDirection: 'row', flexWrap: 'wrap', gap: '10px', alignItems: 'center', paddingTop: '12px', borderTop: '1px solid rgba(16, 185, 129, 0.15)' }}>
-                      <label style={{ width: 'auto', flexDirection: 'row', alignItems: 'center', gap: '8px' }}>
-                        Status:
-                        <select
-                          value={ord.status || 'Pending'}
-                          disabled={savingId === ord.id}
-                          onChange={(e) => handleStatusChange(ord.id, e.target.value)}
-                          style={{ width: 'auto' }}
-                        >
-                          {STATUS_OPTIONS.filter((s) => s !== 'All').map((s) => (
-                            <option key={s} value={s}>{s}</option>
-                          ))}
-                        </select>
-                      </label>
+                    {(ord.cancelReason || ord.returnReason || normalizeStatus(ord.status) === 'return requested') && (
+                      <div
+                        style={{
+                          marginBottom: '14px',
+                          padding: '12px 14px',
+                          borderRadius: '10px',
+                          background: 'rgba(245, 158, 11, 0.1)',
+                          border: '1px solid rgba(245, 158, 11, 0.35)',
+                          display: 'flex',
+                          justifyContent: 'space-between',
+                          alignItems: 'center',
+                          flexWrap: 'wrap',
+                          gap: '12px',
+                        }}
+                      >
+                        <div style={{ fontSize: '12.5px', color: '#fde68a', lineHeight: 1.5 }}>
+                          <strong style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+                            <RotateCcw size={14} /> Customer {ord.returnReason ? 'Return Request' : 'Cancellation Note'}
+                          </strong>
+                          <div style={{ color: '#fef3c7', marginTop: '3px' }}>
+                            {ord.returnReason || ord.cancelReason || 'Customer requested a return.'}
+                          </div>
+                        </div>
+                        {normalizeStatus(ord.status) === 'return requested' && (
+                          <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                            <button
+                              type="button"
+                              disabled={savingId === ord.id}
+                              onClick={() =>
+                                handleStatusChange(ord, 'Returned', {
+                                  returnResolutionNote: 'Return approved and stock restocked by Admin.',
+                                })
+                              }
+                              className="admin-btn admin-btn--gold admin-btn--sm"
+                            >
+                              Approve Return &amp; Restock
+                            </button>
+                            <button
+                              type="button"
+                              disabled={savingId === ord.id}
+                              onClick={() =>
+                                handleStatusChange(ord, 'Delivered', {
+                                  returnResolutionNote: 'Return request declined after review.',
+                                })
+                              }
+                              className="admin-btn admin-btn--ghost admin-btn--sm"
+                            >
+                              Reject Return
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    )}
 
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flex: 1, minWidth: '220px' }}>
-                        <Truck size={15} color="#10B981" />
+                    <div className="admin-form" style={{ display: 'flex', flexDirection: 'column', gap: '10px', paddingTop: '12px', borderTop: '1px solid rgba(16, 185, 129, 0.15)' }}>
+                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px', alignItems: 'center' }}>
+                        <label style={{ width: 'auto', flexDirection: 'row', alignItems: 'center', gap: '8px' }}>
+                          Status:
+                          <select
+                            value={ord.status || 'Pending'}
+                            disabled={savingId === ord.id}
+                            onChange={(e) => handleStatusChange(ord, e.target.value)}
+                            style={{ width: 'auto' }}
+                          >
+                            {STATUS_OPTIONS.filter((s) => s !== 'All').map((s) => (
+                              <option key={s} value={s}>{s}</option>
+                            ))}
+                          </select>
+                        </label>
+
+                        <label style={{ width: 'auto', flexDirection: 'row', alignItems: 'center', gap: '8px' }}>
+                          Courier:
+                          <select
+                            aria-label="Courier Partner"
+                            value={courierMap[ord.id] ?? ord.courierPartner ?? 'Delhivery'}
+                            disabled={savingId === ord.id}
+                            onChange={(e) => setCourierMap({ ...courierMap, [ord.id]: e.target.value })}
+                            style={{ width: 'auto' }}
+                          >
+                            {COURIER_PARTNERS.map((partner) => (
+                              <option key={partner} value={partner}>{partner}</option>
+                            ))}
+                          </select>
+                        </label>
+                      </div>
+
+                      <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flex: '1 1 220px' }}>
+                          <Truck size={15} color="#10B981" />
+                          <input
+                            type="text"
+                            placeholder={ord.trackingNumber || 'Enter tracking ID (e.g. EM123456789IN)'}
+                            value={trackingMap[ord.id] ?? ord.trackingNumber ?? ''}
+                            onChange={(e) => setTrackingMap({ ...trackingMap, [ord.id]: e.target.value })}
+                          />
+                        </div>
                         <input
                           type="text"
-                          placeholder={ord.trackingNumber || 'Enter tracking ID (e.g. EM123456789IN)'}
-                          value={trackingMap[ord.id] ?? ord.trackingNumber ?? ''}
-                          onChange={(e) => setTrackingMap({ ...trackingMap, [ord.id]: e.target.value })}
+                          style={{ flex: '1 1 200px' }}
+                          placeholder={ord.dispatchNotes || 'Courier note / weight (e.g. 250g · Fragile)'}
+                          value={notesMap[ord.id] ?? ord.dispatchNotes ?? ''}
+                          onChange={(e) => setNotesMap({ ...notesMap, [ord.id]: e.target.value })}
                         />
                         <button
                           type="button"
                           disabled={savingId === ord.id}
-                          onClick={() => handleSaveTracking(ord.id)}
+                          onClick={() => handleSaveTracking(ord)}
                           className="admin-btn admin-btn--gold admin-btn--sm"
                         >
                           Save
                         </button>
                       </div>
 
-                      <button
-                        type="button"
-                        onClick={() => handleDeleteOrder(ord.id)}
-                        className="admin-btn admin-btn--danger admin-btn--sm"
-                      >
-                        <Trash2 size={13} /> Delete
-                      </button>
+                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', alignItems: 'center' }}>
+                        <button
+                          type="button"
+                          onClick={() => setPrintOrders([ord])}
+                          className="admin-btn admin-btn--ghost admin-btn--sm"
+                          style={{ borderColor: 'rgba(232, 200, 114, 0.5)', color: '#fde68a' }}
+                        >
+                          <Printer size={13} /> Print Delivery Sheet
+                        </button>
+                        <button
+                          type="button"
+                          disabled={pdfDownloading}
+                          onClick={() => handleDownloadDeliveryPdf([ord])}
+                          className="admin-btn admin-btn--ghost admin-btn--sm"
+                        >
+                          <FileText size={13} /> {pdfDownloading ? 'Generating...' : 'Download Sheet PDF'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteOrder(ord.id)}
+                          className="admin-btn admin-btn--danger admin-btn--sm"
+                        >
+                          <Trash2 size={13} /> Delete
+                        </button>
+                      </div>
                     </div>
                   </div>
                 )}
               </div>
             )
           })}
+        </div>
+      )}
+
+      {printOrders && printOrders.length > 0 && (
+        <div
+          className="delivery-sheet-modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Printable Courier Delivery Sheet"
+        >
+          <div className="delivery-sheet-modal-shell">
+            <div className="delivery-sheet-modal-bar">
+              <div>
+                <strong>Courier Dispatch &amp; Delivery Sheet</strong>
+                <span> ({printOrders.length} {printOrders.length === 1 ? 'Order' : 'Orders'})</span>
+              </div>
+              <div className="delivery-sheet-modal-actions">
+                <button
+                  type="button"
+                  onClick={() => window.print()}
+                  className="admin-btn admin-btn--gold admin-btn--sm"
+                >
+                  <Printer size={14} /> Print Sheet
+                </button>
+                <button
+                  type="button"
+                  disabled={pdfDownloading}
+                  onClick={() => handleDownloadDeliveryPdf(printOrders)}
+                  className="admin-btn admin-btn--ghost admin-btn--sm"
+                >
+                  <Download size={14} /> {pdfDownloading ? 'Creating PDF...' : 'Download PDF'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPrintOrders(null)}
+                  className="admin-btn admin-btn--danger admin-btn--sm"
+                  aria-label="Close delivery sheet"
+                >
+                  <X size={14} /> Close
+                </button>
+              </div>
+            </div>
+
+            <div className="delivery-sheet-print-area" id="courierDeliveryPrintSheet">
+              {printOrders.map((ord) => {
+                const s = formatOrderDeliverySheet(ord, overridesById[ord.id] || {})
+                return (
+                  <article key={s.id} className="delivery-sheet-page">
+                    <header className="delivery-sheet-head">
+                      <div>
+                        <div className="delivery-sheet-brand">PROTECT LIFE SCIENCES FZE LLC</div>
+                        <h2>Courier Dispatch &amp; Delivery Sheet</h2>
+                      </div>
+                      <div className="delivery-sheet-meta">
+                        <strong>Order {s.orderRef}</strong>
+                        <span>Date: {s.dateStr} &bull; {s.status}</span>
+                      </div>
+                    </header>
+
+                    <div className={`delivery-sheet-pay-banner ${s.isPrepaid ? 'is-prepaid' : 'is-cod'}`}>
+                      <strong>{s.paymentModeLabel}</strong>
+                      <span>Method: {s.paymentMethod}</span>
+                    </div>
+
+                    <div className="delivery-sheet-grid">
+                      <section className="delivery-sheet-box">
+                        <h3>DELIVER TO (RECIPIENT)</h3>
+                        <p className="delivery-sheet-recipient">{s.customerName}</p>
+                        <p>{s.addressLine}</p>
+                        <p><strong>{s.cityStatePin}</strong></p>
+                        <p><strong>Phone:</strong> {s.customerPhone}</p>
+                        <p><strong>Email:</strong> {s.customerEmail}</p>
+                      </section>
+
+                      <section className="delivery-sheet-box">
+                        <h3>COURIER &amp; FULFILLMENT DETAILS</h3>
+                        <dl className="delivery-sheet-dl">
+                          <div><dt>Courier Partner</dt><dd>{s.courierPartner}</dd></div>
+                          <div><dt>Tracking / AWB ID</dt><dd>{s.trackingNumber}</dd></div>
+                          <div><dt>Payment ID</dt><dd>{s.paymentId}</dd></div>
+                          <div><dt>Instructions / Weight</dt><dd>{s.dispatchNotes}</dd></div>
+                        </dl>
+                      </section>
+                    </div>
+
+                    <div className="delivery-sheet-sender">
+                      <strong>SHIP FROM / RETURN ADDRESS:</strong> Protect Life Sciences FZE LLC &bull; Dispatch &amp; Wellness Logistics Desk &bull; Support: +91 73850 60011 &bull; www.protectgummies.com
+                    </div>
+
+                    <table className="delivery-sheet-table">
+                      <thead>
+                        <tr>
+                          <th>Product / SKU Description</th>
+                          <th>Qty</th>
+                          <th>MRP</th>
+                          <th>Amount</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {s.items.map((item, idx) => {
+                          const qty = Number(item.quantity || 1)
+                          const price = Number(item.price || 0)
+                          return (
+                            <tr key={idx}>
+                              <td>{item.name}</td>
+                              <td>{qty}</td>
+                              <td>₹{price.toLocaleString('en-IN')}</td>
+                              <td>₹{(qty * price).toLocaleString('en-IN')}</td>
+                            </tr>
+                          )
+                        })}
+                      </tbody>
+                    </table>
+
+                    <div className="delivery-sheet-totals">
+                      <div><span>Subtotal</span><strong>₹{s.subtotal.toLocaleString('en-IN')}</strong></div>
+                      <div><span>Discount ({s.couponCode})</span><strong>-₹{s.discount.toLocaleString('en-IN')}</strong></div>
+                      <div><span>Shipping</span><strong>{s.shipping === 0 ? 'Free' : `₹${s.shipping}`}</strong></div>
+                      <div className="delivery-sheet-grand"><span>Grand Total</span><strong>₹{s.total.toLocaleString('en-IN')}</strong></div>
+                    </div>
+
+                    <footer className="delivery-sheet-foot">
+                      <span>Packed By: ______________________</span>
+                      <span>Courier Pickup Sign / Stamp: ______________________</span>
+                    </footer>
+                  </article>
+                )
+              })}
+            </div>
+          </div>
         </div>
       )}
     </div>

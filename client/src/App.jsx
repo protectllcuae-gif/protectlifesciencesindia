@@ -4,6 +4,7 @@ import { auth } from './firebase'
 import Navbar from './components/Navbar'
 import Footer from './components/Footer'
 import { captureUtmParams, initMetaPixel, trackAddToCart, trackPageView } from './utils/tracking'
+import { isAdminEmail } from './utils/adminConfig'
 
 export default function App() {
   const location = useLocation()
@@ -26,12 +27,7 @@ export default function App() {
       setCurrentUser(user)
       if (user) {
         let resolvedRole = 'customer'
-        const emailLower = user.email?.toLowerCase()
-        if (
-          emailLower === 'admin@protectgummies.com' ||
-          emailLower === 'protectlifesciences@gmail.com' ||
-          (import.meta.env.VITE_ADMIN_EMAIL && emailLower === import.meta.env.VITE_ADMIN_EMAIL.toLowerCase())
-        ) {
+        if (isAdminEmail(user.email)) {
           resolvedRole = 'admin'
         } else {
           try {
@@ -62,15 +58,6 @@ export default function App() {
       return []
     }
   })
-
-  useEffect(() => {
-    captureUtmParams()
-    initMetaPixel()
-  }, [])
-
-  useEffect(() => {
-    trackPageView()
-  }, [location.pathname])
 
   useEffect(() => {
     localStorage.setItem('pls_cart', JSON.stringify(cart))

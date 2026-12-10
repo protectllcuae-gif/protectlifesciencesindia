@@ -1,13 +1,25 @@
-import React from 'react'
-import { Link } from 'react-router-dom'
+import React, { useState } from 'react'
+import { Link, useOutletContext } from 'react-router-dom'
 import { useCampaign } from '../context/CampaignContext'
+import { getStockStatus } from '../utils/inventory'
 
 const HERO_SLUGS = ['garcinia-cambogia', 'magnesium', 'melatonin', 'kids-multivitamin']
 
 export default function ProductCard({ product }) {
   const { activePhase, wishlistSlugs, toggleWishlist } = useCampaign()
+  const { addToCart } = useOutletContext() || {}
+  const [justAdded, setJustAdded] = useState(false)
   const isWishlisted = wishlistSlugs.includes(product.slug)
   const isHeroProduct = HERO_SLUGS.includes(product.slug)
+  const stockInfo = getStockStatus(product.stock)
+  const isOutOfStock = stockInfo.status === 'out'
+
+  const handleQuickAdd = () => {
+    if (!addToCart || isOutOfStock) return
+    addToCart(product)
+    setJustAdded(true)
+    setTimeout(() => setJustAdded(false), 1600)
+  }
 
   if (activePhase.hideProducts) {
     return (
@@ -72,6 +84,15 @@ export default function ProductCard({ product }) {
           EARLY ACCESS · DEC 25
         </span>
       )}
+      {isOutOfStock ? (
+        <span style={{ position: 'absolute', top: '12px', right: '12px', zIndex: 3, background: '#b91c1c', color: '#fff', fontSize: '10px', fontWeight: 700, padding: '4px 10px', borderRadius: '999px' }}>
+          OUT OF STOCK
+        </span>
+      ) : stockInfo.status === 'low' ? (
+        <span style={{ position: 'absolute', top: '12px', right: '12px', zIndex: 3, background: '#92400e', color: '#fde68a', fontSize: '10px', fontWeight: 700, padding: '4px 10px', borderRadius: '999px' }}>
+          ONLY {stockInfo.stock} LEFT
+        </span>
+      ) : null}
       <Link
         to={`/product/${product.slug}`}
         className="product-card-image-link"
@@ -103,19 +124,39 @@ export default function ProductCard({ product }) {
           )}
 
           {activePhase.showWishlistOnly ? (
-            <button
-              type="button"
-              onClick={() => toggleWishlist(product.slug)}
-              className="btn btn-outline-dark"
-              style={{
-                fontSize: '10px',
-                padding: '9px 14px',
-                background: isWishlisted ? '#163829' : 'transparent',
-                color: isWishlisted ? '#e8c872' : undefined,
-              }}
-            >
-              {isWishlisted ? 'Saved ✓' : 'Wishlist +'}
-            </button>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+              <Link to={`/product/${product.slug}`} className="btn btn-outline-dark" style={{ fontSize: '10px', padding: '9px 12px' }}>
+                Details →
+              </Link>
+              <button
+                type="button"
+                onClick={() => toggleWishlist(product.slug)}
+                className="btn btn-outline-dark"
+                style={{
+                  fontSize: '10px',
+                  padding: '9px 12px',
+                  background: isWishlisted ? '#163829' : 'transparent',
+                  color: isWishlisted ? '#e8c872' : undefined,
+                }}
+              >
+                {isWishlisted ? 'Saved ✓' : 'Wishlist +'}
+              </button>
+            </div>
+          ) : activePhase.allowPurchase && addToCart ? (
+            <div className="product-card-actions">
+              <button
+                type="button"
+                onClick={handleQuickAdd}
+                disabled={isOutOfStock}
+                className="btn btn-gold"
+                style={{ fontSize: '10px', padding: '9px 12px', opacity: isOutOfStock ? 0.55 : 1, cursor: isOutOfStock ? 'not-allowed' : 'pointer' }}
+              >
+                {isOutOfStock ? 'Out of Stock' : justAdded ? 'Added ✓' : '+ Add to Cart'}
+              </button>
+              <Link to={`/product/${product.slug}`} className="btn btn-outline-dark" style={{ fontSize: '10px', padding: '9px 12px' }}>
+                Details
+              </Link>
+            </div>
           ) : (
             <Link to={`/product/${product.slug}`} className="btn btn-outline-dark" style={{ fontSize: '10px', padding: '9px 18px' }}>
               {activePhase.showEarlyRegistration ? 'Preview & Register' : 'View Details'}

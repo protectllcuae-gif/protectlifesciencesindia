@@ -30,7 +30,7 @@ const NotFound = lazy(() => import('./pages/NotFound'))
 
 function PageFallback() {
   return (
-    <div style={{ minHeight: '60vh', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#1b4332' }}>
+    <div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#1b4332' }}>
       Loading...
     </div>
   )

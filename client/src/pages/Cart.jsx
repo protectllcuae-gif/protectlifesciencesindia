@@ -4,7 +4,7 @@ import { Trash2 } from 'lucide-react'
 import { useCampaign } from '../context/CampaignContext'
 
 export default function Cart() {
-  const { cart, removeFromCart, updateQuantity } = useOutletContext() || { cart: [] }
+  const { cart, removeFromCart, updateQuantity, currentUser } = useOutletContext() || { cart: [] }
   const { activePhase } = useCampaign()
 
   if (!activePhase.allowPurchase) {
@@ -111,8 +111,12 @@ export default function Cart() {
             <span>Total</span>
             <strong>₹{grandTotal.toLocaleString()}</strong>
           </div>
-          <Link to="/checkout" className="btn btn-gold" style={{ width: '100%', marginTop: '24px', display: 'block', textAlign: 'center', fontSize: '11px', letterSpacing: '2px' }}>
-            Proceed to Checkout →
+          <Link
+            to={currentUser ? '/checkout' : '/login?redirect=/checkout'}
+            className="btn btn-gold"
+            style={{ width: '100%', marginTop: '24px', display: 'block', textAlign: 'center', fontSize: '11px', letterSpacing: '2px' }}
+          >
+            {currentUser ? 'Proceed to Checkout →' : 'Sign In to Checkout →'}
           </Link>
           <Link to="/shop" className="pg-continue-link">← Continue Shopping</Link>
         </div>

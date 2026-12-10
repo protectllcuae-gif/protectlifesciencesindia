@@ -5,6 +5,7 @@ import { useCampaign } from '../context/CampaignContext'
 import ProductCard from '../components/ProductCard'
 import { Check, ShoppingCart, CreditCard, Star, ShieldCheck, Truck, Award } from 'lucide-react'
 import SEO from '../components/SEO'
+import { getStockStatus } from '../utils/inventory'
 
 export default function Product() {
   const { slug } = useParams()
@@ -21,7 +22,7 @@ export default function Product() {
 
   const product = useMemo(() => {
     if (!contextProducts || contextProducts.length === 0) return null
-    return contextProducts.find((p) => p.slug === slug) || null
+    return contextProducts.find((p) => p.slug === slug || p.id === slug) || null
   }, [slug, contextProducts])
 
   const relatedProducts = useMemo(() => {
@@ -91,14 +92,18 @@ export default function Product() {
   const { title, subtitle } = parseProductName(product.name)
   const cleanSubtitle = subtitle ? subtitle.replace(', ', ' · ') : ''
   const originalPrice = Math.round((product.price / 0.8) / 10) * 10
+  const stockInfo = getStockStatus(product.stock)
+  const isOutOfStock = stockInfo.status === 'out'
 
   const handleAddToCart = () => {
+    if (isOutOfStock) return
     if (addToCart) addToCart(product)
     setAddedToCart(true)
     setTimeout(() => setAddedToCart(false), 2000)
   }
 
   const handleBuyNow = () => {
+    if (isOutOfStock) return
     if (addToCart) addToCart(product)
     navigate('/cart')
   }
@@ -175,11 +180,41 @@ export default function Product() {
               <span className="pdp-cert pdp-cert--fda">
                 <Award size={12} /> USFDA Standard
               </span>
+              <span
+                className="pdp-cert"
+                style={{
+                  background: isOutOfStock ? 'rgba(185,28,28,0.12)' : stockInfo.status === 'low' ? 'rgba(217,119,6,0.14)' : 'rgba(22,163,74,0.12)',
+                  color: isOutOfStock ? '#b91c1c' : stockInfo.status === 'low' ? '#b45309' : '#15803d',
+                  borderColor: isOutOfStock ? 'rgba(185,28,28,0.35)' : stockInfo.status === 'low' ? 'rgba(217,119,6,0.35)' : 'rgba(22,163,74,0.35)',
+                }}
+              >
+                {stockInfo.label}
+              </span>
             </div>
 
             <p className="product-detail-short">{product.short_description}</p>
             {product.full_description && (
               <p className="product-detail-full">{product.full_description}</p>
+            )}
+
+            {product.ingredients && (
+              <div
+                className="pdp-ingredients-box"
+                style={{
+                  margin: '14px 0 18px',
+                  padding: '12px 16px',
+                  borderRadius: '12px',
+                  background: 'rgba(22, 56, 41, 0.06)',
+                  border: '1px solid rgba(201, 168, 76, 0.35)',
+                }}
+              >
+                <div style={{ fontSize: '11px', fontWeight: 700, letterSpacing: '1.2px', textTransform: 'uppercase', color: '#8a6d1b', marginBottom: '4px' }}>
+                  Key Active Ingredients
+                </div>
+                <div style={{ fontSize: '13.5px', color: '#1b4332', fontWeight: 600 }}>
+                  {product.ingredients}
+                </div>
+              </div>
             )}
 
             {benefits.length > 0 && (
@@ -216,18 +251,22 @@ export default function Product() {
                   <button
                     className={`pdp-btn pdp-btn--cart ${addedToCart ? 'pdp-btn--added' : ''}`}
                     onClick={handleAddToCart}
+                    disabled={isOutOfStock}
+                    style={{ opacity: isOutOfStock ? 0.55 : 1, cursor: isOutOfStock ? 'not-allowed' : 'pointer' }}
                     id="addToCartBtn"
                   >
                     <ShoppingCart size={16} />
-                    <span>{addedToCart ? 'Added! ✓' : 'Add to Cart'}</span>
+                    <span>{isOutOfStock ? 'Out of Stock' : addedToCart ? 'Added! ✓' : 'Add to Cart'}</span>
                   </button>
                   <button
                     className="pdp-btn pdp-btn--buy"
                     onClick={handleBuyNow}
+                    disabled={isOutOfStock}
+                    style={{ opacity: isOutOfStock ? 0.55 : 1, cursor: isOutOfStock ? 'not-allowed' : 'pointer' }}
                     id="buyNowBtn"
                   >
                     <CreditCard size={16} />
-                    <span>Buy Now</span>
+                    <span>{isOutOfStock ? 'Unavailable' : 'Buy Now'}</span>
                   </button>
                 </>
               )}

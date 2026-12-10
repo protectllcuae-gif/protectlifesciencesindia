@@ -1,37 +1,125 @@
 import React, { useEffect, useState } from 'react'
 import { Link, useOutletContext } from 'react-router-dom'
 import { db } from '../firebase'
-import { collection, query, where, getDocs, orderBy } from 'firebase/firestore'
+import { collection, query, where, getDocs } from 'firebase/firestore'
+import { useProducts } from '../context/ProductContext'
+import {
+  canCustomerCancelOrder,
+  canCustomerRequestReturn,
+  submitCustomerOrderCancellation,
+  submitCustomerReturnRequest,
+} from '../utils/inventory'
+
+const CANCEL_REASONS = [
+  'Ordered by mistake',
+  'Need to update delivery address / phone',
+  'Changed my mind',
+  'Delivery taking too long',
+  'Other',
+]
+
+const RETURN_REASONS = [
+  'Damaged bottle or broken seal',
+  'Wrong item delivered',
+  'Missing items from package',
+  'Quality / flavour concern',
+  'Other',
+]
 
 export default function CustomerDashboard() {
   const { currentUser } = useOutletContext() || {}
+  const { products } = useProducts()
   const [orders, setOrders] = useState([])
   const [loading, setLoading] = useState(true)
+  const [activeAction, setActiveAction] = useState(null) // { orderId, type: 'cancel' | 'return' }
+  const [selectedReason, setSelectedReason] = useState('')
+  const [reasonDetails, setReasonDetails] = useState('')
+  const [submittingAction, setSubmittingAction] = useState(false)
+  const [feedback, setFeedback] = useState(null) // { type: 'success' | 'error', text }
+
+  const fetchOrders = async () => {
+    if (!currentUser) { setLoading(false); return }
+    try {
+      const q = query(
+        collection(db, 'orders'),
+        where('userId', '==', currentUser.uid)
+      )
+      const snap = await getDocs(q)
+      const userOrders = snap.docs.map((d) => ({ id: d.id, ...d.data() }))
+      userOrders.sort((a, b) => {
+        const tA = a.createdAt?.seconds || 0
+        const tB = b.createdAt?.seconds || 0
+        return tB - tA
+      })
+      setOrders(userOrders)
+    } catch (err) {
+      console.error(err)
+    } finally {
+      setLoading(false)
+    }
+  }
 
   useEffect(() => {
-    if (!currentUser) { setLoading(false); return }
-    const fetchOrders = async () => {
-      try {
-        const q = query(
-          collection(db, 'orders'),
-          where('userId', '==', currentUser.uid)
-        )
-        const snap = await getDocs(q)
-        const userOrders = snap.docs.map((d) => ({ id: d.id, ...d.data() }))
-        userOrders.sort((a, b) => {
-          const tA = a.createdAt?.seconds || 0
-          const tB = b.createdAt?.seconds || 0
-          return tB - tA
-        })
-        setOrders(userOrders)
-      } catch (err) {
-        console.error(err)
-      } finally {
-        setLoading(false)
-      }
-    }
     fetchOrders()
   }, [currentUser])
+
+  const openActionModal = (orderId, type) => {
+    setFeedback(null)
+    setActiveAction({ orderId, type })
+    setSelectedReason(type === 'cancel' ? CANCEL_REASONS[0] : RETURN_REASONS[0])
+    setReasonDetails('')
+  }
+
+  const closeActionModal = () => {
+    setActiveAction(null)
+    setSelectedReason('')
+    setReasonDetails('')
+  }
+
+  const handleConfirmOrderAction = async (order) => {
+    if (!activeAction || submittingAction) return
+    const combinedReason = [selectedReason, reasonDetails.trim()].filter(Boolean).join(' — ')
+    setSubmittingAction(true)
+    setFeedback(null)
+
+    try {
+      if (activeAction.type === 'cancel') {
+        const res = await submitCustomerOrderCancellation(order, combinedReason, products)
+        setOrders((prev) =>
+          prev.map((o) =>
+            o.id === order.id
+              ? { ...o, status: 'Cancelled', cancelReason: combinedReason, stockRestored: res.stockRestored }
+              : o
+          )
+        )
+        setFeedback({
+          type: 'success',
+          text: `Order #${order.id.slice(-6).toUpperCase()} cancelled cleanly and inventory stock updated.`,
+        })
+      } else {
+        await submitCustomerReturnRequest(order, combinedReason)
+        setOrders((prev) =>
+          prev.map((o) =>
+            o.id === order.id
+              ? { ...o, status: 'Return Requested', returnReason: combinedReason }
+              : o
+          )
+        )
+        setFeedback({
+          type: 'success',
+          text: `Return request submitted for Order #${order.id.slice(-6).toUpperCase()}. Our team will review and coordinate pickup shortly.`,
+        })
+      }
+      closeActionModal()
+    } catch (err) {
+      setFeedback({
+        type: 'error',
+        text: err?.message || 'Unable to update order right now. Please try again.',
+      })
+    } finally {
+      setSubmittingAction(false)
+    }
+  }
 
   if (!currentUser) {
     return (
@@ -58,6 +146,23 @@ export default function CustomerDashboard() {
 
         <div className="dashboard-section">
           <h2>My Orders</h2>
+          {feedback && (
+            <div
+              role="status"
+              style={{
+                marginBottom: '16px',
+                padding: '12px 16px',
+                borderRadius: '10px',
+                fontSize: '13.5px',
+                fontWeight: 500,
+                background: feedback.type === 'error' ? 'rgba(185, 28, 28, 0.1)' : 'rgba(22, 163, 74, 0.12)',
+                color: feedback.type === 'error' ? '#b91c1c' : '#15803d',
+                border: `1px solid ${feedback.type === 'error' ? 'rgba(185, 28, 28, 0.25)' : 'rgba(22, 163, 74, 0.3)'}`,
+              }}
+            >
+              {feedback.text}
+            </div>
+          )}
           {loading ? (
             <p>Loading orders...</p>
           ) : orders.length === 0 ? (
@@ -67,23 +172,117 @@ export default function CustomerDashboard() {
             </div>
           ) : (
             <div className="dashboard-orders">
-              {orders.map((order) => (
-                <div key={order.id} className="dashboard-order-item">
-                  <div className="dashboard-order-info">
-                    <h3 className="dashboard-order-id">Order #{order.id.slice(-6).toUpperCase()}</h3>
-                    <p className="dashboard-order-date">{order.createdAt?.toDate?.()?.toLocaleDateString('en-IN') || 'Recent'}</p>
+              {orders.map((order) => {
+                const statusSlug = String(order.status || 'pending').toLowerCase().replace(/\s+/g, '-')
+                const showCancel = canCustomerCancelOrder(order)
+                const showReturn = canCustomerRequestReturn(order)
+                const isEditingThis = activeAction?.orderId === order.id
+                return (
+                  <div key={order.id} className="dashboard-order-item" style={{ flexDirection: 'column', alignItems: 'stretch', gap: '12px' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px' }}>
+                      <div className="dashboard-order-info">
+                        <h3 className="dashboard-order-id">Order #{order.id.slice(-6).toUpperCase()}</h3>
+                        <p className="dashboard-order-date">
+                          {order.createdAt?.toDate?.()?.toLocaleDateString('en-IN') || 'Recent'}
+                          {order.trackingId ? ` · Tracking: ${order.trackingId}` : ''}
+                        </p>
+                      </div>
+                      <div className="dashboard-order-items">
+                        {order.items?.map((item, idx) => (
+                          <span key={item.slug || idx} className="dashboard-order-badge">{item.name} &times; {item.quantity}</span>
+                        ))}
+                      </div>
+                      <div className="dashboard-order-total">
+                        <strong>&#8377;{order.total?.toLocaleString()}</strong>
+                        <span className={`dashboard-order-status status-${order.status} status-${statusSlug}`}>{order.status}</span>
+                      </div>
+                    </div>
+
+                    {(order.cancelReason || order.returnReason || order.returnResolutionNote) && (
+                      <div style={{ fontSize: '12.5px', color: '#4b5563', background: 'rgba(15, 23, 42, 0.04)', padding: '8px 12px', borderRadius: '8px' }}>
+                        {order.cancelReason && <div><strong>Cancellation Reason:</strong> {order.cancelReason}</div>}
+                        {order.returnReason && <div><strong>Return Reason:</strong> {order.returnReason}</div>}
+                        {order.returnResolutionNote && <div><strong>Admin Update:</strong> {order.returnResolutionNote}</div>}
+                      </div>
+                    )}
+
+                    {(showCancel || showReturn) && !isEditingThis && (
+                      <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', flexWrap: 'wrap' }}>
+                        {showCancel && (
+                          <button
+                            type="button"
+                            className="btn btn-outline-dark"
+                            style={{ fontSize: '12px', padding: '7px 14px', borderColor: '#dc2626', color: '#dc2626' }}
+                            onClick={() => openActionModal(order.id, 'cancel')}
+                          >
+                            Cancel Order
+                          </button>
+                        )}
+                        {showReturn && (
+                          <button
+                            type="button"
+                            className="btn btn-outline-dark"
+                            style={{ fontSize: '12px', padding: '7px 14px', borderColor: '#b45309', color: '#b45309' }}
+                            onClick={() => openActionModal(order.id, 'return')}
+                          >
+                            Request Return
+                          </button>
+                        )}
+                      </div>
+                    )}
+
+                    {isEditingThis && (
+                      <div style={{ background: 'rgba(22, 56, 41, 0.05)', border: '1px solid rgba(201, 168, 76, 0.4)', borderRadius: '10px', padding: '14px' }}>
+                        <div style={{ fontSize: '13px', fontWeight: 700, marginBottom: '10px', color: '#163829' }}>
+                          {activeAction.type === 'cancel' ? 'Confirm Order Cancellation' : 'Submit Return Request'}
+                        </div>
+                        <div style={{ display: 'grid', gap: '10px' }}>
+                          <select
+                            value={selectedReason}
+                            onChange={(e) => setSelectedReason(e.target.value)}
+                            style={{ padding: '9px 12px', borderRadius: '8px', border: '1px solid #d1d5db', fontSize: '13px', background: '#fff' }}
+                          >
+                            {(activeAction.type === 'cancel' ? CANCEL_REASONS : RETURN_REASONS).map((r) => (
+                              <option key={r} value={r}>{r}</option>
+                            ))}
+                          </select>
+                          <input
+                            type="text"
+                            value={reasonDetails}
+                            onChange={(e) => setReasonDetails(e.target.value)}
+                            placeholder="Additional details (optional)"
+                            style={{ padding: '9px 12px', borderRadius: '8px', border: '1px solid #d1d5db', fontSize: '13px' }}
+                          />
+                          <div style={{ display: 'flex', gap: '8px', justifyContent: 'flex-end' }}>
+                            <button
+                              type="button"
+                              className="btn btn-outline-dark"
+                              style={{ fontSize: '12px', padding: '7px 14px' }}
+                              onClick={closeActionModal}
+                              disabled={submittingAction}
+                            >
+                              Keep Order
+                            </button>
+                            <button
+                              type="button"
+                              className="btn btn-gold"
+                              style={{ fontSize: '12px', padding: '7px 16px' }}
+                              onClick={() => handleConfirmOrderAction(order)}
+                              disabled={submittingAction}
+                            >
+                              {submittingAction
+                                ? 'Updating...'
+                                : activeAction.type === 'cancel'
+                                  ? 'Confirm Cancel'
+                                  : 'Submit Return Request'}
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    )}
                   </div>
-                  <div className="dashboard-order-items">
-                    {order.items?.map((item) => (
-                      <span key={item.slug} className="dashboard-order-badge">{item.name} &times; {item.quantity}</span>
-                    ))}
-                  </div>
-                  <div className="dashboard-order-total">
-                    <strong>&#8377;{order.total?.toLocaleString()}</strong>
-                    <span className={`dashboard-order-status status-${order.status}`}>{order.status}</span>
-                  </div>
-                </div>
-              ))}
+                )
+              })}
             </div>
           )}
         </div>

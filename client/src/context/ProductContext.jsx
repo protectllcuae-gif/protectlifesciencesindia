@@ -107,7 +107,5 @@ export function ProductProvider({ children }) {
 }
 
 export function useProducts() {
-  const ctx = useContext(ProductContext)
-  if (!ctx) throw new Error('useProducts must be used inside ProductProvider')
-  return ctx
+  return useContext(ProductContext) || { products: seedProducts, categories: [], loading: false, error: null }
 }

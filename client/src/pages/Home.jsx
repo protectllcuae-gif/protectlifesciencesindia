@@ -1,12 +1,66 @@
 import React, { useEffect, useState, useRef, useMemo } from 'react'
 import { Link } from 'react-router-dom'
-import { Calendar, Mail, Gem, Building2, Leaf, Candy, Plane, ArrowRight, User, MessageCircle } from 'lucide-react'
+import { Calendar, Mail, Gem, Building2, Leaf, Candy, Plane, ArrowRight, User, MessageCircle, ChevronLeft, ChevronRight, Heart } from 'lucide-react'
 import ProductCard from '../components/ProductCard'
 import CampaignBanner from '../components/CampaignBanner'
 import WaitlistConfirmModal from '../components/WaitlistConfirmModal'
 import { useProducts } from '../context/ProductContext'
 import { useCampaign } from '../context/CampaignContext'
 import SEO from '../components/SEO'
+
+const PROTECT_STORY_CHAPTERS = [
+  {
+    key: 'origin',
+    eyebrow: '01 · ORIGIN',
+    title: 'Origin',
+    body: 'Born in Dubai under Protect Life Sciences FZE LLC, crafted to bring globally trusted pharmaceutical-grade nutraceutical wellness to India.',
+  },
+  {
+    key: 'philosophy',
+    eyebrow: '02 · PHILOSOPHY',
+    title: 'Philosophy',
+    body: 'We believe everyday nutrition should feel effortless—combining clinically backed bioavailable actives with pure, sugar-free taste people actually enjoy.',
+  },
+  {
+    key: 'why-gummies',
+    eyebrow: '03 · WHY GUMMIES',
+    title: 'Why Gummies',
+    body: 'Capsules and chalky tablets get forgotten. A delicious, chewable daily gummy turns essential vitamins and botanicals into a ritual you look forward to.',
+  },
+  {
+    key: 'what-makes-different',
+    eyebrow: '04 · THE PROTECT STANDARD',
+    title: 'What Makes Protect Different',
+    body: 'Formulated under technical guidance from our USA team in WHO-GMP & USFDA standard facilities—100% vegetarian, zero artificial colours, and lab-tested purity.',
+  },
+]
+
+function useLiveTimer(targetIso) {
+  const [left, setLeft] = useState(null)
+  useEffect(() => {
+    if (!targetIso) {
+      setLeft(null)
+      return undefined
+    }
+    const tick = () => {
+      const diff = new Date(targetIso).getTime() - Date.now()
+      if (diff <= 0) {
+        setLeft({ days: 0, hours: 0, minutes: 0, seconds: 0 })
+        return
+      }
+      setLeft({
+        days: Math.floor(diff / (1000 * 60 * 60 * 24)),
+        hours: Math.floor((diff / (1000 * 60 * 60)) % 24),
+        minutes: Math.floor((diff / (1000 * 60)) % 60),
+        seconds: Math.floor((diff / 1000) % 60),
+      })
+    }
+    tick()
+    const id = setInterval(tick, 1000)
+    return () => clearInterval(id)
+  }, [targetIso])
+  return left
+}
 
 function GoldMapPin({ gradId }) {
   return (
@@ -86,7 +140,9 @@ export default function Home() {
   }, [])
 
   const { products: contextProducts, loading } = useProducts()
-  const { activePhase, verifyAndRegisterLead } = useCampaign()
+  const { activePhase, verifyAndRegisterLead, wishlistSlugs, toggleWishlist } = useCampaign()
+  const revealTimer = useLiveTimer(activePhase.targetDate)
+  const launchTimer = useLiveTimer(activePhase.launchTargetDate)
   const [heroName, setHeroName] = useState('')
   const [heroWhatsapp, setHeroWhatsapp] = useState('')
   const [heroEmail, setHeroEmail] = useState('')
@@ -132,13 +188,19 @@ export default function Home() {
     return feat.length > 0 ? feat : contextProducts.slice(0, 4)
   }, [contextProducts])
 
+  const slideshowProducts = useMemo(() => {
+    if (!contextProducts || contextProducts.length === 0) return []
+    return contextProducts
+  }, [contextProducts])
+
   useEffect(() => {
-    if (featuredProducts.length < 2) return
+    const list = activePhase.showWishlistOnly ? slideshowProducts : featuredProducts
+    if (list.length < 2) return
     const timer = setInterval(() => {
-      setCarouselIndex((prev) => (prev + 1) % featuredProducts.length)
+      setCarouselIndex((prev) => (prev + 1) % list.length)
     }, 4500)
     return () => clearInterval(timer)
-  }, [featuredProducts])
+  }, [featuredProducts, slideshowProducts, activePhase.showWishlistOnly])
 
   useEffect(() => {
     if (loading) return
@@ -167,8 +229,13 @@ export default function Home() {
     if (offset === 2) return 'is-stack-2'
     return 'is-hidden-stack'
   }
-  const handlePrev = () => setCarouselIndex((prev) => (prev - 1 + featuredProducts.length) % featuredProducts.length)
-  const handleNext = () => setCarouselIndex((prev) => (prev + 1) % featuredProducts.length)
+  const slideTotal = activePhase.showWishlistOnly ? slideshowProducts.length : featuredProducts.length
+  const activeSlideProduct = slideTotal > 0 ? (activePhase.showWishlistOnly ? slideshowProducts : featuredProducts)[carouselIndex % slideTotal] : null
+  const handlePrev = () => slideTotal > 0 && setCarouselIndex((prev) => (prev - 1 + slideTotal) % slideTotal)
+  const handleNext = () => slideTotal > 0 && setCarouselIndex((prev) => (prev + 1) % slideTotal)
+
+  const formatTimer = (t) =>
+    t ? `${String(t.days).padStart(2, '0')}d : ${String(t.hours).padStart(2, '0')}h : ${String(t.minutes).padStart(2, '0')}m : ${String(t.seconds).padStart(2, '0')}s` : ''
 
   return (
     <div className="home-wrapper">
@@ -177,7 +244,12 @@ export default function Home() {
         description="Discover the science of wellness with Protect Life Sciences. Premium nutraceutical gummies formulated with scientific backing, crafted for taste and health."
         keywords="nutraceutical, gummies, health gummies, stamina gummies, vitamin c, melatonine sleep, garcinia cambogia, protect life sciences"
       />
-      <section className="ref-hero is-ready" id="homeHero" ref={heroRef} aria-label="From Dubai to India Launch Hero">
+      <section
+        className={`ref-hero is-ready ${activePhase.id !== 'curiosity' ? 'ref-hero--compact' : ''}`}
+        id="homeHero"
+        ref={heroRef}
+        aria-label="From Dubai to India Launch Hero"
+      >
         <div className="ref-hero__stage">
           <div className="ref-hero__bg" id="heroParallaxBg" ref={bgRef} aria-hidden="true">
             <img
@@ -208,12 +280,32 @@ export default function Home() {
             {/* Top Centered Editorial Copy */}
             <p className="ref-hero__eyebrow hero-animate">FROM DUBAI TO INDIA</p>
             <h1 className="ref-hero__title hero-animate hero-animate--delay-1">
-              Something <span className="ref-hero__title-italic">Sweet</span>
-              <br />
-              Is Coming.
+              {activePhase.id === 'brand' ? (
+                <>
+                  Meet Protect Gummies.
+                  <br />
+                  A <span className="ref-hero__title-italic">Sweeter Way</span> to Wellness.
+                </>
+              ) : activePhase.id === 'products' ? (
+                <>
+                  Meet Your New
+                  <br />
+                  <span className="ref-hero__title-italic">Daily Dose</span> of Goodness.
+                </>
+              ) : (
+                <>
+                  Something <span className="ref-hero__title-italic">Sweet</span>
+                  <br />
+                  Is Coming.
+                </>
+              )}
             </h1>
             <p className="ref-hero__subtitle hero-animate hero-animate--delay-2">
-              A delicious new approach to everyday wellness.
+              {activePhase.id === 'brand'
+                ? 'An international wellness brand bringing a delicious new approach to everyday nutrition from Dubai to India.'
+                : activePhase.id === 'products'
+                  ? 'Nine delicious ways to make everyday wellness a little sweeter.'
+                  : 'A delicious new approach to everyday wellness.'}
             </p>
 
             {/* Dubai -> India Dotted Golden Flight Arc */}
@@ -270,7 +362,7 @@ export default function Home() {
               </div>
             </div>
 
-            {/* Launch Date Badge + Email Early Access Bar */}
+            {/* Launch Date Badge + Timers + Waitlist or Product Slideshow */}
             <div className="ref-hero__launch-block hero-animate hero-animate--delay-3">
               <span className="ref-hero__launch-label">
                 {activePhase.allowPurchase ? 'NOW AVAILABLE IN INDIA' : 'LAUNCHING IN INDIA'}
@@ -280,87 +372,169 @@ export default function Home() {
                 <span>25.12.2026</span>
               </div>
 
-              <form className="ref-hero__access-form ref-hero__access-form--multi" onSubmit={handleHeroAccess} noValidate>
-                <div className="ref-hero__form-top">
-                  <div className="ref-hero__input-wrap ref-hero__input-wrap--pill">
-                    <User size={15} className="ref-hero__mail-icon" />
-                    <input
-                      type="text"
-                      required
-                      placeholder="Full Name"
-                      value={heroName}
-                      onChange={(e) => setHeroName(e.target.value)}
-                      aria-label="Enter your full name"
-                    />
-                  </div>
-                  <div className="ref-hero__input-wrap ref-hero__input-wrap--pill">
-                    <MessageCircle size={15} className="ref-hero__mail-icon" />
-                    <input
-                      type="tel"
-                      inputMode="tel"
-                      required
-                      placeholder="WhatsApp No."
-                      value={heroWhatsapp}
-                      onChange={(e) => setHeroWhatsapp(e.target.value)}
-                      aria-label="Enter your WhatsApp number"
-                    />
-                  </div>
+              {(revealTimer || launchTimer) && (
+                <div className="ref-hero__dual-timers" aria-label="Launch and Reveal Countdowns">
+                  {revealTimer && (
+                    <span className="ref-hero__timer-chip">
+                      <span className="ref-hero__timer-label">{activePhase.countdownLabel || 'Next Reveal'}:</span>
+                      <strong className="ref-hero__timer-val">{formatTimer(revealTimer)}</strong>
+                    </span>
+                  )}
+                  {launchTimer && activePhase.launchTargetDate !== activePhase.targetDate && (
+                    <span className="ref-hero__timer-chip ref-hero__timer-chip--gold">
+                      <span className="ref-hero__timer-label">{activePhase.launchCountdownLabel || 'India Launch (Dec 25)'}:</span>
+                      <strong className="ref-hero__timer-val">{formatTimer(launchTimer)}</strong>
+                    </span>
+                  )}
                 </div>
-                <div className="ref-hero__form-bottom">
-                  <div className="ref-hero__input-wrap">
-                    <Mail size={16} className="ref-hero__mail-icon" />
-                    <input
-                      type="email"
-                      required
-                      placeholder="Enter your email"
-                      value={heroEmail}
-                      onChange={(e) => setHeroEmail(e.target.value)}
-                      aria-label="Enter your email for early access"
-                    />
-                  </div>
-                  <button type="submit" className="ref-hero__access-btn" disabled={heroSubmitting}>
-                    {heroSubmitting ? 'Verifying...' : 'Get Early Access'} {!heroSubmitting && <ArrowRight size={15} />}
-                  </button>
-                </div>
-              </form>
-
-              {heroError && (
-                <p className="ref-hero__form-error" role="alert">{heroError}</p>
               )}
 
-              {lastLead && (
-                <div
-                  className={duplicateNotice ? 'ref-hero__vip-notice' : 'ref-hero__success'}
-                  role="status"
-                >
-                  <span>
-                    {duplicateNotice ? (
-                      <>
-                        ✦ You&apos;re already on the VIP Early Access list, <strong>{lastLead.name || 'VIP Member'}</strong>!
-                      </>
-                    ) : (
-                      <>
-                        ✓ VIP Pass Confirmed for <strong>{lastLead.name}</strong> ({lastLead.whatsapp})
-                      </>
-                    )}
-                  </span>
+              {activePhase.showWishlistOnly && activeSlideProduct ? (
+                <div className="ref-hero__slideshow" aria-label="Product Showcase Slideshow">
                   <button
                     type="button"
-                    className="ref-hero__view-pass"
-                    onClick={() => setConfirmedLead(lastLead)}
+                    className="ref-hero__slide-nav ref-hero__slide-nav--prev"
+                    onClick={handlePrev}
+                    aria-label="Previous product slide"
                   >
-                    View VIP Pass
+                    <ChevronLeft size={18} />
                   </button>
+
+                  <div className="ref-hero__slide-card">
+                    <Link to={`/product/${activeSlideProduct.slug}`} className="ref-hero__slide-img-wrap">
+                      <img src={activeSlideProduct.image_url} alt={activeSlideProduct.name} />
+                    </Link>
+                    <div className="ref-hero__slide-info">
+                      <span className="ref-hero__slide-cat">{activeSlideProduct.category || 'Wellness'}</span>
+                      <h2 className="ref-hero__slide-title">{activeSlideProduct.name}</h2>
+                      <p className="ref-hero__slide-desc">{activeSlideProduct.short_description}</p>
+                      <div className="ref-hero__slide-meta">Price Reveals Dec 20 · 30 Gummies</div>
+                      <div className="ref-hero__slide-actions">
+                        <Link to={`/product/${activeSlideProduct.slug}`} className="ref-hero__access-btn" style={{ padding: '9px 16px', fontSize: '12px', textDecoration: 'none' }}>
+                          View Product <ArrowRight size={14} />
+                        </Link>
+                        <button
+                          type="button"
+                          className="ref-hero__slide-wish"
+                          onClick={() => toggleWishlist(activeSlideProduct.slug)}
+                        >
+                          <Heart size={13} fill={wishlistSlugs.includes(activeSlideProduct.slug) ? 'currentColor' : 'none'} />
+                          {wishlistSlugs.includes(activeSlideProduct.slug) ? 'Saved' : 'Wishlist'}
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    className="ref-hero__slide-nav ref-hero__slide-nav--next"
+                    onClick={handleNext}
+                    aria-label="Next product slide"
+                  >
+                    <ChevronRight size={18} />
+                  </button>
+
+                  {slideTotal > 1 && (
+                    <div className="ref-hero__slide-dots" role="tablist" aria-label="Select product slide">
+                      {slideshowProducts.map((item, idx) => (
+                        <button
+                          key={item.id || idx}
+                          type="button"
+                          role="tab"
+                          aria-selected={idx === carouselIndex % slideTotal}
+                          aria-label={`Slide ${idx + 1}: ${item.name}`}
+                          className={`ref-hero__slide-dot ${idx === carouselIndex % slideTotal ? 'is-active' : ''}`}
+                          onClick={() => setCarouselIndex(idx)}
+                        />
+                      ))}
+                    </div>
+                  )}
                 </div>
+              ) : (
+                <>
+                  <form className="ref-hero__access-form ref-hero__access-form--multi" onSubmit={handleHeroAccess} noValidate>
+                    <div className="ref-hero__form-top">
+                      <div className="ref-hero__input-wrap ref-hero__input-wrap--pill">
+                        <User size={15} className="ref-hero__mail-icon" />
+                        <input
+                          type="text"
+                          required
+                          placeholder="Full Name"
+                          value={heroName}
+                          onChange={(e) => setHeroName(e.target.value)}
+                          aria-label="Enter your full name"
+                        />
+                      </div>
+                      <div className="ref-hero__input-wrap ref-hero__input-wrap--pill">
+                        <MessageCircle size={15} className="ref-hero__mail-icon" />
+                        <input
+                          type="tel"
+                          inputMode="tel"
+                          required
+                          placeholder="WhatsApp No."
+                          value={heroWhatsapp}
+                          onChange={(e) => setHeroWhatsapp(e.target.value)}
+                          aria-label="Enter your WhatsApp number"
+                        />
+                      </div>
+                    </div>
+                    <div className="ref-hero__form-bottom">
+                      <div className="ref-hero__input-wrap">
+                        <Mail size={16} className="ref-hero__mail-icon" />
+                        <input
+                          type="email"
+                          required
+                          placeholder="Enter your email"
+                          value={heroEmail}
+                          onChange={(e) => setHeroEmail(e.target.value)}
+                          aria-label="Enter your email for early access"
+                        />
+                      </div>
+                      <button type="submit" className="ref-hero__access-btn" disabled={heroSubmitting}>
+                        {heroSubmitting ? 'Verifying...' : 'Get Early Access'} {!heroSubmitting && <ArrowRight size={15} />}
+                      </button>
+                    </div>
+                  </form>
+
+                  {heroError && (
+                    <p className="ref-hero__form-error" role="alert">{heroError}</p>
+                  )}
+
+                  {lastLead && (
+                    <div
+                      className={duplicateNotice ? 'ref-hero__vip-notice' : 'ref-hero__success'}
+                      role="status"
+                    >
+                      <span>
+                        {duplicateNotice ? (
+                          <>
+                            ✦ You&apos;re already on the VIP Early Access list, <strong>{lastLead.name || 'VIP Member'}</strong>!
+                          </>
+                        ) : (
+                          <>
+                            ✓ VIP Pass Confirmed for <strong>{lastLead.name}</strong> ({lastLead.whatsapp})
+                          </>
+                        )}
+                      </span>
+                      <button
+                        type="button"
+                        className="ref-hero__view-pass"
+                        onClick={() => setConfirmedLead(lastLead)}
+                      >
+                        View VIP Pass
+                      </button>
+                    </div>
+                  )}
+
+                  <WaitlistConfirmModal
+                    lead={confirmedLead}
+                    onClose={() => setConfirmedLead(null)}
+                  />
+                </>
               )}
 
-              <WaitlistConfirmModal
-                lead={confirmedLead}
-                onClose={() => setConfirmedLead(null)}
-              />
-
               <p className="ref-hero__micro">
-                Be the first to know, taste and shop Protect.{' '}
+                {activePhase.showWishlistOnly ? 'Explore all revealed formulations and build your wishlist.' : 'Be the first to know, taste and shop Protect.'}{' '}
                 <Link to="/shop" className="ref-hero__inline-link">Explore Products →</Link>
               </p>
             </div>
@@ -406,6 +580,29 @@ export default function Home() {
           </div>
         </div>
       </section>
+
+      {activePhase.showBrandFocus && (
+        <section className="protect-story-section" id="protectStory" aria-label="The Protect Story">
+          <div className="container">
+            <div className="protect-story__header">
+              <span className="protect-story__eyebrow">DUBAI TO INDIA · BRAND CHAPTER</span>
+              <h2 className="protect-story__title">THE PROTECT STORY</h2>
+              <p className="protect-story__lead">
+                An international wellness brand bringing a delicious new approach to everyday nutrition from Dubai to India.
+              </p>
+            </div>
+            <div className="protect-story__grid">
+              {PROTECT_STORY_CHAPTERS.map((chapter) => (
+                <article key={chapter.key} className="protect-story__card">
+                  <span className="protect-story__card-num">{chapter.eyebrow}</span>
+                  <h3 className="protect-story__card-title">{chapter.title}</h3>
+                  <p className="protect-story__card-body">{chapter.body}</p>
+                </article>
+              ))}
+            </div>
+          </div>
+        </section>
+      )}
 
       <section className="section container">
         <div className="section-head">

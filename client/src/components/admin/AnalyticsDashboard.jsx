@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from 'react'
 import { db } from '../../firebase'
 import { collection, getDocs, query, orderBy } from 'firebase/firestore'
-import { TrendingUp, ShoppingBag, Package, Clock } from 'lucide-react'
+import { TrendingUp, ShoppingBag, Package, Clock, RotateCcw, AlertTriangle } from 'lucide-react'
+import { DEFAULT_INITIAL_STOCK, LOW_STOCK_THRESHOLD, isNonRevenueStatus, normalizeStock } from '../../utils/inventory'
 
 export default function AnalyticsDashboard() {
   const [stats, setStats] = useState({
@@ -9,11 +10,14 @@ export default function AnalyticsDashboard() {
     revenue: 0,
     products: 0,
     pendingOrders: 0,
+    returnRequests: 0,
+    cancelledOrReturned: 0,
   })
   const [recentOrders, setRecentOrders] = useState([])
   const [revenueSeries, setRevenueSeries] = useState([])
   const [categorySales, setCategorySales] = useState([])
   const [topProducts, setTopProducts] = useState([])
+  const [lowStockProducts, setLowStockProducts] = useState([])
   const [loading, setLoading] = useState(true)
 
   useEffect(() => {
@@ -27,9 +31,21 @@ export default function AnalyticsDashboard() {
         const orderDocs = ordersSnap.docs.map((d) => ({ id: d.id, ...d.data() }))
         const productDocs = productsSnap.docs.map((d) => ({ id: d.id, ...d.data() }))
 
-        const validOrders = orderDocs.filter((o) => String(o.status || '').toLowerCase() !== 'cancelled')
+        const validOrders = orderDocs.filter((o) => !isNonRevenueStatus(o.status))
         const revenue = validOrders.reduce((sum, o) => sum + (Number(o.total || o.totalAmount) || 0), 0)
         const pendingOrders = orderDocs.filter((o) => String(o.status || 'pending').toLowerCase() === 'pending').length
+        const returnRequests = orderDocs.filter((o) => String(o.status || '').toLowerCase() === 'return requested').length
+        const cancelledOrReturned = orderDocs.filter((o) => isNonRevenueStatus(o.status)).length
+
+        const lowStock = productDocs
+          .map((p) => ({
+            id: p.id,
+            name: p.name || p.slug,
+            stock: normalizeStock(p.stock, DEFAULT_INITIAL_STOCK),
+          }))
+          .filter((p) => p.stock <= LOW_STOCK_THRESHOLD)
+          .sort((a, b) => a.stock - b.stock)
+        setLowStockProducts(lowStock)
 
         const dayMap = new Map()
         for (let i = 6; i >= 0; i -= 1) {
@@ -78,6 +94,8 @@ export default function AnalyticsDashboard() {
           revenue,
           products: productDocs.length,
           pendingOrders,
+          returnRequests,
+          cancelledOrReturned,
         })
         setRecentOrders(orderDocs.slice(0, 6))
       } catch (err) {
@@ -94,6 +112,11 @@ export default function AnalyticsDashboard() {
     { label: 'Total Orders', value: stats.orders, icon: ShoppingBag },
     { label: 'Catalog Size', value: stats.products, icon: Package },
     { label: 'Pending Orders', value: stats.pendingOrders, icon: Clock },
+    {
+      label: 'Returns / Cancels',
+      value: stats.returnRequests > 0 ? `${stats.returnRequests} req / ${stats.cancelledOrReturned}` : stats.cancelledOrReturned,
+      icon: RotateCcw,
+    },
   ]
 
   const maxRevenue = Math.max(...revenueSeries.map((d) => d.amount), 1)
@@ -216,6 +239,28 @@ export default function AnalyticsDashboard() {
                     {p.name}
                   </span>
                   <strong style={{ fontSize: '12.5px', color: '#10B981' }}>{p.count} sold</strong>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+
+        <div className="admin-panel" style={{ marginBottom: 0 }}>
+          <h3 className="admin-panel__title" style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+            <AlertTriangle size={15} color="#f59e0b" /> Low Stock Inventory Alert
+          </h3>
+          {lowStockProducts.length === 0 ? (
+            <p className="admin-new-empty-msg" style={{ color: '#86efac' }}>
+              All catalog products are well stocked (&gt; {LOW_STOCK_THRESHOLD} units).
+            </p>
+          ) : (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+              {lowStockProducts.map((p) => (
+                <div key={p.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', paddingBottom: '10px', borderBottom: '1px solid rgba(16, 185, 129, 0.12)' }}>
+                  <span style={{ fontSize: '13px', color: '#e2ede8' }}>{p.name}</span>
+                  <span className={`admin-badge ${p.stock <= 0 ? 'admin-badge--red' : 'admin-badge--yellow'}`}>
+                    {p.stock <= 0 ? 'Out of Stock' : `${p.stock} left`}
+                  </span>
                 </div>
               ))}
             </div>
