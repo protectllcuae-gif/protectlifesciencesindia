@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { auth, db } from '../firebase'
 import { signOut } from 'firebase/auth'
-import { collection, getDocs, getDoc, query, orderBy, where, doc, updateDoc, deleteDoc } from 'firebase/firestore'
+import { collection, getDocs } from 'firebase/firestore'
 import { motion, AnimatePresence } from 'framer-motion'
 import {
   Ticket,
@@ -19,7 +19,8 @@ import {
   Layers,
   Video,
   Sparkles,
-  BookOpen
+  BookOpen,
+  MessageSquare
 } from 'lucide-react'
 
 // Modular Components
@@ -36,7 +37,8 @@ import HeroSlidesManager from '../components/admin/HeroSlidesManager'
 import CelebritiesManager from '../components/admin/CelebritiesManager'
 import CampaignManager from '../components/admin/CampaignManager'
 import BrochureManager from '../components/admin/BrochureManager'
-import { ADMIN_EMAILS } from '../utils/adminConfig'
+import EnquiriesManager from '../components/admin/EnquiriesManager'
+import { checkIsAdminUser } from '../utils/adminConfig'
 
 const NAV_TABS = [
   { id: 'analytics',   label: 'Dashboard',   icon: BarChart3 },
@@ -44,6 +46,7 @@ const NAV_TABS = [
   { id: 'products',    label: 'Products',    icon: ShoppingCart },
   { id: 'brochure',    label: 'Brochure',    icon: BookOpen },
   { id: 'orders',      label: 'Orders',      icon: LayoutDashboard },
+  { id: 'enquiries',   label: 'Enquiries',   icon: MessageSquare },
   { id: 'categories',  label: 'Categories',  icon: Tag },
   { id: 'brands',      label: 'Brands',      icon: Award },
   { id: 'coupons',     label: 'Coupons',     icon: Ticket },
@@ -61,33 +64,14 @@ export default function Admin() {
   const [loading, setLoading] = useState(true)
   const [orders, setOrders] = useState([])
   const [ordersLoading, setOrdersLoading] = useState(false)
+  const [ordersError, setOrdersError] = useState('')
 
   useEffect(() => {
     const unsubscribe = auth.onAuthStateChanged(async (currentUser) => {
       setUser(currentUser)
       if (currentUser) {
-        const email = currentUser.email?.toLowerCase()
-        const isHardcodedAdmin = ADMIN_EMAILS.includes(email)
-        let isDbAdmin = false
-        if (!isHardcodedAdmin) {
-          try {
-            const adminSnap = await getDoc(doc(db, 'admins', currentUser.uid))
-            if (adminSnap?.exists?.()) {
-              isDbAdmin = true
-            } else {
-              const q = query(
-                collection(db, 'team'),
-                where('email', '==', email),
-                where('isAdmin', '==', true)
-              )
-              const snap = await getDocs(q)
-              isDbAdmin = !snap.empty
-            }
-          } catch (err) {
-            console.error('Error checking db admin status:', err)
-          }
-        }
-        setIsAdmin(isHardcodedAdmin || isDbAdmin)
+        const allowed = await checkIsAdminUser(currentUser, db)
+        setIsAdmin(allowed)
       } else {
         setIsAdmin(false)
       }
@@ -98,12 +82,18 @@ export default function Admin() {
 
   const fetchOrders = async () => {
     setOrdersLoading(true)
+    setOrdersError('')
     try {
-      const q = query(collection(db, 'orders'), orderBy('createdAt', 'desc'))
-      const snap = await getDocs(q)
-      setOrders(snap.docs.map((d) => ({ id: d.id, ...d.data() })))
+      const snap = await getDocs(collection(db, 'orders'))
+      const rows = snap.docs.map((d) => ({ id: d.id, ...d.data() }))
+      rows.sort((a, b) => {
+        const tA = a.createdAt?.seconds || (a.createdAt ? Date.parse(a.createdAt) / 1000 : 0) || (a.updatedAt ? Date.parse(a.updatedAt) / 1000 : 0) || 0
+        const tB = b.createdAt?.seconds || (b.createdAt ? Date.parse(b.createdAt) / 1000 : 0) || (b.updatedAt ? Date.parse(b.updatedAt) / 1000 : 0) || 0
+        return tB - tA
+      })
+      setOrders(rows)
     } catch (err) {
-      console.error(err)
+      setOrdersError(err?.message || 'Failed to load orders from Firestore.')
     } finally {
       setOrdersLoading(false)
     }
@@ -119,29 +109,6 @@ export default function Admin() {
       await signOut(auth)
     } catch (err) {
       console.error(err)
-    }
-  }
-
-  const handleDeleteOrder = async (orderId) => {
-    if (!window.confirm('Are you sure you want to delete this order?')) return
-    try {
-      await deleteDoc(doc(db, 'orders', orderId))
-      setOrders((prev) => prev.filter((o) => o.id !== orderId))
-    } catch (err) {
-      console.error('Error deleting order:', err)
-      alert('Failed to delete order')
-    }
-  }
-
-  const handleStatusChange = async (orderId, newStatus) => {
-    try {
-      await updateDoc(doc(db, 'orders', orderId), { status: newStatus })
-      setOrders((prev) =>
-        prev.map((o) => (o.id === orderId ? { ...o, status: newStatus } : o))
-      )
-    } catch (err) {
-      console.error('Error updating status:', err)
-      alert('Failed to update status')
     }
   }
 
@@ -190,145 +157,6 @@ export default function Admin() {
       </div>
     )
   }
-
-  const renderOrdersTab = () => (
-    <div className="admin-new-panel">
-      <h2 className="admin-new-panel-title">Order Management</h2>
-      {ordersLoading ? (
-        <div className="spinner" style={{ margin: '40px auto' }}></div>
-      ) : orders.length === 0 ? (
-        <p className="admin-new-empty-msg">No orders yet.</p>
-      ) : (
-        <>
-          {/* Desktop Table View */}
-          <div className="admin-new-table-wrap admin-desktop-only">
-            <table className="admin-new-table">
-              <thead>
-                <tr>
-                  <th>Order ID</th>
-                  <th>Customer</th>
-                  <th>Items</th>
-                  <th>Total</th>
-                  <th>City</th>
-                  <th>Status</th>
-                  <th>Date</th>
-                  <th style={{ textAlign: 'center' }}>Actions</th>
-                </tr>
-              </thead>
-              <tbody>
-                {orders.map((order) => (
-                  <tr key={order.id}>
-                    <td><strong style={{ color: '#10B981' }}>#{order.id.slice(-6).toUpperCase()}</strong></td>
-                    <td>
-                      <div className="admin-new-customer-name">{order.name || order.customerName || '—'}</div>
-                      <div className="admin-new-customer-email">{order.email || '—'}</div>
-                    </td>
-                    <td style={{ fontSize: '12.5px' }}>
-                      {order.items?.map((item) => `${item.name} ×${item.quantity}`).join(', ') || '—'}
-                    </td>
-                    <td><strong style={{ color: '#ffffff' }}>₹{order.total?.toLocaleString() || '—'}</strong></td>
-                    <td>{order.city || '—'}</td>
-                    <td>
-                      <select
-                        value={order.status || 'pending'}
-                        onChange={(e) => handleStatusChange(order.id, e.target.value)}
-                        className={`admin-status-select ${
-                          (order.status === 'paid' || order.status === 'delivered')
-                            ? 'admin-status-select--green'
-                            : order.status === 'unpaid'
-                            ? 'admin-status-select--red'
-                            : 'admin-status-select--yellow'
-                        }`}
-                      >
-                        <option value="pending">Pending</option>
-                        <option value="paid">Paid</option>
-                        <option value="unpaid">Unpaid</option>
-                      </select>
-                    </td>
-                    <td style={{ fontSize: '12px', color: '#718096' }}>
-                      {order.createdAt?.toDate?.()?.toLocaleDateString('en-IN') || '—'}
-                    </td>
-                    <td style={{ textAlign: 'center' }}>
-                      <button
-                        className="admin-new-btn admin-new-btn--danger admin-new-btn--sm"
-                        onClick={() => handleDeleteOrder(order.id)}
-                        style={{ padding: '6px 10px', borderRadius: '8px' }}
-                      >
-                        Delete
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-
-          {/* Mobile Cards View */}
-          <div className="admin-mobile-only admin-order-cards">
-            {orders.map((order) => (
-              <div key={order.id} className="admin-order-card">
-                <div className="admin-order-card__header">
-                  <div>
-                    <strong className="admin-order-card__id">#{order.id.slice(-6).toUpperCase()}</strong>
-                    <span className="admin-order-card__date">
-                      {order.createdAt?.toDate?.()?.toLocaleDateString('en-IN') || '—'}
-                    </span>
-                  </div>
-                  <select
-                    value={order.status || 'pending'}
-                    onChange={(e) => handleStatusChange(order.id, e.target.value)}
-                    className={`admin-status-select ${
-                      (order.status === 'paid' || order.status === 'delivered')
-                        ? 'admin-status-select--green'
-                        : order.status === 'unpaid'
-                        ? 'admin-status-select--red'
-                        : 'admin-status-select--yellow'
-                    }`}
-                  >
-                    <option value="pending">Pending</option>
-                    <option value="paid">Paid</option>
-                    <option value="unpaid">Unpaid</option>
-                  </select>
-                </div>
-
-                <div className="admin-order-card__body">
-                  <div className="admin-order-card__section">
-                    <span className="admin-order-card__label">Customer</span>
-                    <strong className="admin-order-card__val">{order.name || order.customerName || '—'}</strong>
-                    <span className="admin-order-card__subval">{order.email || '—'} &bull; {order.city || '—'}</span>
-                  </div>
-                  
-                  <div className="admin-order-card__section" style={{ marginTop: '10px' }}>
-                    <span className="admin-order-card__label">Items</span>
-                    <span className="admin-order-card__items-text">
-                      {order.items?.map((item) => `${item.name} ×${item.quantity}`).join(', ') || '—'}
-                    </span>
-                  </div>
-                </div>
-
-                <div className="admin-order-card__divider"></div>
-
-                <div className="admin-order-card__footer">
-                  <span className="admin-order-card__total-label">Total Amount</span>
-                  <strong className="admin-order-card__total-val">₹{order.total?.toLocaleString() || '—'}</strong>
-                </div>
-
-                <div style={{ marginTop: '12px', display: 'flex', justifyContent: 'flex-end' }}>
-                  <button
-                    className="admin-new-btn admin-new-btn--danger admin-new-btn--sm"
-                    onClick={() => handleDeleteOrder(order.id)}
-                    style={{ width: '100%', padding: '8px', borderRadius: '8px', display: 'flex', justifyContent: 'center' }}
-                  >
-                    Delete Order
-                  </button>
-                </div>
-              </div>
-            ))}
-          </div>
-        </>
-      )}
-    </div>
-  )
 
   return (
     <div className="admin-new-shell">
@@ -382,13 +210,15 @@ export default function Admin() {
               ))}
             </select>
           </div>
-          <div className="admin-new-tabs">
+          <div className="admin-new-tabs" role="navigation" aria-label="Admin sections">
             {NAV_TABS.map((tab) => {
               const TabIcon = tab.icon
               const isActive = activeTab === tab.id
               return (
                 <button
                   key={tab.id}
+                  type="button"
+                  aria-current={isActive ? 'page' : undefined}
                   className={`admin-new-tab ${isActive ? 'admin-new-tab--active' : ''}`}
                   onClick={(e) => {
                     setActiveTab(tab.id)
@@ -421,6 +251,7 @@ export default function Admin() {
               {activeTab === 'products' && 'Create, edit, and organize Protect catalog items and inventory details.'}
               {activeTab === 'brochure' && 'Preview and download a print-ready A4 product marketing brochure PDF for store salesmen.'}
               {activeTab === 'orders' && 'Track and verify customer purchases, delivery status, and order details.'}
+              {activeTab === 'enquiries' && 'Review and respond to customer contact form messages and wholesale enquiries.'}
               {activeTab === 'categories' && 'Organize gummy categories, display order, and storefront visibility.'}
               {activeTab === 'brands' && 'Manage brand lines, partner labels, and accent styling.'}
               {activeTab === 'coupons' && 'Create and manage promotional discounts, customer codes, and special pricing.'}
@@ -452,7 +283,17 @@ export default function Admin() {
               {activeTab === 'reviews' && <ReviewManager />}
               {activeTab === 'blogs' && <BlogManager />}
               {activeTab === 'team' && <TeamManager />}
-              {activeTab === 'orders' && <OrdersManager orders={orders} loading={ordersLoading} onRefresh={fetchOrders} />}
+              {activeTab === 'enquiries' && <EnquiriesManager />}
+              {activeTab === 'orders' && (
+                <>
+                  {ordersError && (
+                    <div role="alert" style={{ background: 'rgba(220,38,38,0.14)', border: '1px solid rgba(220,38,38,0.35)', color: '#fca5a5', padding: '12px 16px', borderRadius: '10px', marginBottom: '16px', fontSize: '13px' }}>
+                      {ordersError}
+                    </div>
+                  )}
+                  <OrdersManager orders={orders} loading={ordersLoading} onRefresh={fetchOrders} />
+                </>
+              )}
             </motion.div>
           </AnimatePresence>
         </div>

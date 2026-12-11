@@ -49,47 +49,91 @@ export default function CategoriesManager() {
     setIsAdding(true)
   }
 
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState('')
+
   const handleSubmit = async (e) => {
     e.preventDefault()
-    const id = editingId || name.toLowerCase().replace(/[^a-z0-9]+/g, '-')
-    const existing = categories.find((c) => c.id === editingId)
-    await setDoc(doc(db, 'categories', id), {
-      name,
-      description,
-      icon,
-      audience,
-      isActive: existing?.isActive ?? true,
-      sortOrder: existing?.sortOrder ?? categories.length + 1,
-    })
-    clearForm()
-    setIsAdding(false)
-    await fetchCategories()
+    if (saving) return
+    setSaving(true)
+    setError('')
+    try {
+      const id = editingId || name.toLowerCase().replace(/[^a-z0-9]+/g, '-')
+      const existing = categories.find((c) => c.id === editingId)
+      await setDoc(doc(db, 'categories', id), {
+        name,
+        description,
+        icon,
+        audience,
+        isActive: existing?.isActive ?? true,
+        sortOrder: existing?.sortOrder ?? categories.length + 1,
+      })
+      clearForm()
+      setIsAdding(false)
+      await fetchCategories()
+    } catch (err) {
+      setError(err?.message || 'Failed to save category.')
+    } finally {
+      setSaving(false)
+    }
   }
 
   const toggleActive = async (cat) => {
-    await setDoc(doc(db, 'categories', cat.id), { ...cat, isActive: !cat.isActive })
-    await fetchCategories()
+    if (saving) return
+    setSaving(true)
+    setError('')
+    try {
+      await setDoc(doc(db, 'categories', cat.id), { ...cat, isActive: !cat.isActive })
+      await fetchCategories()
+    } catch (err) {
+      setError(err?.message || 'Failed to update category.')
+    } finally {
+      setSaving(false)
+    }
   }
 
   const moveOrder = async (cat, dir) => {
+    if (saving) return
     const idx = categories.findIndex((c) => c.id === cat.id)
-    const target = dir === 'up' ? categories[idx - 1] : categories[idx + 1]
+    const targetIdx = dir === 'up' ? idx - 1 : idx + 1
+    const target = categories[targetIdx]
     if (!target) return
-    await Promise.all([
-      setDoc(doc(db, 'categories', cat.id), { ...cat, sortOrder: target.sortOrder ?? idx }),
-      setDoc(doc(db, 'categories', target.id), { ...target, sortOrder: cat.sortOrder ?? idx }),
-    ])
-    await fetchCategories()
+    setSaving(true)
+    setError('')
+    try {
+      await Promise.all([
+        setDoc(doc(db, 'categories', cat.id), { ...cat, sortOrder: targetIdx + 1 }),
+        setDoc(doc(db, 'categories', target.id), { ...target, sortOrder: idx + 1 }),
+      ])
+      await fetchCategories()
+    } catch (err) {
+      setError(err?.message || 'Failed to reorder categories.')
+    } finally {
+      setSaving(false)
+    }
   }
 
   const handleDelete = async (id) => {
-    if (!window.confirm('Delete this category?')) return
-    await deleteDoc(doc(db, 'categories', id))
-    await fetchCategories()
+    if (saving || !window.confirm('Delete this category?')) return
+    setSaving(true)
+    setError('')
+    try {
+      await deleteDoc(doc(db, 'categories', id))
+      await fetchCategories()
+    } catch (err) {
+      setError(err?.message || 'Failed to delete category.')
+    } finally {
+      setSaving(false)
+    }
   }
 
   return (
     <div>
+      {error && (
+        <div role="alert" style={{ background: 'rgba(220,38,38,0.14)', border: '1px solid rgba(220,38,38,0.35)', color: '#fca5a5', padding: '12px 16px', borderRadius: '10px', marginBottom: '16px', fontSize: '13px' }}>
+          {error}
+        </div>
+      )}
       <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: '20px' }}>
         <button
           type="button"

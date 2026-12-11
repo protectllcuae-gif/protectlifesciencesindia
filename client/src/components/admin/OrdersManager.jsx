@@ -1,13 +1,20 @@
-import React, { useState } from 'react'
+import React, { useEffect, useState } from 'react'
 import { Download, ChevronDown, ChevronUp, Trash2, Truck, Printer, FileText, X, RotateCcw } from 'lucide-react'
 import { doc, updateDoc, deleteDoc } from 'firebase/firestore'
 import { db } from '../../firebase'
+import { useProducts } from '../../context/ProductContext'
 import {
   COURIER_PARTNERS,
   formatOrderDeliverySheet,
   generateDeliverySheetsPdf,
 } from '../../utils/deliverySheetPdf'
 import { ORDER_STATUS_OPTIONS, updateAdminOrderWithInventory } from '../../utils/inventory'
+
+const sanitizeCsvCell = (val) => {
+  const s = String(val ?? '')
+  const safe = /^[=+\-@\t\r]/.test(s) ? `'${s}` : s
+  return `"${safe.replace(/"/g, '""')}"`
+}
 
 const STATUS_OPTIONS = ORDER_STATUS_OPTIONS
 
@@ -31,6 +38,7 @@ const STATUS_BADGE_CLASS = {
 }
 
 export default function OrdersManager({ orders, loading, onRefresh }) {
+  const { products: catalogProducts } = useProducts()
   const [filter, setFilter] = useState('All')
   const [expandedId, setExpandedId] = useState(null)
   const [trackingMap, setTrackingMap] = useState({})
@@ -39,6 +47,16 @@ export default function OrdersManager({ orders, loading, onRefresh }) {
   const [savingId, setSavingId] = useState(null)
   const [printOrders, setPrintOrders] = useState(null)
   const [pdfDownloading, setPdfDownloading] = useState(false)
+  const [actionError, setActionError] = useState('')
+
+  useEffect(() => {
+    if (!printOrders || printOrders.length === 0) return
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') setPrintOrders(null)
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [printOrders])
 
   const normalizeStatus = (s) => (s ? String(s).toLowerCase() : 'pending')
 
@@ -49,11 +67,12 @@ export default function OrdersManager({ orders, loading, onRefresh }) {
 
   const handleStatusChange = async (ord, newStatus, extraFields = {}) => {
     setSavingId(ord.id)
+    setActionError('')
     try {
-      await updateAdminOrderWithInventory(ord, newStatus, extraFields, [])
+      await updateAdminOrderWithInventory(ord, newStatus, extraFields, catalogProducts)
       if (onRefresh) await onRefresh()
     } catch (err) {
-      console.error('Failed to update order status:', err)
+      setActionError(err?.message || 'Failed to update order status.')
     } finally {
       setSavingId(null)
     }
@@ -62,10 +81,11 @@ export default function OrdersManager({ orders, loading, onRefresh }) {
   const handleSaveTracking = async (ord) => {
     const orderId = ord.id
     const tn = (trackingMap[orderId] ?? ord.trackingNumber ?? '').trim()
-    const courierPartner = (courierMap[orderId] ?? ord.courierPartner ?? '').trim()
+    const courierPartner = (courierMap[orderId] ?? ord.courierPartner ?? 'Delhivery').trim()
     const dispatchNotes = (notesMap[orderId] ?? ord.dispatchNotes ?? '').trim()
     if (!tn && !courierPartner && !dispatchNotes) return
     setSavingId(orderId)
+    setActionError('')
     try {
       await updateDoc(doc(db, 'orders', orderId), {
         trackingNumber: tn,
@@ -75,7 +95,7 @@ export default function OrdersManager({ orders, loading, onRefresh }) {
       })
       if (onRefresh) await onRefresh()
     } catch (err) {
-      console.error('Failed to save courier & tracking details:', err)
+      setActionError(err?.message || 'Failed to save courier & tracking details.')
     } finally {
       setSavingId(null)
     }
@@ -83,11 +103,12 @@ export default function OrdersManager({ orders, loading, onRefresh }) {
 
   const handleDeleteOrder = async (orderId) => {
     if (!window.confirm('Delete this order permanently?')) return
+    setActionError('')
     try {
       await deleteDoc(doc(db, 'orders', orderId))
       if (onRefresh) await onRefresh()
     } catch (err) {
-      console.error('Failed to delete order:', err)
+      setActionError(err?.message || 'Failed to delete order.')
     }
   }
 
@@ -119,7 +140,7 @@ export default function OrdersManager({ orders, loading, onRefresh }) {
       a.click()
       URL.revokeObjectURL(url)
     } catch (err) {
-      console.error('Failed to generate delivery sheet PDF:', err)
+      setActionError(err?.message || 'Failed to generate delivery sheet PDF.')
     } finally {
       setPdfDownloading(false)
     }
@@ -128,23 +149,33 @@ export default function OrdersManager({ orders, loading, onRefresh }) {
   const exportCSV = () => {
     const rows = [
       ['Order ID', 'Customer', 'Email', 'Phone', 'Shipping Address', 'Pincode', 'Items', 'Total', 'Payment Method', 'Payment ID', 'Status', 'Courier Partner', 'Tracking', 'Notes', 'Date'],
-      ...orders.map((o) => [
-        o.id,
-        `"${(o.name || o.customerName || '').replace(/"/g, '""')}"`,
-        o.email || o.customerEmail || '',
-        o.phone || o.customerPhone || '',
-        `"${[o.address, o.city, o.state].filter(Boolean).join(', ').replace(/"/g, '""')}"`,
-        o.pincode || '',
-        `"${(o.items || []).map((i) => `${i.name} x${i.quantity}`).join(' | ').replace(/"/g, '""')}"`,
-        o.total || 0,
-        o.paymentMethod || 'WhatsApp / COD',
-        o.paymentId || '',
-        o.status || 'Pending',
-        `"${(o.courierPartner || '').replace(/"/g, '""')}"`,
-        o.trackingNumber || '',
-        `"${(o.dispatchNotes || '').replace(/"/g, '""')}"`,
-        o.createdAt?.toDate ? o.createdAt.toDate().toLocaleDateString('en-IN') : '—',
-      ]),
+      ...filtered.map((o) => {
+        const dt = o.createdAt?.toDate
+          ? o.createdAt.toDate()
+          : o.createdAt
+          ? new Date(o.createdAt)
+          : o.updatedAt
+          ? new Date(o.updatedAt)
+          : null
+        const dateLabel = dt && !Number.isNaN(dt.getTime()) ? dt.toLocaleDateString('en-IN') : '—'
+        return [
+          sanitizeCsvCell(o.id),
+          sanitizeCsvCell(o.name || o.customerName || ''),
+          sanitizeCsvCell(o.email || o.customerEmail || ''),
+          sanitizeCsvCell(o.phone || o.customerPhone || ''),
+          sanitizeCsvCell([o.address, o.city, o.state].filter(Boolean).join(', ')),
+          sanitizeCsvCell(o.pincode || ''),
+          sanitizeCsvCell((o.items || []).map((i) => `${i.name} x${i.quantity}`).join(' | ')),
+          Number(o.total || o.totalAmount || 0),
+          sanitizeCsvCell(o.paymentMethod || 'WhatsApp / COD'),
+          sanitizeCsvCell(o.paymentId || ''),
+          sanitizeCsvCell(o.status || 'Pending'),
+          sanitizeCsvCell(o.courierPartner || ''),
+          sanitizeCsvCell(o.trackingNumber || o.trackingId || ''),
+          sanitizeCsvCell(o.dispatchNotes || ''),
+          sanitizeCsvCell(dateLabel),
+        ]
+      }),
     ]
     const csv = rows.map((r) => r.join(',')).join('\n')
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' })
@@ -160,6 +191,11 @@ export default function OrdersManager({ orders, loading, onRefresh }) {
 
   return (
     <div className="admin-panel">
+      {actionError && (
+        <div role="alert" style={{ background: 'rgba(220,38,38,0.14)', border: '1px solid rgba(220,38,38,0.35)', color: '#fca5a5', padding: '12px 16px', borderRadius: '10px', marginBottom: '16px', fontSize: '13px' }}>
+          {actionError}
+        </div>
+      )}
       <div className="admin-orders-toolbar" style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: '12px', marginBottom: '20px' }}>
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
           {STATUS_OPTIONS.map((status) => {
@@ -225,7 +261,16 @@ export default function OrdersManager({ orders, loading, onRefresh }) {
                 }}
               >
                 <div
+                  role="button"
+                  tabIndex={0}
+                  aria-expanded={isExpanded}
                   onClick={() => setExpandedId(isExpanded ? null : ord.id)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault()
+                      setExpandedId(isExpanded ? null : ord.id)
+                    }
+                  }}
                   style={{
                     display: 'flex',
                     alignItems: 'center',
@@ -398,6 +443,7 @@ export default function OrdersManager({ orders, loading, onRefresh }) {
                           <Truck size={15} color="#10B981" />
                           <input
                             type="text"
+                            aria-label="Tracking ID"
                             placeholder={ord.trackingNumber || 'Enter tracking ID (e.g. EM123456789IN)'}
                             value={trackingMap[ord.id] ?? ord.trackingNumber ?? ''}
                             onChange={(e) => setTrackingMap({ ...trackingMap, [ord.id]: e.target.value })}
@@ -405,6 +451,7 @@ export default function OrdersManager({ orders, loading, onRefresh }) {
                         </div>
                         <input
                           type="text"
+                          aria-label="Courier note or weight"
                           style={{ flex: '1 1 200px' }}
                           placeholder={ord.dispatchNotes || 'Courier note / weight (e.g. 250g · Fragile)'}
                           value={notesMap[ord.id] ?? ord.dispatchNotes ?? ''}

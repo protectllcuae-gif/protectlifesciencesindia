@@ -1,15 +1,19 @@
 const path = require('path')
 const fs = require('fs')
-require('dotenv').config({ path: path.resolve(__dirname, '..', '.env') })
+const envFilePath = path.resolve(__dirname, '..', '.env')
+try {
+  require('dotenv').config({ path: envFilePath })
+} catch {
+  if (fs.existsSync(envFilePath) && typeof process.loadEnvFile === 'function') {
+    process.loadEnvFile(envFilePath)
+  }
+}
 const express = require('express')
-const session = require('express-session')
-const db = require('./db')
 const checkoutRoutes = require('./routes/checkout')
 const waitlistRoutes = require('./routes/waitlist')
 
 const app = express()
 const PORT = process.env.PORT || 3000
-const dbReady = db.initDatabase()
 
 app.use(express.urlencoded({ extended: true }))
 app.use(
@@ -24,32 +28,13 @@ app.use((req, res, next) => {
   next()
 })
 
-app.use(async (req, res, next) => {
-  try {
-    await dbReady
-    next()
-  } catch (error) {
-    next(error)
-  }
-})
-
-app.use(
-  session({
-    secret: process.env.SESSION_SECRET || 'protect-life-sciences-secret',
-    resave: false,
-    saveUninitialized: false,
-    cookie: {
-      httpOnly: true,
-      sameSite: 'lax',
-      maxAge: 1000 * 60 * 60 * 8,
-    },
-  })
-)
-
 app.use('/api', checkoutRoutes)
 app.use('/api', waitlistRoutes)
 app.get('/api/health', (req, res) => {
   res.json({ ok: true, service: 'protect-life-sciences-server' })
+})
+app.use('/api', (_req, res) => {
+  res.status(404).json({ error: 'API endpoint not found' })
 })
 
 const clientDist = path.join(__dirname, '..', 'client', 'dist')

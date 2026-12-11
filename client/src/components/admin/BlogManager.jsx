@@ -3,11 +3,15 @@ import { Plus, Trash, BookOpen } from 'lucide-react'
 
 export default function BlogManager() {
   const [blogs, setBlogs] = useState(() => {
-    const local = localStorage.getItem('pls_blogs')
-    return local ? JSON.parse(local) : [
-      { id: '1', title: 'Why Gummy Vitamins Are the Future of Nutrition', author: 'Dr. Sarah Al-Mansoori', date: 'June 1, 2026', readTime: '5 min read' },
-      { id: '2', title: 'The Science Behind Hair, Skin & Nails Gummies', author: 'Rohan Gupta (Lead Formulator)', date: 'May 20, 2026', readTime: '4 min read' }
-    ]
+    try {
+      const local = localStorage.getItem('pls_blogs')
+      return local ? JSON.parse(local) : [
+        { id: '1', title: 'Why Gummy Vitamins Are the Future of Nutrition', author: 'Dr. Sarah Al-Mansoori', date: 'June 1, 2026', readTime: '5 min read' },
+        { id: '2', title: 'The Science Behind Hair, Skin & Nails Gummies', author: 'Rohan Gupta (Lead Formulator)', date: 'May 20, 2026', readTime: '4 min read' }
+      ]
+    } catch {
+      return []
+    }
   })
 
   const [title, setTitle] = useState('')
@@ -15,18 +19,25 @@ export default function BlogManager() {
   const [content, setContent] = useState('')
 
   useEffect(() => {
-    localStorage.setItem('pls_blogs', JSON.stringify(blogs))
+    try {
+      localStorage.setItem('pls_blogs', JSON.stringify(blogs))
+    } catch {
+      // ignore storage errors
+    }
   }, [blogs])
 
   const handleCreate = (e) => {
     e.preventDefault()
-    if (!title || !author) return
+    if (!title.trim() || !author.trim()) return
+    const wordCount = content.trim() ? content.trim().split(/\s+/).length : 250
+    const mins = Math.max(1, Math.ceil(wordCount / 200))
     const newBlog = {
       id: Date.now().toString(),
-      title,
-      author,
+      title: title.trim(),
+      author: author.trim(),
+      content: content.trim(),
       date: new Date().toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' }),
-      readTime: '3 min read'
+      readTime: `${mins} min read`
     }
     setBlogs([newBlog, ...blogs])
     setTitle('')

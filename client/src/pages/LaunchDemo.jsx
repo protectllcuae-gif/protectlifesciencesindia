@@ -93,7 +93,7 @@ export default function LaunchDemo() {
           <p style={{ color: '#e8c872', fontSize: '12px', fontWeight: 700, letterSpacing: '0.14em', textTransform: 'uppercase', marginBottom: '12px' }}>
             Client Campaign Review & Live Demo
           </p>
-          <h1 style={{ fontFamily: "'Cormorant Garamond', serif", fontSize: 'clamp(2rem, 4vw, 3.2rem)', marginBottom: '16px', lineHeight: 1.15 }}>
+          <h1 style={{ fontFamily: "'Cormorant Garamond', serif", fontSize: 'clamp(2rem, 4vw, 3.2rem)', marginBottom: '16px', lineHeight: 1.15, color: '#faf7f0' }}>
             Protect Life Sciences: Dec 5 – Jan 4 Phased Launch
           </h1>
           <p style={{ maxWidth: '720px', color: 'rgba(250, 247, 240, 0.82)', fontSize: '16px', lineHeight: 1.6 }}>

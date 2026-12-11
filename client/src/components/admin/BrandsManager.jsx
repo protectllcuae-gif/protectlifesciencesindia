@@ -49,47 +49,91 @@ export default function BrandsManager() {
     setIsAdding(true)
   }
 
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState('')
+
   const handleSubmit = async (e) => {
     e.preventDefault()
-    const id = editingId || name.toLowerCase().replace(/[^a-z0-9]+/g, '-')
-    const existing = brands.find((b) => b.id === editingId)
-    await setDoc(doc(db, 'brands', id), {
-      name: name.toUpperCase(),
-      sub,
-      emoji,
-      accent,
-      isActive: existing?.isActive ?? true,
-      sortOrder: existing?.sortOrder ?? brands.length + 1,
-    })
-    clearForm()
-    setIsAdding(false)
-    await fetchBrands()
+    if (saving) return
+    setSaving(true)
+    setError('')
+    try {
+      const id = editingId || name.toLowerCase().replace(/[^a-z0-9]+/g, '-')
+      const existing = brands.find((b) => b.id === editingId)
+      await setDoc(doc(db, 'brands', id), {
+        name: name.toUpperCase(),
+        sub,
+        emoji,
+        accent,
+        isActive: existing?.isActive ?? true,
+        sortOrder: existing?.sortOrder ?? brands.length + 1,
+      })
+      clearForm()
+      setIsAdding(false)
+      await fetchBrands()
+    } catch (err) {
+      setError(err?.message || 'Failed to save brand.')
+    } finally {
+      setSaving(false)
+    }
   }
 
   const toggleActive = async (b) => {
-    await setDoc(doc(db, 'brands', b.id), { ...b, isActive: !b.isActive })
-    await fetchBrands()
+    if (saving) return
+    setSaving(true)
+    setError('')
+    try {
+      await setDoc(doc(db, 'brands', b.id), { ...b, isActive: !b.isActive })
+      await fetchBrands()
+    } catch (err) {
+      setError(err?.message || 'Failed to update brand.')
+    } finally {
+      setSaving(false)
+    }
   }
 
   const moveOrder = async (b, dir) => {
+    if (saving) return
     const idx = brands.findIndex((x) => x.id === b.id)
-    const target = dir === 'up' ? brands[idx - 1] : brands[idx + 1]
+    const targetIdx = dir === 'up' ? idx - 1 : idx + 1
+    const target = brands[targetIdx]
     if (!target) return
-    await Promise.all([
-      setDoc(doc(db, 'brands', b.id), { ...b, sortOrder: target.sortOrder ?? idx }),
-      setDoc(doc(db, 'brands', target.id), { ...target, sortOrder: b.sortOrder ?? idx }),
-    ])
-    await fetchBrands()
+    setSaving(true)
+    setError('')
+    try {
+      await Promise.all([
+        setDoc(doc(db, 'brands', b.id), { ...b, sortOrder: targetIdx + 1 }),
+        setDoc(doc(db, 'brands', target.id), { ...target, sortOrder: idx + 1 }),
+      ])
+      await fetchBrands()
+    } catch (err) {
+      setError(err?.message || 'Failed to reorder brands.')
+    } finally {
+      setSaving(false)
+    }
   }
 
   const handleDelete = async (id) => {
-    if (!window.confirm('Delete this brand?')) return
-    await deleteDoc(doc(db, 'brands', id))
-    await fetchBrands()
+    if (saving || !window.confirm('Delete this brand?')) return
+    setSaving(true)
+    setError('')
+    try {
+      await deleteDoc(doc(db, 'brands', id))
+      await fetchBrands()
+    } catch (err) {
+      setError(err?.message || 'Failed to delete brand.')
+    } finally {
+      setSaving(false)
+    }
   }
 
   return (
     <div>
+      {error && (
+        <div role="alert" style={{ background: 'rgba(220,38,38,0.14)', border: '1px solid rgba(220,38,38,0.35)', color: '#fca5a5', padding: '12px 16px', borderRadius: '10px', marginBottom: '16px', fontSize: '13px' }}>
+          {error}
+        </div>
+      )}
       <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: '20px' }}>
         <button
           type="button"

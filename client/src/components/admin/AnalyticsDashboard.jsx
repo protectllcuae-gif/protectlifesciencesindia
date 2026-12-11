@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react'
 import { db } from '../../firebase'
-import { collection, getDocs, query, orderBy } from 'firebase/firestore'
+import { collection, getDocs } from 'firebase/firestore'
 import { TrendingUp, ShoppingBag, Package, Clock, RotateCcw, AlertTriangle } from 'lucide-react'
 import { DEFAULT_INITIAL_STOCK, LOW_STOCK_THRESHOLD, isNonRevenueStatus, normalizeStock } from '../../utils/inventory'
 
@@ -19,16 +19,22 @@ export default function AnalyticsDashboard() {
   const [topProducts, setTopProducts] = useState([])
   const [lowStockProducts, setLowStockProducts] = useState([])
   const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
 
   useEffect(() => {
     const fetchData = async () => {
       try {
         const [ordersSnap, productsSnap] = await Promise.all([
-          getDocs(query(collection(db, 'orders'), orderBy('createdAt', 'desc'))),
+          getDocs(collection(db, 'orders')),
           getDocs(collection(db, 'products')),
         ])
 
         const orderDocs = ordersSnap.docs.map((d) => ({ id: d.id, ...d.data() }))
+        orderDocs.sort((a, b) => {
+          const tA = a.createdAt?.seconds || (a.createdAt ? Date.parse(a.createdAt) / 1000 : 0) || (a.updatedAt ? Date.parse(a.updatedAt) / 1000 : 0) || 0
+          const tB = b.createdAt?.seconds || (b.createdAt ? Date.parse(b.createdAt) / 1000 : 0) || (b.updatedAt ? Date.parse(b.updatedAt) / 1000 : 0) || 0
+          return tB - tA
+        })
         const productDocs = productsSnap.docs.map((d) => ({ id: d.id, ...d.data() }))
 
         const validOrders = orderDocs.filter((o) => !isNonRevenueStatus(o.status))
@@ -47,22 +53,30 @@ export default function AnalyticsDashboard() {
           .sort((a, b) => a.stock - b.stock)
         setLowStockProducts(lowStock)
 
+        const toIsoDayKey = (dt) => {
+          const y = dt.getFullYear()
+          const m = String(dt.getMonth() + 1).padStart(2, '0')
+          const d = String(dt.getDate()).padStart(2, '0')
+          return `${y}-${m}-${d}`
+        }
         const dayMap = new Map()
         for (let i = 6; i >= 0; i -= 1) {
           const d = new Date()
           d.setDate(d.getDate() - i)
-          const key = d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short' })
-          dayMap.set(key, 0)
+          dayMap.set(toIsoDayKey(d), {
+            date: d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short' }),
+            amount: 0,
+          })
         }
         validOrders.forEach((o) => {
-          const dt = o.createdAt?.toDate ? o.createdAt.toDate() : o.updatedAt ? new Date(o.updatedAt) : null
+          const dt = o.createdAt?.toDate ? o.createdAt.toDate() : o.createdAt ? new Date(o.createdAt) : o.updatedAt ? new Date(o.updatedAt) : null
           if (!dt || Number.isNaN(dt.getTime())) return
-          const key = dt.toLocaleDateString('en-IN', { day: '2-digit', month: 'short' })
+          const key = toIsoDayKey(dt)
           if (dayMap.has(key)) {
-            dayMap.set(key, dayMap.get(key) + (Number(o.total || o.totalAmount) || 0))
+            dayMap.get(key).amount += Number(o.total || o.totalAmount) || 0
           }
         })
-        setRevenueSeries(Array.from(dayMap.entries()).map(([date, amount]) => ({ date, amount })))
+        setRevenueSeries(Array.from(dayMap.values()))
 
         const catCounts = new Map()
         const prodCounts = new Map()
@@ -99,7 +113,7 @@ export default function AnalyticsDashboard() {
         })
         setRecentOrders(orderDocs.slice(0, 6))
       } catch (err) {
-        console.error(err)
+        setError(err?.message || 'Failed to load analytics data.')
       } finally {
         setLoading(false)
       }
@@ -128,6 +142,11 @@ export default function AnalyticsDashboard() {
 
   return (
     <div>
+      {error && (
+        <div role="alert" style={{ background: 'rgba(220,38,38,0.14)', border: '1px solid rgba(220,38,38,0.35)', color: '#fca5a5', padding: '12px 16px', borderRadius: '10px', marginBottom: '16px', fontSize: '13px' }}>
+          {error}
+        </div>
+      )}
       <div className="admin-stats-grid">
         {kpis.map((kpi) => {
           const Icon = kpi.icon
@@ -217,7 +236,7 @@ export default function AnalyticsDashboard() {
                     <div style={{ fontSize: '12px', color: '#a0beb0' }}>{ord.name || ord.customerName || 'Customer'}</div>
                   </div>
                   <div style={{ textAlign: 'right' }}>
-                    <strong style={{ fontSize: '13.5px', color: '#ffffff' }}>₹{(ord.total || 0).toLocaleString('en-IN')}</strong>
+                    <strong style={{ fontSize: '13.5px', color: '#ffffff' }}>₹{(Number(ord.total || ord.totalAmount) || 0).toLocaleString('en-IN')}</strong>
                     <div style={{ fontSize: '11px', color: '#e8c872' }}>{ord.status || 'Pending'}</div>
                   </div>
                 </div>

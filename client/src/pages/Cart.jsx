@@ -2,10 +2,13 @@ import React from 'react'
 import { Link, useOutletContext } from 'react-router-dom'
 import { Trash2 } from 'lucide-react'
 import { useCampaign } from '../context/CampaignContext'
+import { useProducts } from '../context/ProductContext'
+import { DEFAULT_INITIAL_STOCK, normalizeStock } from '../utils/inventory'
 
 export default function Cart() {
   const { cart, removeFromCart, updateQuantity, currentUser } = useOutletContext() || { cart: [] }
   const { activePhase } = useCampaign()
+  const { products } = useProducts()
 
   if (!activePhase.allowPurchase) {
     return (
@@ -59,39 +62,52 @@ export default function Cart() {
 
       <div className="section container pg-checkout-grid">
         <div className="pg-cart-list">
-          {cart.map((item) => (
-            <div key={item.slug} className="pg-cart-item">
-              <div className="pg-cart-img">
-                <img src={item.image_url} alt={item.name} />
-              </div>
-              <div className="pg-cart-info">
-                <h3>{item.name}</h3>
-                <p className="pg-cart-unit">₹{item.price?.toLocaleString()} per unit</p>
-                <div className="pg-cart-qty">
+          {cart.map((item) => {
+            const matchedProduct = products.find((p) => p.slug === item.slug || p.id === item.id)
+            const availableStock = normalizeStock(matchedProduct?.stock ?? item.stock, DEFAULT_INITIAL_STOCK)
+            const atMaxStock = item.quantity >= availableStock
+            return (
+              <div key={item.slug} className="pg-cart-item">
+                <div className="pg-cart-img">
+                  <img src={item.image_url} alt={item.name} />
+                </div>
+                <div className="pg-cart-info">
+                  <h3>{item.name}</h3>
+                  <p className="pg-cart-unit">
+                    ₹{item.price?.toLocaleString()} per unit
+                    {availableStock <= 10 ? ` · Only ${availableStock} left` : ''}
+                  </p>
+                  <div className="pg-cart-qty">
+                    <button
+                      type="button"
+                      onClick={() => updateQuantity(item.slug, item.quantity - 1, availableStock)}
+                      aria-label={`Decrease quantity of ${item.name}`}
+                    >−</button>
+                    <span>{item.quantity}</span>
+                    <button
+                      type="button"
+                      disabled={atMaxStock}
+                      style={{ opacity: atMaxStock ? 0.45 : 1, cursor: atMaxStock ? 'not-allowed' : 'pointer' }}
+                      onClick={() => updateQuantity(item.slug, item.quantity + 1, availableStock)}
+                      aria-label={`Increase quantity of ${item.name}`}
+                    >+</button>
+                  </div>
+                </div>
+                <div className="pg-cart-subtotal">
+                  <strong>₹{(item.price * item.quantity).toLocaleString()}</strong>
                   <button
-                    onClick={() => updateQuantity(item.slug, item.quantity - 1)}
-                    aria-label={`Decrease quantity of ${item.name}`}
-                  >−</button>
-                  <span>{item.quantity}</span>
-                  <button
-                    onClick={() => updateQuantity(item.slug, item.quantity + 1)}
-                    aria-label={`Increase quantity of ${item.name}`}
-                  >+</button>
+                    type="button"
+                    className="pg-cart-remove"
+                    onClick={() => removeFromCart(item.slug)}
+                    aria-label={`Remove ${item.name} from cart`}
+                    title="Remove item"
+                  >
+                    <Trash2 size={15} />
+                  </button>
                 </div>
               </div>
-              <div className="pg-cart-subtotal">
-                <strong>₹{(item.price * item.quantity).toLocaleString()}</strong>
-                <button
-                  className="pg-cart-remove"
-                  onClick={() => removeFromCart(item.slug)}
-                  aria-label={`Remove ${item.name} from cart`}
-                  title="Remove item"
-                >
-                  <Trash2 size={15} />
-                </button>
-              </div>
-            </div>
-          ))}
+            )
+          })}
         </div>
 
         <div className="pg-order-summary">

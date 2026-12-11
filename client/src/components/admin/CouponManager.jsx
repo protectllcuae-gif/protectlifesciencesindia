@@ -13,12 +13,17 @@ export default function CouponManager() {
   const [editId, setEditId] = useState(null)
   const [showForm, setShowForm] = useState(false)
   const [saving, setSaving] = useState(false)
+  const [error, setError] = useState('')
 
   const fetchCoupons = async () => {
     try {
       const snap = await getDocs(collection(db, 'coupons'))
       setCoupons(snap.docs.map((d) => ({ id: d.id, ...d.data() })))
-    } catch (err) { console.error(err) } finally { setLoading(false) }
+    } catch (err) {
+      setError(err?.message || 'Failed to load coupons.')
+    } finally {
+      setLoading(false)
+    }
   }
 
   useEffect(() => { fetchCoupons() }, [])
@@ -30,31 +35,78 @@ export default function CouponManager() {
 
   const handleSubmit = async (e) => {
     e.preventDefault()
+    if (saving) return
     setSaving(true)
+    setError('')
     try {
-      const data = { ...form, discount: parseFloat(form.discount), minOrder: parseFloat(form.minOrder) || 0, maxUses: parseInt(form.maxUses) || 0 }
+      const cleanCode = String(form.code || '').trim().toUpperCase()
+      const rawDiscount = parseFloat(form.discount)
+      if (!cleanCode) {
+        setError('Coupon code is required.')
+        setSaving(false)
+        return
+      }
+      if (!Number.isFinite(rawDiscount) || rawDiscount <= 0) {
+        setError('Discount value must be greater than 0.')
+        setSaving(false)
+        return
+      }
+      const boundedDiscount = form.type === 'percentage' ? Math.min(100, rawDiscount) : rawDiscount
+      const data = {
+        ...form,
+        code: cleanCode,
+        discount: boundedDiscount,
+        minOrder: Math.max(0, parseFloat(form.minOrder) || 0),
+        maxUses: Math.max(0, parseInt(form.maxUses, 10) || 0),
+      }
       if (editId) {
         await updateDoc(doc(db, 'coupons', editId), { ...data, updatedAt: serverTimestamp() })
       } else {
         await addDoc(collection(db, 'coupons'), { ...data, usedCount: 0, createdAt: serverTimestamp() })
       }
       setForm(EMPTY); setEditId(null); setShowForm(false); fetchCoupons()
-    } catch (err) { console.error(err) } finally { setSaving(false) }
+    } catch (err) {
+      setError(err?.message || 'Failed to save coupon.')
+    } finally {
+      setSaving(false)
+    }
   }
 
   const handleDelete = async (id) => {
-    if (!window.confirm('Delete this coupon?')) return
-    await deleteDoc(doc(db, 'coupons', id))
-    fetchCoupons()
+    if (saving || !window.confirm('Delete this coupon?')) return
+    setSaving(true)
+    setError('')
+    try {
+      await deleteDoc(doc(db, 'coupons', id))
+      fetchCoupons()
+    } catch (err) {
+      setError(err?.message || 'Failed to delete coupon.')
+    } finally {
+      setSaving(false)
+    }
   }
 
   const handleToggle = async (coupon) => {
-    await updateDoc(doc(db, 'coupons', coupon.id), { active: !coupon.active })
-    fetchCoupons()
+    if (saving) return
+    setSaving(true)
+    setError('')
+    try {
+      await updateDoc(doc(db, 'coupons', coupon.id), { active: !coupon.active })
+      fetchCoupons()
+    } catch (err) {
+      setError(err?.message || 'Failed to update coupon status.')
+    } finally {
+      setSaving(false)
+    }
   }
 
   return (
     <div>
+      {error && (
+        <div role="alert" style={{ background: 'rgba(220,38,38,0.14)', border: '1px solid rgba(220,38,38,0.35)', color: '#fca5a5', padding: '12px 16px', borderRadius: '10px', marginBottom: '16px', fontSize: '13px' }}>
+          {error}
+        </div>
+      )}
       <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: '24px' }}>
         <button className="admin-btn admin-btn--gold" onClick={() => { setShowForm(!showForm); setEditId(null); setForm(EMPTY) }}>
           {showForm ? '✕ Close' : '+ New Coupon'}
@@ -75,9 +127,9 @@ export default function CouponManager() {
               </label>
             </div>
             <div className="admin-form-grid-3">
-              <label>Discount Value *<input name="discount" type="number" value={form.discount} onChange={handleChange} required placeholder={form.type === 'percentage' ? '20' : '100'} /></label>
-              <label>Min. Order (₹)<input name="minOrder" type="number" value={form.minOrder} onChange={handleChange} placeholder="500" /></label>
-              <label>Max Uses (0 = unlimited)<input name="maxUses" type="number" value={form.maxUses} onChange={handleChange} placeholder="100" /></label>
+              <label>Discount Value *<input name="discount" type="number" min="1" max={form.type === 'percentage' ? 100 : undefined} step="any" value={form.discount} onChange={handleChange} required placeholder={form.type === 'percentage' ? '20' : '100'} /></label>
+              <label>Min. Order (₹)<input name="minOrder" type="number" min="0" value={form.minOrder} onChange={handleChange} placeholder="500" /></label>
+              <label>Max Uses (0 = unlimited)<input name="maxUses" type="number" min="0" value={form.maxUses} onChange={handleChange} placeholder="100" /></label>
             </div>
             <label style={{ flexDirection: 'row', alignItems: 'center', gap: '10px' }}>
               <input type="checkbox" name="active" checked={!!form.active} onChange={handleChange} style={{ width: '16px', height: '16px' }} />

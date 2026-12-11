@@ -131,12 +131,15 @@ async function lookupFirestoreCoupon(code) {
     if (!docData || !docData.fields) return null
     const f = docData.fields
     const active = f.active?.booleanValue !== false
-    if (!active) return null
+    const maxUses = Number(f.maxUses?.integerValue ?? f.maxUses?.doubleValue ?? 0)
+    const usedCount = Number(f.usedCount?.integerValue ?? f.usedCount?.doubleValue ?? 0)
+    if (!active) return { disabled: true }
+    if (maxUses > 0 && usedCount >= maxUses) return { disabled: true }
     return {
       code,
       type: f.type?.stringValue || 'percentage',
-      discount: Number(f.discount?.integerValue ?? f.discount?.doubleValue ?? 0),
-      minOrder: Number(f.minOrder?.integerValue ?? f.minOrder?.doubleValue ?? 0),
+      discount: Math.max(0, Number(f.discount?.integerValue ?? f.discount?.doubleValue ?? 0)),
+      minOrder: Math.max(0, Number(f.minOrder?.integerValue ?? f.minOrder?.doubleValue ?? 0)),
     }
   } catch {
     return null
@@ -166,18 +169,19 @@ async function calculateCheckoutTotals(cart, couponCode, catalog, couponOverride
   let discount = 0
   if (couponCode && typeof couponCode === 'string') {
     const normalized = couponCode.trim().toUpperCase()
-    if (normalized === 'LAUNCH25') {
+    const dynamicCoupon = couponOverride || (await lookupFirestoreCoupon(normalized))
+    if (dynamicCoupon?.disabled) {
+      discount = 0
+    } else if (dynamicCoupon && (!dynamicCoupon.minOrder || subtotal >= dynamicCoupon.minOrder)) {
+      const pct = Math.min(100, Math.max(0, Number(dynamicCoupon.discount) || 0))
+      discount =
+        dynamicCoupon.type === 'fixed'
+          ? Math.min(subtotal, Math.max(0, Number(dynamicCoupon.discount) || 0))
+          : Math.round(subtotal * (pct / 100))
+    } else if (normalized === 'LAUNCH25') {
       discount = Math.round(subtotal * 0.25)
     } else if (normalized === 'PROTECT10') {
       discount = Math.round(subtotal * 0.1)
-    } else {
-      const dynamicCoupon = couponOverride || (await lookupFirestoreCoupon(normalized))
-      if (dynamicCoupon && (!dynamicCoupon.minOrder || subtotal >= dynamicCoupon.minOrder)) {
-        discount =
-          dynamicCoupon.type === 'fixed'
-            ? Math.min(subtotal, Math.max(0, Number(dynamicCoupon.discount) || 0))
-            : Math.round(subtotal * (Math.max(0, Number(dynamicCoupon.discount) || 0) / 100))
-      }
     }
   }
 
@@ -281,7 +285,8 @@ async function createRazorpayOrderRecord({
  */
 router.post('/checkout/razorpay', async (req, res) => {
   try {
-    const ip = req.headers['x-forwarded-for'] || req.ip || 'unknown'
+    const rawIp = req.headers['x-forwarded-for'] || req.ip || 'unknown'
+    const ip = String(rawIp).split(',')[0].trim() || 'unknown'
     if (!checkRateLimit(ip).allowed) {
       return res.status(429).json({ error: 'Too many requests. Please try again in a moment.' })
     }
@@ -334,7 +339,8 @@ router.post('/checkout/razorpay', async (req, res) => {
  */
 router.post('/create-order', async (req, res) => {
   try {
-    const ip = req.headers['x-forwarded-for'] || req.ip || 'unknown'
+    const rawIp = req.headers['x-forwarded-for'] || req.ip || 'unknown'
+    const ip = String(rawIp).split(',')[0].trim() || 'unknown'
     if (!checkRateLimit(ip).allowed) {
       return res.status(429).json({ error: 'Too many requests. Please try again in a moment.' })
     }
@@ -394,7 +400,8 @@ async function verifyGatewayPaymentStatus({
 
 async function verifyPaymentHandler(req, res) {
   try {
-    const ip = req.headers['x-forwarded-for'] || req.ip || 'unknown'
+    const rawIp = req.headers['x-forwarded-for'] || req.ip || 'unknown'
+    const ip = String(rawIp).split(',')[0].trim() || 'unknown'
     if (!checkRateLimit(ip).allowed) {
       return res.status(429).json({ error: 'Too many requests. Please try again in a moment.' })
     }

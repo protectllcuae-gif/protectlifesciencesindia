@@ -17,7 +17,7 @@ export default function Product() {
   const addToCart   = outletCtx?.addToCart
   const currentUser = outletCtx?.currentUser
 
-  const { products: contextProducts, loading } = useProducts()
+  const { products: contextProducts, loading, error } = useProducts()
   const { activePhase, wishlistSlugs, toggleWishlist } = useCampaign()
 
   const product = useMemo(() => {
@@ -27,7 +27,7 @@ export default function Product() {
 
   const relatedProducts = useMemo(() => {
     if (!product || !contextProducts) return []
-    const filtered = contextProducts.filter((p) => p.slug !== slug)
+    const filtered = contextProducts.filter((p) => p.slug !== product.slug && p.id !== product.id)
     return [...filtered]
       .sort((a, b) => {
         if (a.category === product.category && b.category !== product.category) return -1
@@ -65,7 +65,7 @@ export default function Product() {
   }
   if (!product) return (
     <div className="message" style={{ padding: '80px 0', textAlign: 'center' }}>
-      <p>Product not found.</p>
+      <p>{error || 'Product not found.'}</p>
       <Link to="/shop" className="btn btn-gold" style={{ marginTop: '20px', display: 'inline-block' }}>Back to Shop</Link>
     </div>
   )
@@ -91,7 +91,8 @@ export default function Product() {
 
   const { title, subtitle } = parseProductName(product.name)
   const cleanSubtitle = subtitle ? subtitle.replace(', ', ' · ') : ''
-  const originalPrice = Math.round((product.price / 0.8) / 10) * 10
+  const numericPrice = Number(product.price) || 0
+  const originalPrice = numericPrice > 0 ? Math.round((numericPrice / 0.8) / 10) * 10 : 0
   const stockInfo = getStockStatus(product.stock)
   const isOutOfStock = stockInfo.status === 'out'
 
@@ -163,9 +164,13 @@ export default function Product() {
                 </span>
               ) : (
                 <>
-                  <span className="pdp-price-current">₹{product.price}</span>
-                  <span className="pdp-price-original">₹{originalPrice}</span>
-                  <span className="pdp-price-discount">20% OFF</span>
+                  <span className="pdp-price-current">₹{numericPrice}</span>
+                  {originalPrice > numericPrice && (
+                    <>
+                      <span className="pdp-price-original">₹{originalPrice}</span>
+                      <span className="pdp-price-discount">20% OFF</span>
+                    </>
+                  )}
                 </>
               )}
             </div>

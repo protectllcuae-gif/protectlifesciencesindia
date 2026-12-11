@@ -27,7 +27,7 @@ const RETURN_REASONS = [
 ]
 
 export default function CustomerDashboard() {
-  const { currentUser } = useOutletContext() || {}
+  const { currentUser, authReady } = useOutletContext() || {}
   const { products } = useProducts()
   const [orders, setOrders] = useState([])
   const [loading, setLoading] = useState(true)
@@ -38,7 +38,18 @@ export default function CustomerDashboard() {
   const [feedback, setFeedback] = useState(null) // { type: 'success' | 'error', text }
 
   const fetchOrders = async () => {
-    if (!currentUser) { setLoading(false); return }
+    if (authReady === false && !currentUser) {
+    return (
+      <section className="dashboard-page">
+        <div className="dashboard-card">
+          <h1>My Account</h1>
+          <p>Checking account session...</p>
+        </div>
+      </section>
+    )
+  }
+
+  if (!currentUser) { setLoading(false); return }
     try {
       const q = query(
         collection(db, 'orders'),
@@ -121,6 +132,17 @@ export default function CustomerDashboard() {
     }
   }
 
+  if (authReady === false && !currentUser) {
+    return (
+      <section className="dashboard-page">
+        <div className="dashboard-card">
+          <h1>My Account</h1>
+          <p>Checking account session...</p>
+        </div>
+      </section>
+    )
+  }
+
   if (!currentUser) {
     return (
       <section className="dashboard-page">
@@ -183,8 +205,18 @@ export default function CustomerDashboard() {
                       <div className="dashboard-order-info">
                         <h3 className="dashboard-order-id">Order #{order.id.slice(-6).toUpperCase()}</h3>
                         <p className="dashboard-order-date">
-                          {order.createdAt?.toDate?.()?.toLocaleDateString('en-IN') || 'Recent'}
-                          {order.trackingId ? ` · Tracking: ${order.trackingId}` : ''}
+                          {(order.createdAt?.toDate
+                            ? order.createdAt.toDate()
+                            : order.createdAt?.seconds
+                              ? new Date(order.createdAt.seconds * 1000)
+                              : order.createdAt
+                                ? new Date(order.createdAt)
+                                : order.updatedAt
+                                  ? new Date(order.updatedAt)
+                                  : null
+                          )?.toLocaleDateString('en-IN') || 'Recent'}
+                          {order.courierPartner ? ` · ${order.courierPartner}` : ''}
+                          {(order.trackingNumber || order.trackingId) ? ` · Tracking: ${order.trackingNumber || order.trackingId}` : ''}
                         </p>
                       </div>
                       <div className="dashboard-order-items">

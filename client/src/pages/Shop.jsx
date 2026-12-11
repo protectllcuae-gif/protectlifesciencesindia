@@ -7,7 +7,7 @@ import { useCampaign } from '../context/CampaignContext'
 import SEO from '../components/SEO'
 
 export default function Shop() {
-  const { products: contextProducts, categories: contextCategories, loading } = useProducts()
+  const { products: contextProducts, categories: contextCategories, loading, error } = useProducts()
   const { activePhase } = useCampaign()
   const [searchQuery, setSearchQuery] = useState('')
   const [selectedCategory, setSelectedCategory] = useState('All')
@@ -67,6 +67,7 @@ export default function Shop() {
               <div className="search-input-wrapper">
                 <input
                   type="text"
+                  aria-label="Search gummies by name or benefits"
                   className="search-input"
                   placeholder="Search gummies by name or benefits..."
                   value={searchQuery}
@@ -80,6 +81,8 @@ export default function Shop() {
                 {categoriesList.map((category) => (
                   <button
                     key={category}
+                    type="button"
+                    aria-pressed={selectedCategory === category}
                     className={`category-tab ${selectedCategory === category ? 'active' : ''}`}
                     onClick={() => setSelectedCategory(category)}
                   >
@@ -89,6 +92,12 @@ export default function Shop() {
               </div>
             )}
           </>
+        )}
+
+        {error && (
+          <div role="alert" style={{ marginBottom: '20px', padding: '12px 16px', borderRadius: '10px', background: 'rgba(185,28,28,0.08)', color: '#b91c1c', border: '1px solid rgba(185,28,28,0.2)', textAlign: 'center', fontSize: '14px' }}>
+            {error}
+          </div>
         )}
 
         {loading ? (

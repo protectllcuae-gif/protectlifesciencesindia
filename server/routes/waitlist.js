@@ -81,13 +81,33 @@ const DISPOSABLE_OR_FAKE_DOMAINS = new Set([
   'localhost.com',
 ])
 
+const DUMMY_LOCAL_PARTS = new Set([
+  'test',
+  'testing',
+  'fake',
+  'dummy',
+  'asdf',
+  'qwerty',
+  'abc',
+  'xyz',
+  '1234',
+  'sample',
+  'demo',
+  'none',
+  'na',
+  'null',
+  'admin',
+  'noemail',
+])
+
 /**
  * POST /api/waitlist/validate
  * Performs lightweight zero-cost format + DNS MX check on email domains before Firestore write.
  */
 router.post('/waitlist/validate', async (req, res) => {
   try {
-    const ip = req.headers['x-forwarded-for'] || req.ip || 'unknown'
+    const rawIp = req.headers['x-forwarded-for'] || req.ip || 'unknown'
+    const ip = String(rawIp).split(',')[0].trim() || 'unknown'
     if (!checkWaitlistRateLimit(ip).allowed) {
       return res.status(429).json({ valid: false, error: 'Too many attempts. Please wait a minute.' })
     }
@@ -98,7 +118,13 @@ router.post('/waitlist/validate', async (req, res) => {
     }
 
     const [localPart, domain] = email.split('@')
-    if (!localPart || localPart.length < 2 || /^\d+$/.test(localPart) || DISPOSABLE_OR_FAKE_DOMAINS.has(domain)) {
+    if (
+      !localPart ||
+      localPart.length < 2 ||
+      /^\d+$/.test(localPart) ||
+      DUMMY_LOCAL_PARTS.has(localPart) ||
+      DISPOSABLE_OR_FAKE_DOMAINS.has(domain)
+    ) {
       return res.status(400).json({ valid: false, error: 'Please enter a real personal or business email address.' })
     }
 

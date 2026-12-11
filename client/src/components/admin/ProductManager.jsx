@@ -1,9 +1,8 @@
 import React, { useEffect, useState } from 'react'
-import { db, storage } from '../../firebase'
+import { db } from '../../firebase'
 import {
   collection, getDocs, addDoc, updateDoc, deleteDoc, doc, setDoc, serverTimestamp
 } from 'firebase/firestore'
-import { ref, uploadBytes, getDownloadURL } from 'firebase/storage'
 import { seedProducts } from '../../products-catalog'
 import { DEFAULT_INITIAL_STOCK, getStockStatus, normalizeStock } from '../../utils/inventory'
 
@@ -88,8 +87,13 @@ export default function ProductManager({ onOpenBrochure } = {}) {
     try {
       // Use Base64 image strings directly, bypassing Firebase Storage entirely
       const uploadedUrls = imageFiles
-
       const mergedUrls = [...(form.image_urls || []), ...uploadedUrls]
+      const totalImageChars = mergedUrls.reduce((sum, url) => sum + (String(url).startsWith('data:') ? String(url).length : 0), 0)
+      if (totalImageChars > 750_000) {
+        setError('Combined uploaded image size exceeds Firestore 1 MiB limit (~750 KB total). Please remove or compress extra photos.')
+        setSaving(false)
+        return
+      }
 
       const data = {
         ...form,

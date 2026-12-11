@@ -56,49 +56,93 @@ export default function HeroSlidesManager() {
     setIsAdding(true)
   }
 
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState('')
+
   const handleSubmit = async (e) => {
     e.preventDefault()
-    const id = editingId || `slide-${Math.random().toString(36).slice(2, 8)}`
-    const existing = slides.find((s) => s.id === editingId)
-    await setDoc(doc(db, 'heroSlides', id), {
-      title,
-      subtitle,
-      description,
-      imageUrl,
-      buttonText,
-      buttonLink,
-      isActive: existing?.isActive ?? true,
-      sortOrder: existing?.sortOrder ?? slides.length + 1,
-    })
-    clearForm()
-    setIsAdding(false)
-    await fetchSlides()
+    if (saving) return
+    setSaving(true)
+    setError('')
+    try {
+      const id = editingId || `slide-${Math.random().toString(36).slice(2, 8)}`
+      const existing = slides.find((s) => s.id === editingId)
+      await setDoc(doc(db, 'heroSlides', id), {
+        title,
+        subtitle,
+        description,
+        imageUrl,
+        buttonText,
+        buttonLink,
+        isActive: existing?.isActive ?? true,
+        sortOrder: existing?.sortOrder ?? slides.length + 1,
+      })
+      clearForm()
+      setIsAdding(false)
+      await fetchSlides()
+    } catch (err) {
+      setError(err?.message || 'Failed to save hero slide.')
+    } finally {
+      setSaving(false)
+    }
   }
 
   const toggleActive = async (s) => {
-    await setDoc(doc(db, 'heroSlides', s.id), { ...s, isActive: !s.isActive })
-    await fetchSlides()
+    if (saving) return
+    setSaving(true)
+    setError('')
+    try {
+      await setDoc(doc(db, 'heroSlides', s.id), { ...s, isActive: !s.isActive })
+      await fetchSlides()
+    } catch (err) {
+      setError(err?.message || 'Failed to update slide status.')
+    } finally {
+      setSaving(false)
+    }
   }
 
   const moveOrder = async (s, dir) => {
+    if (saving) return
     const idx = slides.findIndex((x) => x.id === s.id)
-    const target = dir === 'up' ? slides[idx - 1] : slides[idx + 1]
+    const targetIdx = dir === 'up' ? idx - 1 : idx + 1
+    const target = slides[targetIdx]
     if (!target) return
-    await Promise.all([
-      setDoc(doc(db, 'heroSlides', s.id), { ...s, sortOrder: target.sortOrder ?? idx }),
-      setDoc(doc(db, 'heroSlides', target.id), { ...target, sortOrder: s.sortOrder ?? idx }),
-    ])
-    await fetchSlides()
+    setSaving(true)
+    setError('')
+    try {
+      await Promise.all([
+        setDoc(doc(db, 'heroSlides', s.id), { ...s, sortOrder: targetIdx + 1 }),
+        setDoc(doc(db, 'heroSlides', target.id), { ...target, sortOrder: idx + 1 }),
+      ])
+      await fetchSlides()
+    } catch (err) {
+      setError(err?.message || 'Failed to reorder slides.')
+    } finally {
+      setSaving(false)
+    }
   }
 
   const handleDelete = async (id) => {
-    if (!window.confirm('Delete this hero slide?')) return
-    await deleteDoc(doc(db, 'heroSlides', id))
-    await fetchSlides()
+    if (saving || !window.confirm('Delete this hero slide?')) return
+    setSaving(true)
+    setError('')
+    try {
+      await deleteDoc(doc(db, 'heroSlides', id))
+      await fetchSlides()
+    } catch (err) {
+      setError(err?.message || 'Failed to delete slide.')
+    } finally {
+      setSaving(false)
+    }
   }
 
   return (
     <div>
+      {error && (
+        <div role="alert" style={{ background: 'rgba(220,38,38,0.14)', border: '1px solid rgba(220,38,38,0.35)', color: '#fca5a5', padding: '12px 16px', borderRadius: '10px', marginBottom: '16px', fontSize: '13px' }}>
+          {error}
+        </div>
+      )}
       <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: '20px' }}>
         <button
           type="button"

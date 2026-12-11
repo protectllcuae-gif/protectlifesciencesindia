@@ -55,48 +55,92 @@ export default function CelebritiesManager() {
     setIsAdding(true)
   }
 
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState('')
+
   const handleSubmit = async (e) => {
     e.preventDefault()
-    const id = editingId || `celeb-${Math.floor(10000 + Math.random() * 90000)}`
-    const existing = celebrities.find((c) => c.id === editingId)
-    await setDoc(doc(db, 'celebrities', id), {
-      celebName,
-      celebTitle,
-      celebImage,
-      productId,
-      tagline,
-      isActive: existing?.isActive ?? true,
-      sortOrder: existing?.sortOrder ?? celebrities.length + 1,
-    })
-    clearForm()
-    setIsAdding(false)
-    await fetchCelebrities()
+    if (saving) return
+    setSaving(true)
+    setError('')
+    try {
+      const id = editingId || `celeb-${Math.floor(10000 + Math.random() * 90000)}`
+      const existing = celebrities.find((c) => c.id === editingId)
+      await setDoc(doc(db, 'celebrities', id), {
+        celebName,
+        celebTitle,
+        celebImage,
+        productId,
+        tagline,
+        isActive: existing?.isActive ?? true,
+        sortOrder: existing?.sortOrder ?? celebrities.length + 1,
+      })
+      clearForm()
+      setIsAdding(false)
+      await fetchCelebrities()
+    } catch (err) {
+      setError(err?.message || 'Failed to save endorsement.')
+    } finally {
+      setSaving(false)
+    }
   }
 
   const toggleActive = async (c) => {
-    await setDoc(doc(db, 'celebrities', c.id), { ...c, isActive: !c.isActive })
-    await fetchCelebrities()
+    if (saving) return
+    setSaving(true)
+    setError('')
+    try {
+      await setDoc(doc(db, 'celebrities', c.id), { ...c, isActive: !c.isActive })
+      await fetchCelebrities()
+    } catch (err) {
+      setError(err?.message || 'Failed to update endorsement.')
+    } finally {
+      setSaving(false)
+    }
   }
 
   const moveOrder = async (c, dir) => {
+    if (saving) return
     const idx = celebrities.findIndex((x) => x.id === c.id)
-    const target = dir === 'up' ? celebrities[idx - 1] : celebrities[idx + 1]
+    const targetIdx = dir === 'up' ? idx - 1 : idx + 1
+    const target = celebrities[targetIdx]
     if (!target) return
-    await Promise.all([
-      setDoc(doc(db, 'celebrities', c.id), { ...c, sortOrder: target.sortOrder ?? idx }),
-      setDoc(doc(db, 'celebrities', target.id), { ...target, sortOrder: c.sortOrder ?? idx }),
-    ])
-    await fetchCelebrities()
+    setSaving(true)
+    setError('')
+    try {
+      await Promise.all([
+        setDoc(doc(db, 'celebrities', c.id), { ...c, sortOrder: targetIdx + 1 }),
+        setDoc(doc(db, 'celebrities', target.id), { ...target, sortOrder: idx + 1 }),
+      ])
+      await fetchCelebrities()
+    } catch (err) {
+      setError(err?.message || 'Failed to reorder endorsements.')
+    } finally {
+      setSaving(false)
+    }
   }
 
   const handleDelete = async (id) => {
-    if (!window.confirm('Delete this celebrity endorsement?')) return
-    await deleteDoc(doc(db, 'celebrities', id))
-    await fetchCelebrities()
+    if (saving || !window.confirm('Delete this celebrity endorsement?')) return
+    setSaving(true)
+    setError('')
+    try {
+      await deleteDoc(doc(db, 'celebrities', id))
+      await fetchCelebrities()
+    } catch (err) {
+      setError(err?.message || 'Failed to delete endorsement.')
+    } finally {
+      setSaving(false)
+    }
   }
 
   return (
     <div>
+      {error && (
+        <div role="alert" style={{ background: 'rgba(220,38,38,0.14)', border: '1px solid rgba(220,38,38,0.35)', color: '#fca5a5', padding: '12px 16px', borderRadius: '10px', marginBottom: '16px', fontSize: '13px' }}>
+          {error}
+        </div>
+      )}
       <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: '20px' }}>
         <button
           type="button"

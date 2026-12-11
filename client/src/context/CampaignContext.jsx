@@ -176,8 +176,10 @@ export const CAMPAIGN_PHASES = [
 ]
 
 export function getAutoPhaseByDate(now = new Date()) {
-  const m = now.getMonth() + 1
-  const d = now.getDate()
+  const istMs = now.getTime() + (now.getTimezoneOffset() + 330) * 60_000
+  const istDate = new Date(istMs)
+  const m = istDate.getMonth() + 1
+  const d = istDate.getDate()
   if (m === 12) {
     if (d >= 5 && d <= 9) return 'curiosity'
     if (d >= 10 && d <= 13) return 'brand'
@@ -229,7 +231,14 @@ export function CampaignProvider({ children }) {
       return []
     }
   })
-  const [wishlistSlugs, setWishlistSlugs] = useState([])
+  const [wishlistSlugs, setWishlistSlugs] = useState(() => {
+    try {
+      const saved = localStorage.getItem('pls_wishlist')
+      return saved ? JSON.parse(saved) : []
+    } catch {
+      return []
+    }
+  })
 
   // Fetch settings/campaign cleanly: apply short cache optimistically, then always refresh from Firestore unless local preview is active
   useEffect(() => {
@@ -297,6 +306,15 @@ export function CampaignProvider({ children }) {
       // ignore
     }
   }, [phaseId])
+
+  useEffect(() => {
+    if (isTestEnv || isLocalPreview || mode !== 'auto') return undefined
+    const intervalId = setInterval(() => {
+      const next = getAutoPhaseByDate()
+      setPhaseIdState((prev) => (prev === next ? prev : next))
+    }, 60_000)
+    return () => clearInterval(intervalId)
+  }, [mode, isLocalPreview])
 
   const previewPhaseId = (nextId) => {
     setMode('manual')
@@ -387,9 +405,11 @@ export function CampaignProvider({ children }) {
     const normalizedWa =
       cleanDigits.length === 10
         ? `+91 ${cleanDigits}`
-        : cleanDigits.length === 12 && cleanDigits.startsWith('91')
-          ? `+91 ${cleanDigits.slice(2)}`
-          : String(whatsapp || '').trim()
+        : cleanDigits.length === 11 && cleanDigits.startsWith('0')
+          ? `+91 ${cleanDigits.slice(1)}`
+          : cleanDigits.length === 12 && cleanDigits.startsWith('91')
+            ? `+91 ${cleanDigits.slice(2)}`
+            : String(whatsapp || '').trim()
 
     const byLead = registeredLeads.find(
       (item) =>
@@ -458,27 +478,26 @@ export function CampaignProvider({ children }) {
     })
 
     trackLead({ source, phase: phaseId })
-
-    if (!isTestEnv) {
-      Promise.all([import('../firebase'), import('firebase/firestore')])
-        .then(([{ db }, { collection, addDoc, serverTimestamp }]) =>
-          addDoc(collection(db, 'waitlist'), {
-            name: leadRecord.name,
-            whatsapp: leadRecord.whatsapp,
-            email: leadRecord.email,
-            authProvider: leadRecord.authProvider || 'form',
-            emailVerified: Boolean(leadRecord.emailVerified),
-            phaseId,
-            source,
-            ...getAttribution(),
-            createdAt: serverTimestamp(),
-          })
-        )
-        .catch((err) => {
-          console.warn('Could not persist waitlist signup to Firestore:', err.message)
-        })
-    }
     return leadRecord
+  }
+
+  const persistLeadToFirestore = async (leadRecord, source) => {
+    if (isTestEnv) return
+    const [{ db }, { collection, addDoc, serverTimestamp }] = await Promise.all([
+      import('../firebase'),
+      import('firebase/firestore'),
+    ])
+    await addDoc(collection(db, 'waitlist'), {
+      name: leadRecord.name,
+      whatsapp: leadRecord.whatsapp,
+      email: leadRecord.email,
+      authProvider: leadRecord.authProvider || 'form',
+      emailVerified: Boolean(leadRecord.emailVerified),
+      phaseId,
+      source,
+      ...getAttribution(),
+      createdAt: serverTimestamp(),
+    })
   }
 
   const verifyAndRegisterLead = async (input, source = 'hero_waitlist') => {
@@ -500,7 +519,7 @@ export function CampaignProvider({ children }) {
     if (!isTestEnv && !input?.emailVerified) {
       try {
         const controller = new AbortController()
-        const timer = setTimeout(() => controller.abort(), 2500)
+        const timer = setTimeout(() => controller.abort(), 4500)
         const res = await fetch('/api/waitlist/validate', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -528,13 +547,28 @@ export function CampaignProvider({ children }) {
     if (!lead) {
       return { valid: false, error: 'This email or WhatsApp number is already registered.' }
     }
+    try {
+      await persistLeadToFirestore(lead, source)
+    } catch (err) {
+      console.warn('Could not persist waitlist signup to Firestore:', err?.message || err)
+      return {
+        valid: false,
+        error: 'Could not save your VIP spot right now. Please try again in a moment.',
+      }
+    }
     return { valid: true, lead }
   }
 
   const toggleWishlist = (slug) => {
-    setWishlistSlugs((prev) =>
-      prev.includes(slug) ? prev.filter((s) => s !== slug) : [...prev, slug]
-    )
+    setWishlistSlugs((prev) => {
+      const next = prev.includes(slug) ? prev.filter((s) => s !== slug) : [...prev, slug]
+      try {
+        localStorage.setItem('pls_wishlist', JSON.stringify(next))
+      } catch {
+        // ignore
+      }
+      return next
+    })
   }
 
   return (

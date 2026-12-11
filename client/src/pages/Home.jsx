@@ -221,14 +221,6 @@ export default function Home() {
     return () => observer.disconnect()
   }, [loading, featuredProducts])
 
-  const getCarouselCardClass = (index) => {
-    const total = featuredProducts.length
-    const offset = (index - carouselIndex + total) % total
-    if (offset === 0) return 'is-active'
-    if (offset === 1) return 'is-stack-1'
-    if (offset === 2) return 'is-stack-2'
-    return 'is-hidden-stack'
-  }
   const slideTotal = activePhase.showWishlistOnly ? slideshowProducts.length : featuredProducts.length
   const activeSlideProduct = slideTotal > 0 ? (activePhase.showWishlistOnly ? slideshowProducts : featuredProducts)[carouselIndex % slideTotal] : null
   const handlePrev = () => slideTotal > 0 && setCarouselIndex((prev) => (prev - 1 + slideTotal) % slideTotal)

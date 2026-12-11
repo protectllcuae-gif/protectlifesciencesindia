@@ -5,6 +5,7 @@ import Navbar from './components/Navbar'
 import Footer from './components/Footer'
 import { captureUtmParams, initMetaPixel, trackAddToCart, trackPageView } from './utils/tracking'
 import { isAdminEmail } from './utils/adminConfig'
+import { DEFAULT_INITIAL_STOCK, normalizeStock } from './utils/inventory'
 
 export default function App() {
   const location = useLocation()
@@ -12,6 +13,7 @@ export default function App() {
 
   const [currentUser, setCurrentUser] = useState(null)
   const [userRole, setUserRole] = useState(null)
+  const [authReady, setAuthReady] = useState(false)
 
   useEffect(() => {
     captureUtmParams()
@@ -46,6 +48,7 @@ export default function App() {
         setUserRole(null)
         localStorage.removeItem('userRole')
       }
+      setAuthReady(true)
     })
     return () => unsubscribe()
   }, [])
@@ -64,15 +67,18 @@ export default function App() {
   }, [cart])
 
   const addToCart = (product) => {
+    const maxStock = normalizeStock(product?.stock, DEFAULT_INITIAL_STOCK)
+    if (maxStock <= 0) return
     trackAddToCart(product)
     setCart((prev) => {
       const existing = prev.find((item) => item.slug === product.slug)
       if (existing) {
+        const nextQty = Math.min(maxStock, existing.quantity + 1)
         return prev.map((item) =>
-          item.slug === product.slug ? { ...item, quantity: item.quantity + 1 } : item
+          item.slug === product.slug ? { ...item, stock: maxStock, quantity: nextQty } : item
         )
       }
-      return [...prev, { ...product, quantity: 1 }]
+      return [...prev, { ...product, stock: maxStock, quantity: 1 }]
     })
   }
 
@@ -80,13 +86,17 @@ export default function App() {
     setCart((prev) => prev.filter((item) => item.slug !== slug))
   }
 
-  const updateQuantity = (slug, quantity) => {
+  const updateQuantity = (slug, quantity, maxStockLimit = null) => {
     if (quantity <= 0) {
       removeFromCart(slug)
       return
     }
     setCart((prev) =>
-      prev.map((item) => (item.slug === slug ? { ...item, quantity } : item))
+      prev.map((item) => {
+        if (item.slug !== slug) return item
+        const ceiling = maxStockLimit !== null ? maxStockLimit : normalizeStock(item.stock, DEFAULT_INITIAL_STOCK)
+        return { ...item, quantity: Math.max(1, Math.min(quantity, Math.max(1, ceiling))) }
+      })
     )
   }
 
@@ -103,7 +113,7 @@ export default function App() {
 
       {/* Page Content */}
       <main className="page-content">
-        <Outlet context={{ cart, addToCart, removeFromCart, updateQuantity, clearCart, currentUser, userRole }} />
+        <Outlet context={{ cart, addToCart, removeFromCart, updateQuantity, clearCart, currentUser, userRole, authReady }} />
       </main>
 
       {/* Footer */}

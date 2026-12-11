@@ -151,7 +151,9 @@ describe('Product, Checkout & Admin End-to-End Logic', () => {
     fireEvent.change(couponInput, { target: { value: 'LAUNCH25' } })
     fireEvent.click(screen.getByRole('button', { name: /Apply/i }))
 
-    expect(screen.getByText(/LAUNCH25 applied \(25% Launch Offer\)/i)).toBeInTheDocument()
+    await waitFor(() =>
+      expect(screen.getByText(/LAUNCH25 applied \(25% Launch Offer\)/i)).toBeInTheDocument()
+    )
     expect(screen.getByText(/Pay ₹750 with Razorpay/i)).toBeInTheDocument()
   })
 

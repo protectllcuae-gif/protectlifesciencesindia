@@ -123,6 +123,38 @@ service cloud.firestore {
         && (isValidOrderOwnerCancel() || isValidOrderOwnerReturnRequest());
     }
 
+    function isValidWaitlistCreate(data) {
+      return data.keys().hasAll(['email', 'name', 'whatsapp'])
+        && data.keys().size() <= 20
+        && data.email is string
+        && data.email.size() >= 5
+        && data.email.size() <= 254
+        && data.name is string
+        && data.name.size() >= 1
+        && data.name.size() <= 150
+        && data.whatsapp is string
+        && data.whatsapp.size() >= 8
+        && data.whatsapp.size() <= 30
+        && (!('createdAt' in data) || data.createdAt is timestamp);
+    }
+
+    function isValidEnquiryCreate(data) {
+      return data.keys().hasAll(['name', 'email', 'message'])
+        && data.keys().hasOnly(['name', 'company', 'email', 'phone', 'message', 'createdAt'])
+        && data.name is string
+        && data.name.size() >= 1
+        && data.name.size() <= 150
+        && data.email is string
+        && data.email.size() >= 5
+        && data.email.size() <= 254
+        && data.message is string
+        && data.message.size() >= 1
+        && data.message.size() <= 3000
+        && (!('company' in data) || (data.company is string && data.company.size() <= 200))
+        && (!('phone' in data) || (data.phone is string && data.phone.size() <= 30))
+        && (!('createdAt' in data) || data.createdAt is timestamp);
+    }
+
     // Products & catalog metadata: public read, admin-only create/delete, authenticated stock-only update
     match /products/{productId} {
       allow read: if true;
@@ -143,14 +175,14 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
 
-    // Waitlist & Contact enquiries: write-only for public visitors, admin-only read/manage
+    // Waitlist & Contact enquiries: validated public create, admin-only read/manage
     match /waitlist/{entryId} {
-      allow create: if true;
+      allow create: if isValidWaitlistCreate(request.resource.data);
       allow read, update, delete: if isAdmin();
     }
 
     match /enquiries/{enquiryId} {
-      allow create: if true;
+      allow create: if isValidEnquiryCreate(request.resource.data);
       allow read, update, delete: if isAdmin();
     }
 
@@ -161,7 +193,7 @@ service cloud.firestore {
     }
 
     match /team/{memberId} {
-      allow read: if true;
+      allow read: if isAdmin() || (isAuthenticated() && resource.data.email == request.auth.token.email);
       allow write: if isAdmin();
     }
 

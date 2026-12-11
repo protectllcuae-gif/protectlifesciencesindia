@@ -68,6 +68,38 @@ export default function Checkout() {
   }, [currentUser])
 
   useEffect(() => {
+    try {
+      const savedRecovery = localStorage.getItem('pls_pending_paid_order')
+      if (savedRecovery) {
+        const parsed = JSON.parse(savedRecovery)
+        if (parsed?.payload && parsed?.paymentId) {
+          setPendingPaidOrder(parsed)
+          setStatusModal(
+            mapPaymentFailureToPopup(
+              new CheckoutFlowError(
+                'DB_SAVE_AFTER_PAYMENT_FAILED',
+                'You have a verified Razorpay payment awaiting order confirmation.',
+                {
+                  paymentId: parsed.paymentId,
+                  razorpayOrderId: parsed.razorpayOrderId,
+                }
+              ),
+              {
+                grandTotal: parsed.payload.total || 0,
+                name: parsed.payload.name || '',
+                phone: parsed.payload.phone || '',
+                whatsappNumber: import.meta.env.VITE_WHATSAPP_NUMBER,
+              }
+            )
+          )
+        }
+      }
+    } catch {
+      // ignore invalid storage recovery payload
+    }
+  }, [])
+
+  useEffect(() => {
     fetch('/api/config/razorpay-key')
       .then((res) => (res.ok ? res.json() : { configured: false, keyId: null }))
       .then((data) => {
@@ -100,27 +132,23 @@ export default function Checkout() {
   const handleApplyCoupon = async () => {
     const code = couponInput.trim().toUpperCase()
     if (!code) return
-    if (code === 'LAUNCH25') {
-      setAppliedCoupon('LAUNCH25')
-      setAppliedCouponData({ code: 'LAUNCH25', type: 'percentage', discount: 25 })
-      setCouponMessage('✓ LAUNCH25 applied (25% Launch Offer)')
-      return
-    }
-    if (code === 'PROTECT10') {
-      setAppliedCoupon('PROTECT10')
-      setAppliedCouponData({ code: 'PROTECT10', type: 'percentage', discount: 10 })
-      setCouponMessage('✓ PROTECT10 applied (10% Off)')
-      return
-    }
     try {
       const q = query(collection(db, 'coupons'), where('code', '==', code))
       const snap = await getDocs(q)
-      if (!snap.empty) {
+      if (!snap.empty && snap.docs?.length > 0) {
         const couponDoc = snap.docs[0].data()
         if (couponDoc.active === false) {
           setAppliedCoupon('')
           setAppliedCouponData(null)
           setCouponMessage('This coupon is currently inactive.')
+          return
+        }
+        const maxUses = Number(couponDoc.maxUses) || 0
+        const usedCount = Number(couponDoc.usedCount) || 0
+        if (maxUses > 0 && usedCount >= maxUses) {
+          setAppliedCoupon('')
+          setAppliedCouponData(null)
+          setCouponMessage('This coupon has reached its maximum usage limit.')
           return
         }
         if (couponDoc.minOrder && total < Number(couponDoc.minOrder)) {
@@ -138,6 +166,18 @@ export default function Checkout() {
       }
     } catch (err) {
       console.error('Coupon lookup error:', err)
+    }
+    if (code === 'LAUNCH25') {
+      setAppliedCoupon('LAUNCH25')
+      setAppliedCouponData({ code: 'LAUNCH25', type: 'percentage', discount: 25 })
+      setCouponMessage('✓ LAUNCH25 applied (25% Launch Offer)')
+      return
+    }
+    if (code === 'PROTECT10') {
+      setAppliedCoupon('PROTECT10')
+      setAppliedCouponData({ code: 'PROTECT10', type: 'percentage', discount: 10 })
+      setCouponMessage('✓ PROTECT10 applied (10% Off)')
+      return
     }
     setAppliedCoupon('')
     setAppliedCouponData(null)

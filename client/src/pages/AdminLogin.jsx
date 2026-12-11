@@ -2,14 +2,8 @@ import React, { useState, useEffect } from 'react'
 import { useNavigate, Link } from 'react-router-dom'
 import { signInWithEmailAndPassword } from 'firebase/auth'
 import { auth, db } from '../firebase'
-import { collection, query, where, getDocs } from 'firebase/firestore'
 import { motion } from 'framer-motion'
-
-const ADMIN_EMAILS = [
-  'admin@protectgummies.com',
-  'protectlifesciences@gmail.com',
-  import.meta.env.VITE_ADMIN_EMAIL?.toLowerCase(),
-].filter(Boolean)
+import { checkIsAdminUser } from '../utils/adminConfig'
 
 export default function AdminLogin() {
   const navigate = useNavigate()
@@ -22,26 +16,9 @@ export default function AdminLogin() {
   /* If already logged in as admin → redirect straight to /admin */
   useEffect(() => {
     const unsub = auth.onAuthStateChanged(async (user) => {
-      if (user) {
-        const emailLower = user.email?.toLowerCase()
-        const isHardcodedAdmin = ADMIN_EMAILS.includes(emailLower)
-        let isDbAdmin = false
-        if (!isHardcodedAdmin) {
-          try {
-            const q = query(
-              collection(db, 'team'),
-              where('email', '==', emailLower),
-              where('isAdmin', '==', true)
-            )
-            const snap = await getDocs(q)
-            isDbAdmin = !snap.empty
-          } catch (e) {
-            console.error(e)
-          }
-        }
-        if (isHardcodedAdmin || isDbAdmin) {
-          navigate('/admin', { replace: true })
-        }
+      if (!user) return
+      if (await checkIsAdminUser(user, db)) {
+        navigate('/admin', { replace: true })
       }
     })
     return () => unsub()
@@ -54,21 +31,9 @@ export default function AdminLogin() {
 
     try {
       const result = await signInWithEmailAndPassword(auth, email.trim(), password)
-      const signedEmail = result.user.email?.toLowerCase()
+      const allowed = await checkIsAdminUser(result.user, db)
 
-      const isHardcodedAdmin = ADMIN_EMAILS.includes(signedEmail)
-      let isDbAdmin = false
-      if (!isHardcodedAdmin) {
-        const q = query(
-          collection(db, 'team'),
-          where('email', '==', signedEmail),
-          where('isAdmin', '==', true)
-        )
-        const snap = await getDocs(q)
-        isDbAdmin = !snap.empty
-      }
-
-      if (!isHardcodedAdmin && !isDbAdmin) {
+      if (!allowed) {
         await auth.signOut()
         setError('This account does not have admin privileges.')
         setBusy(false)

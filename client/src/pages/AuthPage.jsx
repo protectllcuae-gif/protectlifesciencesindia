@@ -1,14 +1,15 @@
-import React, { useState, useEffect } from 'react'
+import React, { useState, useEffect, useRef } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { motion, AnimatePresence } from 'framer-motion'
 import {
   signInWithEmailAndPassword,
   createUserWithEmailAndPassword,
   sendPasswordResetEmail,
+  updateProfile,
 } from 'firebase/auth'
 import { doc, setDoc, serverTimestamp } from 'firebase/firestore'
 import { auth, db, signInWithGoogle } from '../firebase'
-import { ADMIN_EMAILS, isAdminEmail } from '../utils/adminConfig'
+import { checkIsAdminUser } from '../utils/adminConfig'
 
 function getSafeRedirect(searchParams) {
   const raw = searchParams.get('redirect') || ''
@@ -17,18 +18,22 @@ function getSafeRedirect(searchParams) {
 
 /* ── Error message mapper ── */
 const authError = (code) => ({
-  'auth/user-not-found':      'No account found with this email.',
-  'auth/wrong-password':      'Incorrect password. Please try again.',
-  'auth/invalid-credential':  'Invalid email or password.',
-  'auth/email-already-in-use':'This email is already registered.',
-  'auth/weak-password':       'Password must be at least 6 characters.',
-  'auth/invalid-email':       'Please enter a valid email address.',
-  'auth/too-many-requests':   'Too many attempts. Try again later.',
-  'auth/popup-closed-by-user':'Google sign-in was cancelled.',
+  'auth/user-not-found':                      'No account found with this email.',
+  'auth/wrong-password':                      'Incorrect password. Please try again.',
+  'auth/invalid-credential':                  'Invalid email or password.',
+  'auth/email-already-in-use':                'This email is already registered.',
+  'auth/weak-password':                       'Password must be at least 6 characters.',
+  'auth/invalid-email':                       'Please enter a valid email address.',
+  'auth/too-many-requests':                   'Too many attempts. Try again later.',
+  'auth/popup-closed-by-user':                'Google sign-in was cancelled.',
+  'auth/popup-blocked':                       'Pop-up was blocked by your browser. Please allow pop-ups or sign in with email.',
+  'auth/cancelled-popup-request':             'Previous sign-in pop-up was cancelled. Please try again.',
+  'auth/account-exists-with-different-credential': 'An account already exists with this email using a different sign-in method.',
+  'auth/unauthorized-domain':                 'This domain is not authorized for Google Sign-In in Firebase settings.',
 }[code] || 'Something went wrong. Please try again.')
 
 /* ── Shared input row ── */
-function Field({ label, type = 'text', value, onChange, placeholder, id }) {
+function Field({ label, type = 'text', value, onChange, placeholder, id, autoComplete }) {
   const [show, setShow] = useState(false)
   const isPass = type === 'password'
   return (
@@ -43,7 +48,7 @@ function Field({ label, type = 'text', value, onChange, placeholder, id }) {
           onChange={onChange}
           placeholder={placeholder}
           required
-          autoComplete={isPass ? 'current-password' : type === 'email' ? 'email' : 'off'}
+          autoComplete={autoComplete || (isPass ? 'current-password' : type === 'email' ? 'email' : 'off')}
         />
         {isPass && (
           <button type="button" className="auth2-eye" onClick={() => setShow(!show)}
@@ -59,7 +64,7 @@ function Field({ label, type = 'text', value, onChange, placeholder, id }) {
 /* ════════════════════════════════════
    CUSTOMER PANEL  (Login + Signup)
 ════════════════════════════════════ */
-function CustomerPanel({ navigate, redirectTo = '' }) {
+function CustomerPanel({ navigate, redirectTo = '', profilePendingRef }) {
   const targetRoute = redirectTo || '/dashboard'
   const [mode, setMode] = useState('login')   // 'login' | 'signup' | 'forgot'
   const [email, setEmail]       = useState('')
@@ -79,12 +84,23 @@ function CustomerPanel({ navigate, redirectTo = '' }) {
         await signInWithEmailAndPassword(auth, email.trim(), password)
         navigate(targetRoute, { replace: true })
       } else if (mode === 'signup') {
-        const cred = await createUserWithEmailAndPassword(auth, email.trim(), password)
-        await setDoc(doc(db, 'customers', cred.user.uid), {
-          name, email: email.trim(), role: 'customer', createdAt: serverTimestamp()
-        })
-        setSuccess(redirectTo ? 'Account created! Taking you to checkout…' : 'Account created! Taking you to your dashboard…')
-        setTimeout(() => navigate(targetRoute, { replace: true }), 1000)
+        if (profilePendingRef) profilePendingRef.current = true
+        try {
+          const cred = await createUserWithEmailAndPassword(auth, email.trim(), password)
+          if (name.trim()) {
+            await updateProfile(cred.user, { displayName: name.trim() }).catch(() => {})
+          }
+          await setDoc(doc(db, 'customers', cred.user.uid), {
+            name: name.trim(),
+            email: email.trim().toLowerCase(),
+            role: 'customer',
+            createdAt: serverTimestamp(),
+          }, { merge: true })
+          setSuccess(redirectTo ? 'Account created! Taking you to checkout…' : 'Account created! Taking you to your dashboard…')
+          setTimeout(() => navigate(targetRoute, { replace: true }), 800)
+        } finally {
+          if (profilePendingRef) profilePendingRef.current = false
+        }
       } else if (mode === 'forgot') {
         if (!email.trim()) {
           setError('Please enter your email address.')
@@ -103,12 +119,22 @@ function CustomerPanel({ navigate, redirectTo = '' }) {
 
   const handleGoogle = async () => {
     setBusy(true); reset()
+    if (profilePendingRef) profilePendingRef.current = true
     try {
-      await signInWithGoogle()
+      const signedUser = await signInWithGoogle()
+      if (signedUser?.uid) {
+        await setDoc(doc(db, 'customers', signedUser.uid), {
+          name: signedUser.displayName || '',
+          email: (signedUser.email || '').toLowerCase(),
+          role: 'customer',
+          updatedAt: serverTimestamp(),
+        }, { merge: true }).catch(() => {})
+      }
       navigate(targetRoute, { replace: true })
     } catch (err) {
       setError(authError(err.code))
     } finally {
+      if (profilePendingRef) profilePendingRef.current = false
       setBusy(false)
     }
   }
@@ -145,17 +171,18 @@ function CustomerPanel({ navigate, redirectTo = '' }) {
             {mode === 'forgot' && 'Enter your email address and we will send you a link to reset your password.'}
           </p>
 
-          <form className="auth2-form" onSubmit={handleSubmit} noValidate>
+          <form className="auth2-form" onSubmit={handleSubmit}>
             {mode === 'signup' && (
-              <Field id="custName" label="Full Name" value={name}
+              <Field id="custName" label="Full Name" value={name} autoComplete="name"
                 onChange={e => setName(e.target.value)} placeholder="Your full name" />
             )}
-            <Field id="custEmail" label="Email Address" type="email" value={email}
+            <Field id="custEmail" label="Email Address" type="email" value={email} autoComplete="email"
               onChange={e => setEmail(e.target.value)} placeholder="you@example.com" />
             
             {mode !== 'forgot' && (
               <Field id="custPassword" label="Password" type="password" value={password}
                 onChange={e => setPassword(e.target.value)}
+                autoComplete={mode === 'signup' ? 'new-password' : 'current-password'}
                 placeholder={mode === 'signup' ? 'Min. 6 characters' : 'Your password'} />
             )}
 
@@ -249,8 +276,8 @@ function AdminPanel({ navigate }) {
     setBusy(true); setError('')
     try {
       const result = await signInWithEmailAndPassword(auth, email.trim(), password)
-      const signedEmail = result.user.email?.toLowerCase()
-      if (!ADMIN_EMAILS.includes(signedEmail)) {
+      const allowed = await checkIsAdminUser(result.user, db)
+      if (!allowed) {
         await auth.signOut()
         setError('This account does not have admin privileges.')
         setBusy(false)
@@ -307,12 +334,14 @@ export default function AuthPage() {
   const defaultTab = searchParams.get('tab') === 'admin' ? 'admin' : 'customer'
   const redirectTo = getSafeRedirect(searchParams)
   const [tab, setTab] = useState(defaultTab)
+  const profilePendingRef = useRef(false)
 
   /* Redirect if already logged in */
   useEffect(() => {
-    const unsub = auth.onAuthStateChanged((user) => {
-      if (!user) return
-      if (isAdminEmail(user.email)) navigate('/admin', { replace: true })
+    const unsub = auth.onAuthStateChanged(async (user) => {
+      if (!user || profilePendingRef.current) return
+      const admin = await checkIsAdminUser(user, db)
+      if (admin) navigate('/admin', { replace: true })
       else navigate(redirectTo || '/dashboard', { replace: true })
     })
     return () => unsub()
@@ -379,7 +408,7 @@ export default function AuthPage() {
             transition={{ duration: 0.25 }}
           >
             {tab === 'customer'
-              ? <CustomerPanel navigate={navigate} redirectTo={redirectTo} />
+              ? <CustomerPanel navigate={navigate} redirectTo={redirectTo} profilePendingRef={profilePendingRef} />
               : <AdminPanel navigate={navigate} />
             }
           </motion.div>
@@ -388,9 +417,6 @@ export default function AuthPage() {
         {/* Footer note */}
         <p className="auth2-footer-note">
           <Link to="/">← Back to website</Link>
-          {tab === 'admin' && (
-            <span> · <Link to="/admin">Go to Dashboard</Link></span>
-          )}
         </p>
       </motion.div>
     </div>
