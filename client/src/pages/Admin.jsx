@@ -193,23 +193,6 @@ export default function Admin() {
       {/* Redesigned Tab Navigation Bar */}
       <div style={{ background: '#061C14', paddingBottom: '16px', paddingTop: '4px' }}>
         <div className="admin-new-tabs-container">
-          <div className="admin-mobile-tab-select-wrap">
-            <label htmlFor="adminMobileTabSelect" className="admin-mobile-tab-select-label">
-              Jump to Section
-            </label>
-            <select
-              id="adminMobileTabSelect"
-              className="admin-mobile-tab-select"
-              value={activeTab}
-              onChange={(e) => setActiveTab(e.target.value)}
-            >
-              {NAV_TABS.map((tab) => (
-                <option key={tab.id} value={tab.id}>
-                  {tab.label}
-                </option>
-              ))}
-            </select>
-          </div>
           <div className="admin-new-tabs" role="navigation" aria-label="Admin sections">
             {NAV_TABS.map((tab) => {
               const TabIcon = tab.icon

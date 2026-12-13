@@ -706,10 +706,11 @@ export default function Checkout() {
           <h2 style={{ marginTop: '24px' }}>Payment Method</h2>
           <div style={{ display: 'grid', gap: '10px', marginBottom: '20px' }}>
             <label
+              className="pg-payment-option"
               style={{
                 display: 'flex',
-                alignItems: 'center',
-                gap: '10px',
+                alignItems: 'flex-start',
+                gap: '12px',
                 padding: '12px 14px',
                 borderRadius: '10px',
                 border: paymentMethod === 'razorpay' ? '2px solid #c9a84c' : '1px solid rgba(0,0,0,0.12)',
@@ -725,12 +726,13 @@ export default function Checkout() {
                 disabled={!razorpayConfig.configured}
                 checked={paymentMethod === 'razorpay'}
                 onChange={() => setPaymentMethod('razorpay')}
+                style={{ width: '18px', height: '18px', flexShrink: 0, margin: '2px 0 0' }}
               />
               <div>
                 <strong>Pay Online via Razorpay (UPI / Cards / Netbanking)</strong>
                 {razorpayConfig.configured && razorpayConfig.mode === 'test' && (
                   <div style={{ fontSize: '11.5px', color: '#8a6d1b', marginTop: '3px', lineHeight: 1.4 }}>
-                    Test Mode: Mobile GPay/PhonePe app switches simulate approval automatically. Use UPI ID <code>failure@razorpay</code> or Netbanking → Failure to test declines.
+                    Razorpay Test Mode active — no real charge will be made.
                   </div>
                 )}
                 {!razorpayConfig.configured && (
@@ -742,10 +744,11 @@ export default function Checkout() {
             </label>
 
             <label
+              className="pg-payment-option"
               style={{
                 display: 'flex',
-                alignItems: 'center',
-                gap: '10px',
+                alignItems: 'flex-start',
+                gap: '12px',
                 padding: '12px 14px',
                 borderRadius: '10px',
                 border: paymentMethod === 'whatsapp' ? '2px solid #c9a84c' : '1px solid rgba(0,0,0,0.12)',
@@ -759,6 +762,7 @@ export default function Checkout() {
                 value="whatsapp"
                 checked={paymentMethod === 'whatsapp'}
                 onChange={() => setPaymentMethod('whatsapp')}
+                style={{ width: '18px', height: '18px', flexShrink: 0, margin: '2px 0 0' }}
               />
               <div>
                 <strong>Cash on Delivery / WhatsApp Order</strong>

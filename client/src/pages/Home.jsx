@@ -1,6 +1,6 @@
 import React, { useEffect, useState, useRef, useMemo } from 'react'
 import { Link } from 'react-router-dom'
-import { Calendar, Mail, Gem, Building2, Leaf, Candy, Plane, ArrowRight, User, MessageCircle, ChevronLeft, ChevronRight, Heart } from 'lucide-react'
+import { Calendar, Mail, Gem, Building2, Leaf, Candy, Plane, ArrowRight, User, MessageCircle, ChevronLeft, ChevronRight } from 'lucide-react'
 import ProductCard from '../components/ProductCard'
 import CampaignBanner from '../components/CampaignBanner'
 import WaitlistConfirmModal from '../components/WaitlistConfirmModal'
@@ -32,6 +32,41 @@ const PROTECT_STORY_CHAPTERS = [
     eyebrow: '04 · THE PROTECT STANDARD',
     title: 'What Makes Protect Different',
     body: 'Formulated under technical guidance from our USA team in WHO-GMP & USFDA standard facilities—100% vegetarian, zero artificial colours, and lab-tested purity.',
+  },
+]
+
+const PHASE3_BANNER_SLIDES = [
+  {
+    image: '/images/banners/hero-product-collection.jpg',
+    eyebrow: 'NEW INDIA LINEUP · DEC 14 – 19 REVEAL',
+    title: 'Daily Nutrition, Crafted in Dubai',
+    subtitle: 'Nine pharma-grade, sugar-free gummy formulations unlocking across India.',
+    cta: 'Explore All Formulations',
+    to: '/shop',
+  },
+  {
+    image: '/images/banners/hero-stamina-sleep.jpg',
+    eyebrow: 'STRENGTH & RESTORATIVE SLEEP',
+    title: 'Shilajit Stamina, Magnesium & Melatonin',
+    subtitle: 'Targeted daily energy, calm recovery, and deep sleep without artificial colours.',
+    cta: 'View Vitality Range',
+    to: '/shop',
+  },
+  {
+    image: '/images/banners/hero-skin-beauty.jpg',
+    eyebrow: 'SKIN RADIANCE & BEAUTY',
+    title: 'Glutathione & Collagen Gummies',
+    subtitle: 'Delicious blueberry and cranberry actives designed for inner glow and skin elasticity.',
+    cta: 'View Beauty Range',
+    to: '/shop',
+  },
+  {
+    image: '/images/banners/hero-immunity-wellness.jpg',
+    eyebrow: 'IMMUNITY & METABOLIC CARE',
+    title: 'Vitamin C, Garcinia & ACV Gummies',
+    subtitle: 'High-potency antioxidant protection and everyday metabolic wellness in tasty bites.',
+    cta: 'View Immunity Range',
+    to: '/shop',
   },
 ]
 
@@ -83,8 +118,7 @@ function GoldMapPin({ gradId }) {
 }
 
 export default function Home() {
-  const [carouselIndex, setCarouselIndex] = useState(0)
-
+  const [bannerIndex, setBannerIndex] = useState(0)
   const rawNumber = import.meta.env.VITE_WHATSAPP_NUMBER || '917385060011'
   const cleanNumber = rawNumber.replace(/\D/g, '')
   const whatsappUrl = `https://wa.me/${cleanNumber}`
@@ -140,7 +174,7 @@ export default function Home() {
   }, [])
 
   const { products: contextProducts, loading } = useProducts()
-  const { activePhase, verifyAndRegisterLead, wishlistSlugs, toggleWishlist } = useCampaign()
+  const { activePhase, verifyAndRegisterLead } = useCampaign()
   const revealTimer = useLiveTimer(activePhase.targetDate)
   const launchTimer = useLiveTimer(activePhase.launchTargetDate)
   const [heroName, setHeroName] = useState('')
@@ -188,43 +222,53 @@ export default function Home() {
     return feat.length > 0 ? feat : contextProducts.slice(0, 4)
   }, [contextProducts])
 
-  const slideshowProducts = useMemo(() => {
-    if (!contextProducts || contextProducts.length === 0) return []
-    return contextProducts
-  }, [contextProducts])
-
-  useEffect(() => {
-    const list = activePhase.showWishlistOnly ? slideshowProducts : featuredProducts
-    if (list.length < 2) return
-    const timer = setInterval(() => {
-      setCarouselIndex((prev) => (prev + 1) % list.length)
-    }, 4500)
-    return () => clearInterval(timer)
-  }, [featuredProducts, slideshowProducts, activePhase.showWishlistOnly])
-
   useEffect(() => {
     if (loading) return
-    const selectors = ['.trust-bar', '.brand-strip', '.cta-band', '.section', '.product-card', '.feature-tile', '.why-choose-hero']
+    // Keep product sections & product cards immediately visible (never trapped at opacity: 0)
+    const immediate = Array.from(document.querySelectorAll('.section, .product-card'))
+    immediate.forEach((el) => {
+      el.classList.remove('reveal-on-scroll')
+      el.classList.add('is-visible')
+      el.style.removeProperty('--reveal-delay')
+    })
+
+    const selectors = ['.trust-bar', '.brand-strip', '.cta-band', '.feature-tile', '.why-choose-hero']
     const targets = Array.from(document.querySelectorAll(selectors.join(',')))
     targets.forEach((el, index) => {
       el.classList.add('reveal-on-scroll')
-      el.style.setProperty('--reveal-delay', `${Math.min((index % 6) * 90, 450)}ms`)
+      el.style.setProperty('--reveal-delay', `${Math.min((index % 6) * 70, 350)}ms`)
     })
     if (!window.IntersectionObserver) { targets.forEach((t) => t.classList.add('is-visible')); return }
     const observer = new IntersectionObserver(
       (entries) => entries.forEach((entry) => {
         if (entry.isIntersecting) { entry.target.classList.add('is-visible'); observer.unobserve(entry.target) }
       }),
-      { threshold: 0.16, rootMargin: '0px 0px -8% 0px' }
+      { threshold: 0.02, rootMargin: '120px 0px' }
     )
     targets.forEach((t) => observer.observe(t))
-    return () => observer.disconnect()
+    const fallbackTimer = setTimeout(() => {
+      targets.forEach((t) => t.classList.add('is-visible'))
+    }, 1000)
+    return () => {
+      clearTimeout(fallbackTimer)
+      observer.disconnect()
+    }
   }, [loading, featuredProducts])
 
-  const slideTotal = activePhase.showWishlistOnly ? slideshowProducts.length : featuredProducts.length
-  const activeSlideProduct = slideTotal > 0 ? (activePhase.showWishlistOnly ? slideshowProducts : featuredProducts)[carouselIndex % slideTotal] : null
-  const handlePrev = () => slideTotal > 0 && setCarouselIndex((prev) => (prev - 1 + slideTotal) % slideTotal)
-  const handleNext = () => slideTotal > 0 && setCarouselIndex((prev) => (prev + 1) % slideTotal)
+  const activePhaseId = activePhase.id
+  useEffect(() => {
+    if (activePhaseId !== 'products') return undefined
+    const timer = setInterval(() => {
+      setBannerIndex((prev) => (prev + 1) % PHASE3_BANNER_SLIDES.length)
+    }, 4500)
+    return () => clearInterval(timer)
+  }, [activePhaseId])
+
+  const activeBannerSlide = PHASE3_BANNER_SLIDES[bannerIndex % PHASE3_BANNER_SLIDES.length]
+  const handlePrevBanner = () =>
+    setBannerIndex((prev) => (prev - 1 + PHASE3_BANNER_SLIDES.length) % PHASE3_BANNER_SLIDES.length)
+  const handleNextBanner = () =>
+    setBannerIndex((prev) => (prev + 1) % PHASE3_BANNER_SLIDES.length)
 
   const formatTimer = (t) =>
     t ? `${String(t.days).padStart(2, '0')}d : ${String(t.hours).padStart(2, '0')}h : ${String(t.minutes).padStart(2, '0')}m : ${String(t.seconds).padStart(2, '0')}s` : ''
@@ -272,7 +316,7 @@ export default function Home() {
             {/* Top Centered Editorial Copy */}
             <p className="ref-hero__eyebrow hero-animate">FROM DUBAI TO INDIA</p>
             <h1 className="ref-hero__title hero-animate hero-animate--delay-1">
-              {activePhase.id === 'brand' ? (
+              {activePhase.id === 'brand' || activePhase.id === 'live' ? (
                 <>
                   Meet Protect Gummies.
                   <br />
@@ -293,7 +337,7 @@ export default function Home() {
               )}
             </h1>
             <p className="ref-hero__subtitle hero-animate hero-animate--delay-2">
-              {activePhase.id === 'brand'
+              {activePhase.id === 'brand' || activePhase.id === 'live'
                 ? 'An international wellness brand bringing a delicious new approach to everyday nutrition from Dubai to India.'
                 : activePhase.id === 'products'
                   ? 'Nine delicious ways to make everyday wellness a little sweeter.'
@@ -359,10 +403,12 @@ export default function Home() {
               <span className="ref-hero__launch-label">
                 {activePhase.allowPurchase ? 'NOW AVAILABLE IN INDIA' : 'LAUNCHING IN INDIA'}
               </span>
-              <div className="ref-hero__date-pill">
-                <Calendar size={16} />
-                <span>25.12.2026</span>
-              </div>
+              {!activePhase.allowPurchase && (
+                <div className="ref-hero__date-pill">
+                  <Calendar size={16} />
+                  <span>25.12.2026</span>
+                </div>
+              )}
 
               {(revealTimer || launchTimer) && (
                 <div className="ref-hero__dual-timers" aria-label="Launch and Reveal Countdowns">
@@ -381,70 +427,7 @@ export default function Home() {
                 </div>
               )}
 
-              {activePhase.showWishlistOnly && activeSlideProduct ? (
-                <div className="ref-hero__slideshow" aria-label="Product Showcase Slideshow">
-                  <button
-                    type="button"
-                    className="ref-hero__slide-nav ref-hero__slide-nav--prev"
-                    onClick={handlePrev}
-                    aria-label="Previous product slide"
-                  >
-                    <ChevronLeft size={18} />
-                  </button>
-
-                  <div className="ref-hero__slide-card">
-                    <Link to={`/product/${activeSlideProduct.slug}`} className="ref-hero__slide-img-wrap">
-                      <img src={activeSlideProduct.image_url} alt={activeSlideProduct.name} />
-                    </Link>
-                    <div className="ref-hero__slide-info">
-                      <span className="ref-hero__slide-cat">{activeSlideProduct.category || 'Wellness'}</span>
-                      <h2 className="ref-hero__slide-title">{activeSlideProduct.name}</h2>
-                      <p className="ref-hero__slide-desc">{activeSlideProduct.short_description}</p>
-                      <div className="ref-hero__slide-meta">Price Reveals Dec 20 · 30 Gummies</div>
-                      <div className="ref-hero__slide-actions">
-                        <Link to={`/product/${activeSlideProduct.slug}`} className="ref-hero__access-btn" style={{ padding: '9px 16px', fontSize: '12px', textDecoration: 'none' }}>
-                          View Product <ArrowRight size={14} />
-                        </Link>
-                        <button
-                          type="button"
-                          className="ref-hero__slide-wish"
-                          onClick={() => toggleWishlist(activeSlideProduct.slug)}
-                        >
-                          <Heart size={13} fill={wishlistSlugs.includes(activeSlideProduct.slug) ? 'currentColor' : 'none'} />
-                          {wishlistSlugs.includes(activeSlideProduct.slug) ? 'Saved' : 'Wishlist'}
-                        </button>
-                      </div>
-                    </div>
-                  </div>
-
-                  <button
-                    type="button"
-                    className="ref-hero__slide-nav ref-hero__slide-nav--next"
-                    onClick={handleNext}
-                    aria-label="Next product slide"
-                  >
-                    <ChevronRight size={18} />
-                  </button>
-
-                  {slideTotal > 1 && (
-                    <div className="ref-hero__slide-dots" role="tablist" aria-label="Select product slide">
-                      {slideshowProducts.map((item, idx) => (
-                        <button
-                          key={item.id || idx}
-                          type="button"
-                          role="tab"
-                          aria-selected={idx === carouselIndex % slideTotal}
-                          aria-label={`Slide ${idx + 1}: ${item.name}`}
-                          className={`ref-hero__slide-dot ${idx === carouselIndex % slideTotal ? 'is-active' : ''}`}
-                          onClick={() => setCarouselIndex(idx)}
-                        />
-                      ))}
-                    </div>
-                  )}
-                </div>
-              ) : (
-                <>
-                  <form className="ref-hero__access-form ref-hero__access-form--multi" onSubmit={handleHeroAccess} noValidate>
+              <form className="ref-hero__access-form ref-hero__access-form--multi" onSubmit={handleHeroAccess} noValidate>
                     <div className="ref-hero__form-top">
                       <div className="ref-hero__input-wrap ref-hero__input-wrap--pill">
                         <User size={15} className="ref-hero__mail-icon" />
@@ -522,11 +505,13 @@ export default function Home() {
                     lead={confirmedLead}
                     onClose={() => setConfirmedLead(null)}
                   />
-                </>
-              )}
 
               <p className="ref-hero__micro">
-                {activePhase.showWishlistOnly ? 'Explore all revealed formulations and build your wishlist.' : 'Be the first to know, taste and shop Protect.'}{' '}
+                {activePhase.allowPurchase
+                  ? 'Shop UAE-crafted, WHO-GMP certified gummies delivered across India.'
+                  : activePhase.showWishlistOnly
+                    ? 'Explore all revealed formulations and build your wishlist.'
+                    : 'Be the first to know, taste and shop Protect.'}{' '}
                 <Link to="/shop" className="ref-hero__inline-link">Explore Products →</Link>
               </p>
             </div>
@@ -573,6 +558,83 @@ export default function Home() {
         </div>
       </section>
 
+      {activePhase.id === 'products' && (
+        <section className="phase3-banner-showcase" aria-label="Phase 3 Product Banner Slideshow">
+          <div className="container">
+            <div className="phase3-banner__frame">
+              <div className="phase3-banner__media">
+                <img
+                  src={activeBannerSlide.image}
+                  alt={activeBannerSlide.title}
+                  className="phase3-banner__img"
+                />
+                <div className="phase3-banner__scrim" aria-hidden="true" />
+              </div>
+
+              <div className="phase3-banner__content">
+                <span className="phase3-banner__eyebrow">{activeBannerSlide.eyebrow}</span>
+                <h2 className="phase3-banner__title">{activeBannerSlide.title}</h2>
+                <p className="phase3-banner__sub">{activeBannerSlide.subtitle}</p>
+                <Link to={activeBannerSlide.to} className="phase3-banner__cta">
+                  {activeBannerSlide.cta} <ArrowRight size={14} />
+                </Link>
+              </div>
+
+              <button
+                type="button"
+                className="phase3-banner__nav phase3-banner__nav--prev"
+                onClick={handlePrevBanner}
+                aria-label="Previous banner slide"
+              >
+                <ChevronLeft size={20} />
+              </button>
+              <button
+                type="button"
+                className="phase3-banner__nav phase3-banner__nav--next"
+                onClick={handleNextBanner}
+                aria-label="Next banner slide"
+              >
+                <ChevronRight size={20} />
+              </button>
+
+              <div className="phase3-banner__dots" role="tablist" aria-label="Select product banner">
+                {PHASE3_BANNER_SLIDES.map((slide, idx) => (
+                  <button
+                    key={slide.image}
+                    type="button"
+                    role="tab"
+                    aria-selected={idx === bannerIndex}
+                    aria-label={`Banner ${idx + 1}: ${slide.title}`}
+                    className={`phase3-banner__dot ${idx === bannerIndex ? 'is-active' : ''}`}
+                    onClick={() => setBannerIndex(idx)}
+                  />
+                ))}
+              </div>
+            </div>
+          </div>
+        </section>
+      )}
+
+      {!activePhase.hideProducts && (
+        <section className="section container" id="featuredProductsSection">
+          <div className="section-head">
+            <h2>
+              {activePhase.showHeroContent
+                ? 'Hero Products & Best Sellers'
+                : 'Featured Products'}
+            </h2>
+            <Link to="/shop" className="text-link">View all products</Link>
+          </div>
+          {loading ? (
+            <div className="message" style={{ textAlign: 'center' }}>Loading featured products...</div>
+          ) : (
+            <div className="product-grid">
+              {featuredProducts.map((p) => (<ProductCard key={p.id} product={p} />))}
+            </div>
+          )}
+        </section>
+      )}
+
       {activePhase.showBrandFocus && (
         <section className="protect-story-section" id="protectStory" aria-label="The Protect Story">
           <div className="container">
@@ -596,25 +658,21 @@ export default function Home() {
         </section>
       )}
 
-      <section className="section container">
-        <div className="section-head">
-          <h2>
-            {activePhase.hideProducts
-              ? 'Formulations Under Wraps'
-              : activePhase.showHeroContent
-                ? 'Hero Products & Best Sellers'
-                : 'Featured Products'}
-          </h2>
-          <Link to="/shop" className="text-link">View all products</Link>
-        </div>
-        {loading ? (
-          <div className="message" style={{ textAlign: 'center' }}>Loading featured products...</div>
-        ) : (
-          <div className="product-grid">
-            {featuredProducts.map((p) => (<ProductCard key={p.id} product={p} />))}
+      {activePhase.hideProducts && (
+        <section className="section container">
+          <div className="section-head">
+            <h2>Formulations Under Wraps</h2>
+            <Link to="/shop" className="text-link">View all products</Link>
           </div>
-        )}
-      </section>
+          {loading ? (
+            <div className="message" style={{ textAlign: 'center' }}>Loading featured products...</div>
+          ) : (
+            <div className="product-grid">
+              {featuredProducts.map((p) => (<ProductCard key={p.id} product={p} />))}
+            </div>
+          )}
+        </section>
+      )}
 
       <section className="brand-strip">
         <div className="container"><p>Born in Dubai. Trusted Globally. Now in India.</p></div>
@@ -651,8 +709,14 @@ export default function Home() {
           </div>
         </div>
         <div className="coming-soon-banner">
-          <span className="coming-soon-badge">🎉 Coming Soon</span>
-          <p>New formulations and exciting products launching soon!</p>
+          <span className="coming-soon-badge">
+            {activePhase.allowPurchase ? '✦ Now Live Across India' : '🎉 Coming Soon'}
+          </span>
+          <p>
+            {activePhase.allowPurchase
+              ? 'Shop our WHO-GMP certified UAE gummy range with fast nationwide delivery.'
+              : 'New formulations and exciting products launching soon!'}
+          </p>
         </div>
       </section>
 

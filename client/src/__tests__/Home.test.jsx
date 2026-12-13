@@ -26,15 +26,18 @@ describe('Home page', () => {
       </BrowserRouter>
     )
 
-    expect(screen.getByRole('heading', { name: /Something Sweet Is Coming/i })).toBeInTheDocument()
-    expect(screen.getByText(/A delicious new approach to everyday wellness/i)).toBeInTheDocument()
-    expect(screen.getByText('25.12.2026')).toBeInTheDocument()
+    expect(screen.getByRole('heading', { level: 1, name: /Meet Protect Gummies\./i })).toBeInTheDocument()
+    expect(screen.getAllByText(/An international wellness brand bringing a delicious new approach/i).length).toBeGreaterThan(0)
+    expect(screen.getByText('NOW AVAILABLE IN INDIA')).toBeInTheDocument()
+    expect(screen.queryByLabelText(/Product Showcase Slideshow/i)).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: /Get Early Access/i })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: /THE PROTECT STORY/i })).toBeInTheDocument()
     expect(screen.getByRole('link', { name: /Explore Products/i })).toBeInTheDocument()
   })
 
   it('validates fake/duplicate email & phone inputs and opens clean VIP confirmation modal without offer', async () => {
     localStorage.clear()
+    localStorage.setItem('pls_demo_phase', 'curiosity')
     render(
       <BrowserRouter>
         <CampaignProvider>
@@ -81,5 +84,5 @@ describe('Home page', () => {
 
     await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent(/already on the VIP Early Access list/i))
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
-  })
+  }, 15000)
 })

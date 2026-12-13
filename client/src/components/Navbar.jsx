@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { signOut } from 'firebase/auth'
 import { auth } from '../firebase'
-import { Home as HomeIcon, ShoppingBag, Info, Phone } from 'lucide-react'
+import { Home as HomeIcon, ShoppingBag, Info, Phone, Shield, User } from 'lucide-react'
 import { useCampaign } from '../context/CampaignContext'
 
 const NAV_LINKS = [
@@ -156,7 +156,7 @@ export default function Navbar({ cart, currentUser, userRole }) {
                 >
                   <div className="navbar-pill__cart-header">
                     <h3>Cart</h3>
-                    <button className="navbar-pill__cart-close" onClick={() => setCartOpen(false)} aria-label="Close cart">&times;</button>
+                    <button type="button" className="navbar-pill__cart-close" onClick={() => setCartOpen(false)} aria-label="Close cart">&times;</button>
                   </div>
                   {!activePhase.allowPurchase ? (
                     <div style={{ padding: '16px', textAlign: 'center' }}>
@@ -252,10 +252,16 @@ export default function Navbar({ cart, currentUser, userRole }) {
                     )
                   })}
                   {currentUser && userRole === 'admin' && (
-                    <Link to="/admin" className="navbar-mobile__link" onClick={() => setMenuOpen(false)}>Admin</Link>
+                    <Link to="/admin" className="navbar-mobile__link" onClick={() => setMenuOpen(false)}>
+                      <Shield size={17} />
+                      <span>Admin</span>
+                    </Link>
                   )}
                   {currentUser && (
-                    <Link to="/dashboard" className="navbar-mobile__link" onClick={() => setMenuOpen(false)}>My Account</Link>
+                    <Link to="/dashboard" className="navbar-mobile__link" onClick={() => setMenuOpen(false)}>
+                      <User size={17} />
+                      <span>My Account</span>
+                    </Link>
                   )}
                 </nav>
                 <div className="navbar-mobile__footer">

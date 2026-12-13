@@ -120,12 +120,12 @@ export default function LaunchDemo() {
             <span style={{ fontSize: '13px', color: 'rgba(250,247,240,0.75)' }}>
               • Demo Signups: <strong>{registeredEmails.length}</strong> • Wishlisted SKUs: <strong>{wishlistSlugs.length}</strong>
             </span>
-            <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', flex: '1 1 auto', justifyContent: 'flex-start' }}>
+            <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', flex: '1 1 100%', maxWidth: '100%', justifyContent: 'flex-start' }}>
               <button
                 type="button"
                 onClick={() => navigate('/')}
                 className="btn btn-gold"
-                style={{ padding: '8px 16px', fontSize: '12px' }}
+                style={{ padding: '10px 14px', fontSize: '11.5px', maxWidth: '100%', whiteSpace: 'normal', textAlign: 'center' }}
               >
                 Open Home in This Phase →
               </button>
@@ -133,7 +133,7 @@ export default function LaunchDemo() {
                 type="button"
                 onClick={() => navigate('/shop')}
                 className="btn btn-outline-dark"
-                style={{ padding: '8px 16px', fontSize: '12px', color: '#faf7f0', borderColor: 'rgba(255,255,255,0.3)' }}
+                style={{ padding: '10px 14px', fontSize: '11.5px', maxWidth: '100%', color: '#faf7f0', borderColor: 'rgba(255,255,255,0.3)' }}
               >
                 Open Shop →
               </button>
@@ -142,7 +142,7 @@ export default function LaunchDemo() {
                   type="button"
                   onClick={resetPreviewPhase}
                   className="btn btn-outline-dark"
-                  style={{ padding: '8px 14px', fontSize: '12px', color: '#e8c872', borderColor: 'rgba(232, 200, 114, 0.45)' }}
+                  style={{ padding: '10px 14px', fontSize: '11.5px', maxWidth: '100%', color: '#e8c872', borderColor: 'rgba(232, 200, 114, 0.45)' }}
                 >
                   Reset to Live Storefront
                 </button>
