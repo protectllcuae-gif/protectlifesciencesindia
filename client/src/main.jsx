@@ -18,6 +18,8 @@ const About = lazy(() => import('./pages/About'))
 const Contact = lazy(() => import('./pages/Contact'))
 const Cart = lazy(() => import('./pages/Cart'))
 const Checkout = lazy(() => import('./pages/Checkout'))
+const ThankYou = lazy(() => import('./pages/ThankYou'))
+const Review = lazy(() => import('./pages/Review'))
 const AuthPage = lazy(() => import('./pages/AuthPage'))
 const CustomerDashboard = lazy(() => import('./pages/CustomerDashboard'))
 const Admin = lazy(() => import('./pages/Admin'))
@@ -53,6 +55,8 @@ createRoot(document.getElementById('root')).render(
                   <Route path="contact" element={<Contact />} />
                   <Route path="cart" element={<Cart />} />
                   <Route path="checkout" element={<Checkout />} />
+                  <Route path="thank-you" element={<ThankYou />} />
+                  <Route path="review" element={<Review />} />
                   {/* Unified auth: /login and /signup both render AuthPage */}
                   <Route path="login" element={<AuthPage />} />
                   <Route path="signup" element={<AuthPage />} />

@@ -3,6 +3,7 @@ import { Link, useParams, useOutletContext, useNavigate } from 'react-router-dom
 import { useProducts } from '../context/ProductContext'
 import { useCampaign } from '../context/CampaignContext'
 import ProductCard from '../components/ProductCard'
+import ProductReviewsSection from '../components/ProductReviewsSection'
 import { Check, ShoppingCart, CreditCard, Star, ShieldCheck, Truck, Award } from 'lucide-react'
 import SEO from '../components/SEO'
 import { getStockStatus } from '../utils/inventory'
@@ -304,6 +305,8 @@ export default function Product() {
           </div>
         </div>
       </article>
+
+      <ProductReviewsSection product={product} currentUser={currentUser} />
 
       {/* Related Products Grid */}
       {relatedProducts.length > 0 && (

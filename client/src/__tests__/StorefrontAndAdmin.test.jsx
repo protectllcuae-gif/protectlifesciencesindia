@@ -4,11 +4,14 @@ import { vi } from 'vitest'
 import { CampaignProvider } from '../context/CampaignContext'
 import Product from '../pages/Product'
 import Checkout from '../pages/Checkout'
+import Review from '../pages/Review'
 import Admin from '../pages/Admin'
 import SEO from '../components/SEO'
-import { addDoc } from 'firebase/firestore'
+import { addDoc, getDocs, setDoc, deleteDoc } from 'firebase/firestore'
 import { buildPdfBytesFromJpegPages, buildPdfFromJpegPages } from '../utils/brochurePdf'
 import OrdersManager from '../components/admin/OrdersManager'
+import ReviewManager from '../components/admin/ReviewManager'
+import ProductReviewsSection from '../components/ProductReviewsSection'
 import { formatOrderDeliverySheet } from '../utils/deliverySheetPdf'
 
 vi.mock('../firebase', () => ({
@@ -335,7 +338,13 @@ describe('Product, Checkout & Admin End-to-End Logic', () => {
       await waitFor(() =>
         expect(screen.getByText(/Order Confirmed!/i)).toBeInTheDocument()
       )
+      expect(screen.getByRole('heading', { name: /Thank You for Choosing Us!/i })).toBeInTheDocument()
       expect(screen.getByText('pay_sim_1')).toBeInTheDocument()
+      expect(screen.getByText('₹1,180')).toBeInTheDocument()
+      await waitFor(() =>
+        expect(screen.getByAltText(/Scan QR code to leave a Protect Gummies review/i)).toBeInTheDocument()
+      )
+      expect(screen.getByRole('link', { name: /Leave a Review/i })).toBeInTheDocument()
       expect(addDoc).toHaveBeenCalled()
       expect(clearCart).toHaveBeenCalled()
     } finally {
@@ -387,5 +396,223 @@ describe('Product, Checkout & Admin End-to-End Logic', () => {
     expect(dialog).toHaveTextContent('PIN: 411014')
     expect(screen.getByRole('button', { name: /Print Sheet/i })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /Download PDF/i })).toBeInTheDocument()
+  })
+
+  it('switches to Reviews tab in Admin and exposes print-ready SVG & PNG QR download buttons', async () => {
+    render(
+      <MemoryRouter initialEntries={['/admin']}>
+        <CampaignProvider>
+          <Admin />
+        </CampaignProvider>
+      </MemoryRouter>
+    )
+
+    const reviewsTab = await screen.findByRole('button', { name: /^Reviews$/i })
+    fireEvent.click(reviewsTab)
+
+    expect(await screen.findByText(/https:\/\/www\.protectgummies\.com\/review/i)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /Download SVG \(Poster \/ Banner Print\)/i })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /Download PNG \(1200×1200\)/i })).toBeInTheDocument()
+  })
+
+  it('collects customer review on /review page (QR destination) and saves to pls_reviews', async () => {
+    localStorage.clear()
+    sessionStorage.clear()
+    render(
+      <MemoryRouter initialEntries={['/review?order=ord_demo_1&name=Riya']}>
+        <Routes>
+          <Route path="/review" element={<Review />} />
+        </Routes>
+      </MemoryRouter>
+    )
+
+    expect(screen.getByDisplayValue('Riya')).toBeInTheDocument()
+    expect(screen.getByDisplayValue('ord_demo_1')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('radio', { name: /5 Stars/i }))
+    fireEvent.change(screen.getByPlaceholderText(/Tell us what you loved/i), {
+      target: { value: 'Loved the taste and fast delivery across Mumbai!' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: /Submit Review/i }))
+
+    await waitFor(() =>
+      expect(screen.getByText(/Thank You for Your 5-Star Review!/i)).toBeInTheDocument()
+    )
+
+    const saved = JSON.parse(localStorage.getItem('pls_reviews') || '[]')
+    expect(saved.length).toBe(1)
+    expect(saved[0].author).toBe('Riya')
+    expect(saved[0].rating).toBe(5)
+    expect(saved[0].orderId).toBe('ord_demo_1')
+  })
+
+  it('auto-fills checkout customer & purchased product on /review without making user re-type name or email', async () => {
+    localStorage.clear()
+    sessionStorage.clear()
+    sessionStorage.setItem(
+      'pls_last_order_thankyou',
+      JSON.stringify({
+        customerName: 'Rahim Shaikh',
+        customerEmail: 'rahim@example.com',
+        primaryProduct: 'Shilajit Stamina Gummies - Dark Chocolate Flavour, 30 gummies',
+        orderInfo: { orderId: 'ord_auto_99', primaryProduct: 'Shilajit Stamina Gummies - Dark Chocolate Flavour, 30 gummies' },
+      })
+    )
+
+    render(
+      <MemoryRouter initialEntries={['/review']}>
+        <Routes>
+          <Route path="/review" element={<Review />} />
+        </Routes>
+      </MemoryRouter>
+    )
+
+    expect(screen.getByText(/Reviewing as/i)).toHaveTextContent('Rahim Shaikh (rahim@example.com)')
+    expect(screen.getByText(/Shilajit Stamina Gummies - Dark Chocolate Flavour, 30 gummies/i)).toBeInTheDocument()
+    expect(screen.queryByPlaceholderText('Enter your name')).not.toBeInTheDocument()
+    expect(screen.queryByPlaceholderText('your@email.com')).not.toBeInTheDocument()
+
+    fireEvent.change(screen.getByPlaceholderText(/Tell us what you loved/i), {
+      target: { value: 'Super tasty and fast delivery!' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: /Submit Review/i }))
+
+    await waitFor(() =>
+      expect(screen.getByText(/Thank You for Your 5-Star Review!/i)).toBeInTheDocument()
+    )
+    const saved = JSON.parse(localStorage.getItem('pls_reviews') || '[]')
+    expect(saved[0].author).toBe('Rahim Shaikh')
+    expect(saved[0].product).toBe('Shilajit Stamina Gummies - Dark Chocolate Flavour, 30 gummies')
+    expect(saved[0].orderId).toBe('ord_auto_99')
+  })
+
+  it('syncs customer reviews from Firestore enquiries into Admin ReviewManager and promotes on Approve', async () => {
+    localStorage.clear()
+    vi.mocked(getDocs)
+      .mockResolvedValueOnce({ docs: [] })
+      .mockResolvedValueOnce({
+        docs: [
+          {
+            id: 'rev-enq-1',
+            data: () => ({
+              name: 'Neha Verma',
+              company: 'Customer Review (5/5★ · Biotin Hair Gummies)',
+              email: 'neha@example.com',
+              message: 'Great taste and shine! [Order: ORD123456]',
+            }),
+          },
+        ],
+      })
+
+    render(<ReviewManager />)
+
+    await waitFor(() => expect(screen.getAllByText('Neha Verma').length).toBeGreaterThan(0))
+    expect(screen.getAllByText('Biotin Hair Gummies').length).toBeGreaterThan(0)
+    expect(screen.getAllByText('Great taste and shine!').length).toBeGreaterThan(0)
+
+    fireEvent.click(screen.getAllByRole('button', { name: /Approve/i })[0])
+
+    await waitFor(() => {
+      expect(setDoc).toHaveBeenCalled()
+      expect(deleteDoc).toHaveBeenCalled()
+    })
+  })
+
+  it('bulk deletes all demo orders when Delete All is confirmed in OrdersManager', async () => {
+    vi.mocked(deleteDoc).mockClear()
+    const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(true)
+    const onRefresh = vi.fn(() => Promise.resolve())
+    const demoOrders = [
+      { id: 'ord-demo-1', name: 'Demo One', total: 580, status: 'Pending', items: [] },
+      { id: 'ord-demo-2', name: 'Demo Two', total: 679, status: 'Processing', items: [] },
+    ]
+
+    render(<OrdersManager orders={demoOrders} loading={false} onRefresh={onRefresh} />)
+
+    fireEvent.click(screen.getByRole('button', { name: /Delete All \(2\)/i }))
+
+    await waitFor(() => {
+      expect(deleteDoc).toHaveBeenCalledTimes(2)
+      expect(onRefresh).toHaveBeenCalled()
+    })
+    confirmSpy.mockRestore()
+  })
+
+  it('separates Product Reviews and QR Reviews cleanly in Admin ReviewManager and ignores legacy dummy samples', async () => {
+    localStorage.setItem(
+      'pls_reviews',
+      JSON.stringify([
+        { id: '1', author: 'Aman Sharma', rating: 5, comment: 'Old local seed', approved: true },
+      ])
+    )
+    vi.mocked(getDocs)
+      .mockResolvedValueOnce({
+        docs: [
+          {
+            id: 'rev-prod-approved',
+            data: () => ({
+              author: 'Kabir Sen',
+              product: 'Magnesium Gummies',
+              rating: 5,
+              comment: 'Helped my sleep within a week.',
+              reviewType: 'product',
+              approved: true,
+            }),
+          },
+        ],
+      })
+      .mockResolvedValueOnce({
+        docs: [
+          {
+            id: 'rev-qr-pending',
+            data: () => ({
+              name: 'Ananya Rao',
+              company: 'QR Review (5/5★ · General Experience)',
+              email: 'ananya@example.com',
+              message: 'Seamless checkout and cute packaging! [Order: ORD778899]',
+            }),
+          },
+        ],
+      })
+
+    render(<ReviewManager />)
+
+    await waitFor(() => expect(screen.getAllByText('Kabir Sen').length).toBeGreaterThan(0))
+    expect(screen.getAllByText('Ananya Rao').length).toBeGreaterThan(0)
+    expect(screen.queryByText('Aman Sharma')).not.toBeInTheDocument()
+
+    expect(screen.getByRole('heading', { name: /Product Reviews \(1\)/i })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: /QR Code Reviews \(1\)/i })).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: /^Product Reviews \(1\)/i }))
+    expect(screen.getByRole('heading', { name: /Product Reviews \(1\)/i })).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: /QR Code Reviews \(1\)/i })).not.toBeInTheDocument()
+  })
+
+  it('stores ProductReviewsSection submission to Firestore enquiries with valid rule schema fields', async () => {
+    vi.mocked(addDoc).mockClear()
+    vi.mocked(getDocs).mockResolvedValueOnce({ docs: [] })
+
+    render(
+      <ProductReviewsSection
+        product={{ name: 'Magnesium Gummies - Cherry Flavour', slug: 'magnesium' }}
+        currentUser={{ displayName: 'Meera Kapoor', email: 'meera@example.com' }}
+      />
+    )
+
+    fireEvent.change(screen.getByPlaceholderText(/Share your experience with taste, quality, and results/i), {
+      target: { value: 'Tasty cherry flavour and no artificial aftertaste.' },
+    })
+    fireEvent.submit(screen.getByRole('button', { name: /Submit Product Review/i }).closest('form'))
+
+    await waitFor(() =>
+      expect(screen.getByText(/Thank you for your product review!/i)).toBeInTheDocument()
+    )
+
+    expect(addDoc).toHaveBeenCalledTimes(1)
+    const payload = vi.mocked(addDoc).mock.calls[0][1]
+    expect(Object.keys(payload).sort()).toEqual(['company', 'createdAt', 'email', 'message', 'name'])
+    expect(payload.company).toMatch(/^Product Review \(5\/5★ · Magnesium Gummies/)
+    expect(payload.email).toBe('meera@example.com')
   })
 })

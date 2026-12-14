@@ -28,6 +28,7 @@ import {
   mapPaymentFailureToPopup,
 } from '../utils/paymentErrors'
 import { adjustProductStockForOrder, validateCartStock } from '../utils/inventory'
+import OrderThankYou from '../components/OrderThankYou'
 
 export default function Checkout() {
   const { cart, clearCart, currentUser } = useOutletContext() || { cart: [] }
@@ -510,19 +511,86 @@ export default function Checkout() {
         } catch {
           // ignore
         }
-        setPlacedOrderInfo(result)
+        const purchasedProduct = cart[0]?.name || 'General Experience'
+        const purchasedProducts = cart.map((i) => i.name).filter(Boolean)
+        const paidInfo = {
+          ...result,
+          total: grandTotal,
+          primaryProduct: purchasedProduct,
+          purchasedProducts,
+        }
+        setPlacedOrderInfo(paidInfo)
+        const thankYouPayload = {
+          orderInfo: paidInfo,
+          customerName: form.name,
+          customerEmail: form.email,
+          total: grandTotal,
+          primaryProduct: purchasedProduct,
+          purchasedProducts,
+          whatsappLink: '',
+        }
+        try {
+          sessionStorage.setItem('pls_last_order_thankyou', JSON.stringify(thankYouPayload))
+          localStorage.setItem(
+            'pls_last_review_prefill',
+            JSON.stringify({
+              name: form.name,
+              email: form.email,
+              orderId: result.orderId,
+              product: purchasedProduct,
+              products: purchasedProducts,
+            })
+          )
+        } catch {
+          // ignore
+        }
         if (clearCart) clearCart()
         setSubmitted(true)
       } else {
         const whatsappUrl = buildWhatsappUrl()
         setWhatsappLink(whatsappUrl)
+        const purchasedProduct = cart[0]?.name || 'General Experience'
+        const purchasedProducts = cart.map((i) => i.name).filter(Boolean)
         const firestoreId = await saveOrderToFirestore({
           status: 'Pending',
           paymentStatus: 'cod_pending',
           paymentMethod: 'WhatsApp / COD',
         })
         trackPurchase({ orderId: firestoreId, total: grandTotal, items: cart })
-        setPlacedOrderInfo({ orderId: firestoreId, method: 'WhatsApp / COD' })
+        const codInfo = {
+          orderId: firestoreId,
+          method: 'WhatsApp / COD',
+          total: grandTotal,
+          primaryProduct: purchasedProduct,
+          purchasedProducts,
+        }
+        setPlacedOrderInfo(codInfo)
+        try {
+          sessionStorage.setItem(
+            'pls_last_order_thankyou',
+            JSON.stringify({
+              orderInfo: codInfo,
+              customerName: form.name,
+              customerEmail: form.email,
+              total: grandTotal,
+              primaryProduct: purchasedProduct,
+              purchasedProducts,
+              whatsappLink: whatsappUrl,
+            })
+          )
+          localStorage.setItem(
+            'pls_last_review_prefill',
+            JSON.stringify({
+              name: form.name,
+              email: form.email,
+              orderId: firestoreId,
+              product: purchasedProduct,
+              products: purchasedProducts,
+            })
+          )
+        } catch {
+          // ignore
+        }
         if (clearCart) clearCart()
         setSubmitted(true)
       }
@@ -561,11 +629,41 @@ export default function Checkout() {
       } catch {
         // ignore
       }
-      setPlacedOrderInfo({
+      const recoveredTotal = pendingPaidOrder?.payload?.total ?? grandTotal
+      const recoveredProduct =
+        pendingPaidOrder?.payload?.items?.[0]?.name || cart[0]?.name || 'General Experience'
+      const recoveredInfo = {
         orderId: firestoreId,
         paymentId: pendingPaidOrder.paymentId,
         method: 'Razorpay (Paid)',
-      })
+        total: recoveredTotal,
+        primaryProduct: recoveredProduct,
+      }
+      setPlacedOrderInfo(recoveredInfo)
+      try {
+        sessionStorage.setItem(
+          'pls_last_order_thankyou',
+          JSON.stringify({
+            orderInfo: recoveredInfo,
+            customerName: form.name,
+            customerEmail: form.email,
+            total: recoveredTotal,
+            primaryProduct: recoveredProduct,
+            whatsappLink: '',
+          })
+        )
+        localStorage.setItem(
+          'pls_last_review_prefill',
+          JSON.stringify({
+            name: form.name,
+            email: form.email,
+            orderId: firestoreId,
+            product: recoveredProduct,
+          })
+        )
+      } catch {
+        // ignore
+      }
       if (clearCart) clearCart()
       setSubmitted(true)
     } catch (err) {
@@ -635,25 +733,13 @@ export default function Checkout() {
 
   if (submitted) {
     return (
-      <section className="pg-checkout-page">
-        <div className="pg-success-box" style={{ margin: '60px auto' }}>
-          <div className="pg-success-icon">✓</div>
-          <h1>Order Confirmed!</h1>
-          <p>
-            Thank you, {form.name}! Your order <strong>{placedOrderInfo?.orderId}</strong> ({placedOrderInfo?.method}) has been recorded.
-            {placedOrderInfo?.paymentId && (
-              <> Payment ID: <code>{placedOrderInfo.paymentId}</code>.</>
-            )}
-          </p>
-          {whatsappLink && (
-            <a href={whatsappLink} target="_blank" rel="noopener noreferrer" className="btn btn-gold" style={{ display: 'inline-flex', textDecoration: 'none', marginTop: '16px', marginBottom: '24px' }}>
-              💬 Complete Order on WhatsApp
-            </a>
-          )}
-          <br />
-          <Link to="/shop" className="btn btn-ghost" style={{ display: 'inline-flex', textDecoration: 'none' }}>Continue Shopping</Link>
-        </div>
-      </section>
+      <OrderThankYou
+        orderInfo={placedOrderInfo}
+        customerName={form.name}
+        customerEmail={form.email}
+        total={placedOrderInfo?.total}
+        whatsappLink={whatsappLink}
+      />
     )
   }
 
@@ -736,8 +822,8 @@ export default function Checkout() {
                   </div>
                 )}
                 {!razorpayConfig.configured && (
-                  <div style={{ fontSize: '12px', color: '#8a6d1b' }}>
-                    Configure RAZORPAY_KEY_ID &amp; RAZORPAY_KEY_SECRET in .env to enable live online payments.
+                  <div style={{ fontSize: '12px', color: '#8a6d1b', marginTop: '3px' }}>
+                    Online UPI &amp; Card payments launching soon — please use Cash on Delivery / WhatsApp below.
                   </div>
                 )}
               </div>

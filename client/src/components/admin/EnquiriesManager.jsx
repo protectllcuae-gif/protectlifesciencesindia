@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react'
 import { db } from '../../firebase'
 import { collection, deleteDoc, doc, getDocs, updateDoc } from 'firebase/firestore'
 import { Mail, Phone, Trash2, CheckCircle2, Clock } from 'lucide-react'
+import { isReviewEnquiryCompany } from '../../utils/reviewStorage'
 
 function formatEnquiryDate(raw) {
   if (!raw) return 'Recent'
@@ -21,7 +22,9 @@ export default function EnquiriesManager() {
     setError('')
     try {
       const snap = await getDocs(collection(db, 'enquiries'))
-      const rows = snap.docs.map((d) => ({ id: d.id, ...d.data() }))
+      const rows = snap.docs
+        .map((d) => ({ id: d.id, ...d.data() }))
+        .filter((d) => !isReviewEnquiryCompany(d.company))
       rows.sort((a, b) => {
         const tA = a.createdAt?.seconds || (a.createdAt ? Date.parse(a.createdAt) / 1000 : 0) || 0
         const tB = b.createdAt?.seconds || (b.createdAt ? Date.parse(b.createdAt) / 1000 : 0) || 0

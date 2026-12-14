@@ -47,6 +47,7 @@ export default function OrdersManager({ orders, loading, onRefresh }) {
   const [savingId, setSavingId] = useState(null)
   const [printOrders, setPrintOrders] = useState(null)
   const [pdfDownloading, setPdfDownloading] = useState(false)
+  const [deletingAll, setDeletingAll] = useState(false)
   const [actionError, setActionError] = useState('')
 
   useEffect(() => {
@@ -109,6 +110,27 @@ export default function OrdersManager({ orders, loading, onRefresh }) {
       if (onRefresh) await onRefresh()
     } catch (err) {
       setActionError(err?.message || 'Failed to delete order.')
+    }
+  }
+
+  const handleDeleteAllVisible = async () => {
+    const targets = filter === 'All' ? orders : filtered
+    if (!targets || targets.length === 0 || deletingAll) return
+    const label = filter === 'All' ? `all ${targets.length} order(s)` : `${targets.length} "${filter}" order(s)`
+    if (!window.confirm(`Permanently delete ${label}? This cannot be undone.`)) return
+    setDeletingAll(true)
+    setActionError('')
+    try {
+      for (let i = 0; i < targets.length; i += 20) {
+        const chunk = targets.slice(i, i + 20)
+        await Promise.all(chunk.map((o) => deleteDoc(doc(db, 'orders', o.id))))
+      }
+      setExpandedId(null)
+      if (onRefresh) await onRefresh()
+    } catch (err) {
+      setActionError(err?.message || 'Failed to delete orders.')
+    } finally {
+      setDeletingAll(false)
     }
   }
 
@@ -230,6 +252,21 @@ export default function OrdersManager({ orders, loading, onRefresh }) {
           <button type="button" onClick={exportCSV} className="admin-btn admin-btn--gold admin-btn--sm">
             <Download size={14} /> Export Ledger CSV
           </button>
+          {filtered.length > 0 && (
+            <button
+              type="button"
+              onClick={handleDeleteAllVisible}
+              disabled={deletingAll}
+              className="admin-btn admin-btn--danger admin-btn--sm"
+            >
+              <Trash2 size={14} />{' '}
+              {deletingAll
+                ? 'Deleting...'
+                : filter === 'All'
+                  ? `Delete All (${filtered.length})`
+                  : `Delete ${filter} (${filtered.length})`}
+            </button>
+          )}
         </div>
       </div>
 
