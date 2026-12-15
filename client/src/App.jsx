@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import { Outlet, useLocation } from 'react-router-dom'
 import { auth } from './firebase'
 import Navbar from './components/Navbar'
@@ -15,12 +15,19 @@ export default function App() {
   const [userRole, setUserRole] = useState(null)
   const [authReady, setAuthReady] = useState(false)
 
+  const isInitialRouteRef = useRef(true)
+
   useEffect(() => {
     captureUtmParams()
     initMetaPixel()
   }, [])
 
   useEffect(() => {
+    // Avoid firing a duplicate PageView on initial load since index.html tracks the landing PageView.
+    if (isInitialRouteRef.current) {
+      isInitialRouteRef.current = false
+      if (typeof window !== 'undefined' && typeof window.fbq === 'function') return
+    }
     trackPageView()
   }, [location.pathname])
 
