@@ -1,6 +1,7 @@
 const express = require('express')
 const checkoutRoutes = require('../server/routes/checkout')
 const waitlistRoutes = require('../server/routes/waitlist')
+const whatsappRoutes = require('../server/routes/whatsapp')
 
 const app = express()
 
@@ -15,6 +16,7 @@ app.use(
 
 app.use('/api', checkoutRoutes)
 app.use('/api', waitlistRoutes)
+app.use('/api', whatsappRoutes)
 app.get('/api/health', (req, res) => {
   res.json({ ok: true, service: 'protect-life-sciences-api' })
 })
