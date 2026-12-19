@@ -146,12 +146,25 @@ async function resolveProductDocIds(items, dbInstance, productsList = []) {
   return quantitiesByDocId
 }
 
+async function readProductSnapshotsInTx(transaction, quantitiesByDocId, dbInstance) {
+  const snapshots = []
+  for (const [productId, qty] of quantitiesByDocId.entries()) {
+    const ref = doc(dbInstance, 'products', productId)
+    const snap = await transaction.get(ref)
+    if (snap.exists()) {
+      snapshots.push({ ref, productId, qty, data: snap.data() })
+    }
+  }
+  return snapshots
+}
+
 /**
  * Atomically adjusts product stock counts (`deltaSign = -1` to deduct, `+1` to restock).
  */
 export async function adjustProductStockForOrder(items = [], deltaSign = -1, options = {}) {
   const dbInstance = options.dbInstance || db
   const productsList = options.productsList || []
+  const strictStock = Boolean(options.strictStock)
   if (!dbInstance || !Array.isArray(items) || items.length === 0) {
     return { adjusted: false, updatedIds: [] }
   }
@@ -163,12 +176,16 @@ export async function adjustProductStockForOrder(items = [], deltaSign = -1, opt
 
   const updatedIds = []
   await runTransaction(dbInstance, async (transaction) => {
-    const snapshots = []
-    for (const [productId, qty] of quantitiesByDocId.entries()) {
-      const ref = doc(dbInstance, 'products', productId)
-      const snap = await transaction.get(ref)
-      if (snap.exists()) {
-        snapshots.push({ ref, productId, qty, data: snap.data() })
+    const snapshots = await readProductSnapshotsInTx(transaction, quantitiesByDocId, dbInstance)
+
+    if (deltaSign < 0 && strictStock) {
+      for (const { qty, data } of snapshots) {
+        const current = normalizeStock(data.stock, DEFAULT_INITIAL_STOCK)
+        if (current < qty) {
+          const err = new Error(`Insufficient stock for ${data.name || 'selected product'}.`)
+          err.code = 'INSUFFICIENT_STOCK'
+          throw err
+        }
       }
     }
 
@@ -191,8 +208,104 @@ export async function adjustProductStockForOrder(items = [], deltaSign = -1, opt
 }
 
 /**
+ * Atomically validates/deducts product inventory AND creates a deterministic order document
+ * in one Firestore transaction (prevents duplicate paid orders and partial stock-only writes).
+ */
+export async function createOrderAtomic(orderPayload, options = {}) {
+  const dbInstance = options.dbInstance || db
+  const productsList = options.productsList || []
+  const orderDocId = options.orderDocId || orderPayload?.paymentId || null
+  const allowBackorderOnPaid = Boolean(options.allowBackorderOnPaid)
+
+  let hasTxSupport = false
+  try {
+    hasTxSupport = Boolean(
+      dbInstance && orderDocId && typeof doc === 'function' && typeof runTransaction === 'function'
+    )
+  } catch {
+    hasTxSupport = false
+  }
+  if (!hasTxSupport) {
+    const err = new Error('TX_CREATE_UNSUPPORTED')
+    err.code = 'TX_CREATE_UNSUPPORTED'
+    throw err
+  }
+
+  const items = Array.isArray(orderPayload?.items) ? orderPayload.items : []
+  const quantitiesByDocId = await resolveProductDocIds(items, dbInstance, productsList)
+
+  let result = { orderId: orderDocId, alreadyExists: false, stockDeducted: false, updatedIds: [] }
+
+  await runTransaction(dbInstance, async (transaction) => {
+    if (typeof transaction?.set !== 'function') {
+      const err = new Error('TX_CREATE_UNSUPPORTED')
+      err.code = 'TX_CREATE_UNSUPPORTED'
+      throw err
+    }
+
+    const orderRef = doc(dbInstance, 'orders', orderDocId)
+    const existingOrderSnap = await transaction.get(orderRef)
+    if (existingOrderSnap?.exists?.()) {
+      result = {
+        orderId: orderRef.id,
+        alreadyExists: true,
+        stockDeducted: Boolean(existingOrderSnap.data()?.stockDeducted),
+        updatedIds: [],
+      }
+      return
+    }
+
+    const snapshots = quantitiesByDocId.size > 0
+      ? await readProductSnapshotsInTx(transaction, quantitiesByDocId, dbInstance)
+      : []
+
+    if (!allowBackorderOnPaid) {
+      for (const { qty, data } of snapshots) {
+        const current = normalizeStock(data.stock, DEFAULT_INITIAL_STOCK)
+        if (current < qty) {
+          const err = new Error(`${data.name || 'A product in your cart'} only has ${current} unit(s) left in stock.`)
+          err.code = 'INSUFFICIENT_STOCK'
+          throw err
+        }
+      }
+    }
+
+    const updatedIds = []
+    for (const { ref, productId, qty, data } of snapshots) {
+      const current = normalizeStock(data.stock, DEFAULT_INITIAL_STOCK)
+      const nextStock = Math.max(0, current - qty)
+      transaction.update(ref, {
+        stock: nextStock,
+        updatedAt: serverTimestamp(),
+      })
+      updatedIds.push(productId)
+    }
+
+    transaction.set(orderRef, {
+      ...orderPayload,
+      stockDeducted: updatedIds.length > 0,
+      stockRestored: false,
+      createdAt: serverTimestamp(),
+    })
+
+    result = {
+      orderId: orderRef.id,
+      alreadyExists: false,
+      stockDeducted: updatedIds.length > 0,
+      updatedIds,
+    }
+  })
+
+  if (result.updatedIds.length > 0) {
+    await invalidateCatalogCache(dbInstance)
+  }
+
+  return result
+}
+
+/**
  * Customer self-service order cancellation (Pending / Processing orders only).
- * Automatically restores product stock once when `stockDeducted` was set.
+ * Atomically checks live order status + restores product stock once inside one transaction.
  */
 export async function submitCustomerOrderCancellation(order, reason, productsList = [], dbInstance = db) {
   if (!order?.id) throw new Error('Order ID is required.')
@@ -204,25 +317,72 @@ export async function submitCustomerOrderCancellation(order, reason, productsLis
     throw new Error('Please share a brief reason for cancelling this order.')
   }
 
+  const quantitiesByDocId =
+    order.stockDeducted !== false && !order.stockRestored
+      ? await resolveProductDocIds(order.items || [], dbInstance, productsList)
+      : new Map()
+
   let restocked = false
-  if (order.stockDeducted !== false && !order.stockRestored) {
-    const stockResult = await adjustProductStockForOrder(order.items || [], 1, {
-      dbInstance,
-      productsList,
+  let orderUpdatedInTx = false
+  let alreadyRestoredInDb = Boolean(order.stockRestored)
+
+  if (typeof runTransaction === 'function' && dbInstance) {
+    await runTransaction(dbInstance, async (transaction) => {
+      const orderRef = doc(dbInstance, 'orders', order.id)
+      const orderSnap = await transaction.get(orderRef)
+      const hasLiveOrder = Boolean(orderSnap?.exists?.())
+      const liveOrder = hasLiveOrder ? { id: order.id, ...orderSnap.data() } : order
+
+      if (hasLiveOrder && !canCustomerCancelOrder(liveOrder)) {
+        throw new Error('This order can no longer be cancelled directly because it is already shipped or completed.')
+      }
+
+      alreadyRestoredInDb = Boolean(liveOrder.stockRestored)
+      const shouldRestock = liveOrder.stockDeducted !== false && !alreadyRestoredInDb
+      const snapshots =
+        shouldRestock && quantitiesByDocId.size > 0
+          ? await readProductSnapshotsInTx(transaction, quantitiesByDocId, dbInstance)
+          : []
+
+      for (const { ref, qty, data } of snapshots) {
+        const current = normalizeStock(data.stock, DEFAULT_INITIAL_STOCK)
+        transaction.update(ref, {
+          stock: current + qty,
+          updatedAt: serverTimestamp(),
+        })
+        restocked = true
+      }
+
+      if (hasLiveOrder) {
+        transaction.update(orderRef, {
+          status: 'Cancelled',
+          cancelReason: cleanReason,
+          cancelledBy: 'customer',
+          cancelledAt: serverTimestamp(),
+          stockRestored: Boolean(alreadyRestoredInDb || restocked),
+          updatedAt: serverTimestamp(),
+        })
+        orderUpdatedInTx = true
+      }
     })
-    restocked = stockResult.adjusted
   }
 
-  await updateDoc(doc(dbInstance, 'orders', order.id), {
-    status: 'Cancelled',
-    cancelReason: cleanReason,
-    cancelledBy: 'customer',
-    cancelledAt: serverTimestamp(),
-    stockRestored: Boolean(order.stockRestored || restocked),
-    updatedAt: serverTimestamp(),
-  })
+  if (!orderUpdatedInTx) {
+    await updateDoc(doc(dbInstance, 'orders', order.id), {
+      status: 'Cancelled',
+      cancelReason: cleanReason,
+      cancelledBy: 'customer',
+      cancelledAt: serverTimestamp(),
+      stockRestored: Boolean(alreadyRestoredInDb || restocked),
+      updatedAt: serverTimestamp(),
+    })
+  }
 
-  return { status: 'Cancelled', stockRestored: Boolean(order.stockRestored || restocked) }
+  if (restocked) {
+    await invalidateCatalogCache(dbInstance)
+  }
+
+  return { status: 'Cancelled', stockRestored: Boolean(alreadyRestoredInDb || restocked) }
 }
 
 /**
@@ -250,7 +410,7 @@ export async function submitCustomerReturnRequest(order, reason, dbInstance = db
 }
 
 /**
- * Computes idempotent stock transition for an Admin order status update and executes it.
+ * Atomically executes Admin order status transitions and single-use stock restoration.
  */
 export async function updateAdminOrderWithInventory(
   order,
@@ -262,37 +422,80 @@ export async function updateAdminOrderWithInventory(
   if (!order?.id) throw new Error('Order ID is required.')
 
   const normalizedNext = String(nextStatus || '').trim().toLowerCase()
-  const shouldRestock =
-    (normalizedNext === 'cancelled' || normalizedNext === 'returned') &&
-    order.stockDeducted !== false &&
-    !order.stockRestored
+  const isRestockStatus = normalizedNext === 'cancelled' || normalizedNext === 'returned'
+
+  const quantitiesByDocId =
+    isRestockStatus && order.stockDeducted !== false && !order.stockRestored
+      ? await resolveProductDocIds(order.items || [], dbInstance, productsList)
+      : new Map()
 
   let restocked = false
-  if (shouldRestock) {
-    const stockResult = await adjustProductStockForOrder(order.items || [], 1, {
-      dbInstance,
-      productsList,
+  let orderUpdatedInTx = false
+  let alreadyRestoredInDb = Boolean(order.stockRestored)
+
+  if (typeof runTransaction === 'function' && dbInstance) {
+    await runTransaction(dbInstance, async (transaction) => {
+      const orderRef = doc(dbInstance, 'orders', order.id)
+      const orderSnap = await transaction.get(orderRef)
+      const hasLiveOrder = Boolean(orderSnap?.exists?.())
+      const liveOrder = hasLiveOrder ? { id: order.id, ...orderSnap.data() } : order
+
+      alreadyRestoredInDb = Boolean(liveOrder.stockRestored)
+      const shouldRestock = isRestockStatus && liveOrder.stockDeducted !== false && !alreadyRestoredInDb
+      const snapshots =
+        shouldRestock && quantitiesByDocId.size > 0
+          ? await readProductSnapshotsInTx(transaction, quantitiesByDocId, dbInstance)
+          : []
+
+      for (const { ref, qty, data } of snapshots) {
+        const current = normalizeStock(data.stock, DEFAULT_INITIAL_STOCK)
+        transaction.update(ref, {
+          stock: current + qty,
+          updatedAt: serverTimestamp(),
+        })
+        restocked = true
+      }
+
+      if (hasLiveOrder) {
+        const updatePayload = {
+          status: nextStatus,
+          ...extraFields,
+          updatedAt: serverTimestamp(),
+        }
+        if (restocked) updatePayload.stockRestored = true
+        if (normalizedNext === 'cancelled' && !liveOrder.cancelledAt) {
+          updatePayload.cancelledBy = liveOrder.cancelledBy || 'admin'
+          updatePayload.cancelledAt = serverTimestamp()
+        }
+        if (normalizedNext === 'returned' && !liveOrder.returnedAt) {
+          updatePayload.returnedAt = serverTimestamp()
+        }
+        transaction.update(orderRef, updatePayload)
+        orderUpdatedInTx = true
+      }
     })
-    restocked = stockResult.adjusted
   }
 
-  const updatePayload = {
-    status: nextStatus,
-    ...extraFields,
-    updatedAt: serverTimestamp(),
+  if (!orderUpdatedInTx) {
+    const updatePayload = {
+      status: nextStatus,
+      ...extraFields,
+      updatedAt: serverTimestamp(),
+    }
+    if (restocked) updatePayload.stockRestored = true
+    if (normalizedNext === 'cancelled' && !order.cancelledAt) {
+      updatePayload.cancelledBy = order.cancelledBy || 'admin'
+      updatePayload.cancelledAt = serverTimestamp()
+    }
+    if (normalizedNext === 'returned' && !order.returnedAt) {
+      updatePayload.returnedAt = serverTimestamp()
+    }
+    await updateDoc(doc(dbInstance, 'orders', order.id), updatePayload)
   }
 
   if (restocked) {
-    updatePayload.stockRestored = true
-  }
-  if (normalizedNext === 'cancelled' && !order.cancelledAt) {
-    updatePayload.cancelledBy = order.cancelledBy || 'admin'
-    updatePayload.cancelledAt = serverTimestamp()
-  }
-  if (normalizedNext === 'returned' && !order.returnedAt) {
-    updatePayload.returnedAt = serverTimestamp()
+    await invalidateCatalogCache(dbInstance)
   }
 
-  await updateDoc(doc(dbInstance, 'orders', order.id), updatePayload)
-  return { status: nextStatus, stockRestored: Boolean(order.stockRestored || restocked), restocked }
+  return { status: nextStatus, stockRestored: Boolean(alreadyRestoredInDb || restocked), restocked }
 }

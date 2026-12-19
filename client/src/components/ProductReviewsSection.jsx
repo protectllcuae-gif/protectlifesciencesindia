@@ -158,20 +158,13 @@ export default function ProductReviewsSection({ product, currentUser }) {
           </div>
         ) : (
           <form
+            className="pg-product-review-form"
             onSubmit={handleSubmit}
             noValidate
-            style={{
-              background: '#ffffff',
-              border: '1px solid rgba(22, 56, 41, 0.12)',
-              borderRadius: '16px',
-              padding: '22px',
-              display: 'grid',
-              gap: '12px',
-            }}
           >
-            <h3 style={{ margin: 0, fontSize: '17px', color: 'var(--green-dark)' }}>Write a Product Review</h3>
+            <h3 style={{ margin: 0, fontSize: '18px', color: 'var(--green-dark)' }}>Write a Product Review</h3>
             {error && <div className="form-error" role="alert">{error}</div>}
-            <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
               <span style={{ fontSize: '13px', fontWeight: 600, color: '#374151', marginRight: '6px' }}>Rating:</span>
               {[1, 2, 3, 4, 5].map((val) => (
                 <button
@@ -192,26 +185,23 @@ export default function ProductReviewsSection({ product, currentUser }) {
                 value={author}
                 onChange={(e) => setAuthor(e.target.value)}
                 required
-                style={{ width: '100%', padding: '10px 12px', borderRadius: '10px', border: '1px solid rgba(22,56,41,0.2)', fontFamily: 'inherit', fontSize: '14px' }}
               />
               <input
                 type="email"
                 placeholder="Email (Optional)"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                style={{ width: '100%', padding: '10px 12px', borderRadius: '10px', border: '1px solid rgba(22,56,41,0.2)', fontFamily: 'inherit', fontSize: '14px' }}
               />
             </div>
             <textarea
-              rows={3}
+              rows={4}
               placeholder="Share your experience with taste, quality, and results..."
               value={comment}
               onChange={(e) => setComment(e.target.value)}
               required
-              style={{ width: '100%', padding: '10px 12px', borderRadius: '10px', border: '1px solid rgba(22,56,41,0.2)', fontFamily: 'inherit', fontSize: '14px' }}
             />
             <div>
-              <button type="submit" className="btn btn-gold" disabled={submitting}>
+              <button type="submit" className="btn btn-gold" disabled={submitting} style={{ maxWidth: '100%' }}>
                 {submitting ? 'Submitting...' : 'Submit Product Review'}
               </button>
             </div>

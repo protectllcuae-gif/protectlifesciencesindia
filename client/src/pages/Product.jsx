@@ -118,6 +118,7 @@ export default function Product() {
         keywords={`${product.name}, ${product.category || 'Gummies'}, health supplement, buy online, protect life sciences`}
       />
 
+      <div className="product-page-shell">
       <article className="product-detail">
         <div className="product-detail-meta container">
           <Link className="pg-back-link" to="/shop">← BACK TO SHOP</Link>
@@ -319,6 +320,7 @@ export default function Product() {
           </div>
         </section>
       )}
+      </div>
     </>
   )
 }

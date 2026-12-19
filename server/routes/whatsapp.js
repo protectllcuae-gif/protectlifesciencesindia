@@ -154,11 +154,13 @@ router.get('/whatsapp/status', (_req, res) => {
   const hasPhoneId = Boolean((process.env.WHATSAPP_PHONE_NUMBER_ID || '').trim())
   const hasVerifyToken = Boolean((process.env.WHATSAPP_VERIFY_TOKEN || '').trim())
   const cleanNumber = String(process.env.VITE_WHATSAPP_NUMBER || '917385060011').replace(/\D/g, '')
+  const cleanBotNumber = String(process.env.VITE_WHATSAPP_BOT_NUMBER || '917248999735').replace(/\D/g, '')
   res.json({
     configured: hasToken && hasPhoneId,
     webhookConfigured: hasVerifyToken,
     mode: hasToken && hasPhoneId ? 'live' : 'test_fallback',
     whatsappNumber: cleanNumber,
+    botNumber: cleanBotNumber,
   })
 })
 

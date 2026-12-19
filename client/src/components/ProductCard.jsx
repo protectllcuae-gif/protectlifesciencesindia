@@ -124,7 +124,7 @@ export default function ProductCard({ product }) {
           )}
 
           {activePhase.showWishlistOnly ? (
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+            <div className="product-card-actions">
               <Link to={`/product/${product.slug}`} className="btn btn-outline-dark" style={{ fontSize: '10px', padding: '9px 12px' }}>
                 Details →
               </Link>

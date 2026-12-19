@@ -194,7 +194,7 @@ export default function OrderThankYou({
             </Link>
             <Link
               to="/shop"
-              className="btn btn-ghost"
+              className="btn btn-outline-dark"
               style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', textDecoration: 'none' }}
             >
               <ShoppingBag size={15} /> Continue Shopping

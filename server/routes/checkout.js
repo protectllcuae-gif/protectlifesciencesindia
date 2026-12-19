@@ -129,12 +129,14 @@ async function calculateCheckoutTotals(cart, couponCode, catalog, couponOverride
     const dynamicCoupon = couponOverride || (await lookupFirestoreCoupon(normalized))
     if (dynamicCoupon?.disabled) {
       discount = 0
-    } else if (dynamicCoupon && (!dynamicCoupon.minOrder || subtotal >= dynamicCoupon.minOrder)) {
-      const pct = Math.min(100, Math.max(0, Number(dynamicCoupon.discount) || 0))
-      discount =
-        dynamicCoupon.type === 'fixed'
-          ? Math.min(subtotal, Math.max(0, Number(dynamicCoupon.discount) || 0))
-          : Math.round(subtotal * (pct / 100))
+    } else if (dynamicCoupon) {
+      if (!dynamicCoupon.minOrder || subtotal >= dynamicCoupon.minOrder) {
+        const pct = Math.min(100, Math.max(0, Number(dynamicCoupon.discount) || 0))
+        discount =
+          dynamicCoupon.type === 'fixed'
+            ? Math.min(subtotal, Math.max(0, Number(dynamicCoupon.discount) || 0))
+            : Math.round(subtotal * (pct / 100))
+      }
     } else if (normalized === 'LAUNCH25') {
       discount = Math.round(subtotal * 0.25)
     } else if (normalized === 'PROTECT10') {

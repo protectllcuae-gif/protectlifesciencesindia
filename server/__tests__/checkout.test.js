@@ -59,6 +59,20 @@ test('calculateCheckoutTotals applies shipping under 999 and supports dynamic fi
     shipping: 99,
     amount: 599,
   })
+
+  // Dynamic coupon whose minOrder is not met must not fall through to hardcoded promos
+  const unmetMin = await calculateCheckoutTotals(
+    [{ slug: 'vitamin-c', quantity: 1 }],
+    'LAUNCH25',
+    SAMPLE_CATALOG,
+    { code: 'LAUNCH25', type: 'percentage', discount: 25, minOrder: 1500 }
+  )
+  assert.deepEqual(unmetMin, {
+    subtotal: 600,
+    discount: 0,
+    shipping: 99,
+    amount: 699,
+  })
 })
 
 test('calculateCheckoutTotals rejects invalid or excessive quantities', async () => {
@@ -120,7 +134,15 @@ test('mapFirestoreProducts extracts valid live Firestore catalog entries', () =>
     { name: 'projects/demo/databases/(default)/documents/products/broken', fields: {} },
   ])
   assert.deepEqual(mapped, [
-    { id: 'custom-sku', slug: 'custom-sku', name: 'Custom Gummies', price: 999 },
+    {
+      id: 'custom-sku',
+      slug: 'custom-sku',
+      name: 'Custom Gummies',
+      category: '',
+      benefits: '',
+      ingredients: '',
+      price: 999,
+    },
   ])
 })
 

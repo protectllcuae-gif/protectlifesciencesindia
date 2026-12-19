@@ -1,4 +1,4 @@
-const DEFAULT_WHATSAPP_NUMBER = '917385060011'
+const DEFAULT_WHATSAPP_BOT_NUMBER = '917248999735'
 
 const GOAL_SLUGS = [
   {
@@ -24,8 +24,10 @@ const GOAL_SLUGS = [
 ]
 
 export function getCleanWhatsappNumber() {
-  const raw = (typeof import.meta !== 'undefined' && import.meta.env?.VITE_WHATSAPP_NUMBER) || DEFAULT_WHATSAPP_NUMBER
-  return String(raw).replace(/\D/g, '') || DEFAULT_WHATSAPP_NUMBER
+  const raw =
+    (typeof import.meta !== 'undefined' && import.meta.env?.VITE_WHATSAPP_BOT_NUMBER) ||
+    DEFAULT_WHATSAPP_BOT_NUMBER
+  return String(raw).replace(/\D/g, '') || DEFAULT_WHATSAPP_BOT_NUMBER
 }
 
 export function buildWhatsappHandoffUrl({ topic = '', cart = [], matchedProducts = [] } = {}) {

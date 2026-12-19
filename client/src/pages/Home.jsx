@@ -616,22 +616,24 @@ export default function Home() {
       )}
 
       {!activePhase.hideProducts && (
-        <section className="section container" id="featuredProductsSection">
-          <div className="section-head">
-            <h2>
-              {activePhase.showHeroContent
-                ? 'Hero Products & Best Sellers'
-                : 'Featured Products'}
-            </h2>
-            <Link to="/shop" className="text-link">View all products</Link>
-          </div>
-          {loading ? (
-            <div className="message" style={{ textAlign: 'center' }}>Loading featured products...</div>
-          ) : (
-            <div className="product-grid">
-              {featuredProducts.map((p) => (<ProductCard key={p.id} product={p} />))}
+        <section className="featured-products-band" id="featuredProductsSection">
+          <div className="section container">
+            <div className="section-head">
+              <h2>
+                {activePhase.showHeroContent
+                  ? 'Hero Products & Best Sellers'
+                  : 'Featured Products'}
+              </h2>
+              <Link to="/shop" className="text-link">View all products</Link>
             </div>
-          )}
+            {loading ? (
+              <div className="message" style={{ textAlign: 'center' }}>Loading featured products...</div>
+            ) : (
+              <div className="product-grid">
+                {featuredProducts.map((p) => (<ProductCard key={p.id} product={p} />))}
+              </div>
+            )}
+          </div>
         </section>
       )}
 
@@ -659,18 +661,20 @@ export default function Home() {
       )}
 
       {activePhase.hideProducts && (
-        <section className="section container">
-          <div className="section-head">
-            <h2>Formulations Under Wraps</h2>
-            <Link to="/shop" className="text-link">View all products</Link>
-          </div>
-          {loading ? (
-            <div className="message" style={{ textAlign: 'center' }}>Loading featured products...</div>
-          ) : (
-            <div className="product-grid">
-              {featuredProducts.map((p) => (<ProductCard key={p.id} product={p} />))}
+        <section className="featured-products-band">
+          <div className="section container">
+            <div className="section-head">
+              <h2>Formulations Under Wraps</h2>
+              <Link to="/shop" className="text-link">View all products</Link>
             </div>
-          )}
+            {loading ? (
+              <div className="message" style={{ textAlign: 'center' }}>Loading featured products...</div>
+            ) : (
+              <div className="product-grid">
+                {featuredProducts.map((p) => (<ProductCard key={p.id} product={p} />))}
+              </div>
+            )}
+          </div>
         </section>
       )}
 
@@ -697,7 +701,8 @@ export default function Home() {
                   { title: 'End-to-End Reliability', desc: 'From R&D to final packaging, quality is protected at every step.' },
                   { title: 'Manufacturing Excellence', desc: 'Built on pharmaceutical quality systems and strict process controls.' },
                   { title: 'Global Export Expertise', desc: 'Trusted logistics and compliance across international markets.' },
-                  { title: 'Innovation-Driven', desc: 'Modern nutraceutical formats designed for real-world adherence.' }
+                  { title: 'Innovation-Driven', desc: 'Modern nutraceutical formats designed for real-world adherence.' },
+                  { title: 'End-to-End Reliability', desc: 'From R&D to final packaging, quality is protected at every step.' }
                 ].map((item, i) => (
                   <article key={i} className="why-choose-hero__flowing-slide">
                     <div className="why-choose-hero__slide-header"><h3>{item.title}</h3></div>

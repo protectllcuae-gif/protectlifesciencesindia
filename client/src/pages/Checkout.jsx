@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react'
+import React, { useState, useEffect, useRef } from 'react'
 import { Link, useOutletContext } from 'react-router-dom'
 import { db } from '../firebase'
 import { collection, addDoc, getDocs, query, where, serverTimestamp } from 'firebase/firestore'
@@ -27,7 +27,7 @@ import {
   validateCheckoutForm,
   mapPaymentFailureToPopup,
 } from '../utils/paymentErrors'
-import { adjustProductStockForOrder, validateCartStock } from '../utils/inventory'
+import { adjustProductStockForOrder, createOrderAtomic, validateCartStock } from '../utils/inventory'
 import OrderThankYou from '../components/OrderThankYou'
 
 export default function Checkout() {
@@ -57,6 +57,8 @@ export default function Checkout() {
   const [error, setError] = useState('')
   const [statusModal, setStatusModal] = useState(null)
   const [pendingPaidOrder, setPendingPaidOrder] = useState(null)
+  const submitLockRef = useRef(false)
+  const codAttemptIdRef = useRef(`cod_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`)
 
   useEffect(() => {
     if (currentUser) {
@@ -203,6 +205,31 @@ export default function Checkout() {
 
   const saveOrderToFirestore = async (extraFields = {}, basePayload = null) => {
     const payload = basePayload || buildOrderPayload(extraFields)
+    const attemptOrderId =
+      extraFields?.paymentId || basePayload?.paymentId || payload.paymentId || codAttemptIdRef.current
+
+    try {
+      const atomicResult = await createOrderAtomic(payload, {
+        orderDocId: attemptOrderId,
+        productsList: catalogProducts,
+        allowBackorderOnPaid: payload.paymentStatus === 'paid',
+      })
+      return atomicResult.orderId
+    } catch (atomicErr) {
+      if (atomicErr?.code === 'INSUFFICIENT_STOCK') {
+        const itemDetail = atomicErr.insufficient?.[0]
+        const msg = itemDetail
+          ? itemDetail.available <= 0
+            ? `${itemDetail.name} is currently out of stock.`
+            : `${itemDetail.name} only has ${itemDetail.available} unit(s) left in stock (requested ${itemDetail.requested}).`
+          : atomicErr.message || 'Insufficient stock available.'
+        throw new CheckoutFlowError('INSUFFICIENT_STOCK', msg)
+      }
+      if (atomicErr?.code !== 'TX_CREATE_UNSUPPORTED') {
+        throw atomicErr
+      }
+    }
+
     let didDeductStock = Boolean(payload.stockDeducted)
 
     if (!didDeductStock) {
@@ -360,6 +387,12 @@ export default function Checkout() {
               return
             }
 
+            const verifiedTotals = {}
+            if (typeof rpOrder.subtotal === 'number') verifiedTotals.subtotal = rpOrder.subtotal
+            if (typeof rpOrder.discount === 'number') verifiedTotals.discount = rpOrder.discount
+            if (typeof rpOrder.shipping === 'number') verifiedTotals.shipping = rpOrder.shipping
+            if (typeof rpOrder.finalAmount === 'number') verifiedTotals.total = rpOrder.finalAmount
+
             const paidExtras = {
               status: 'Processing',
               paymentStatus: 'paid',
@@ -367,6 +400,7 @@ export default function Checkout() {
               paymentId: response.razorpay_payment_id,
               razorpayOrderId: response.razorpay_order_id,
               verificationToken: verifyData.verificationToken || null,
+              ...verifiedTotals,
             }
             const paidPayload = buildOrderPayload(paidExtras)
 
@@ -402,6 +436,7 @@ export default function Checkout() {
               orderId: firestoreId,
               paymentId: response.razorpay_payment_id,
               method: 'Razorpay (Paid)',
+              verifiedTotal: verifiedTotals.total,
             })
           } catch (err) {
             settleReject(err)
@@ -439,7 +474,7 @@ export default function Checkout() {
   }
 
   const executeCheckout = async (methodOverride = null) => {
-    if (loading) return
+    if (loading || submitLockRef.current) return
     if (!currentUser) {
       const msg = 'Please sign in to your customer account before placing an order.'
       setError(msg)
@@ -499,12 +534,14 @@ export default function Checkout() {
       return
     }
 
+    submitLockRef.current = true
     setLoading(true)
     try {
       trackInitiateCheckout({ items: cart, total: grandTotal })
       if (activeMethod === 'razorpay') {
         const result = await handleRazorpayCheckout()
-        trackPurchase({ orderId: result.orderId, total: grandTotal, items: cart })
+        const finalTotal = typeof result.verifiedTotal === 'number' ? result.verifiedTotal : grandTotal
+        trackPurchase({ orderId: result.orderId, total: finalTotal, items: cart })
         setPendingPaidOrder(null)
         try {
           localStorage.removeItem('pls_pending_paid_order')
@@ -515,7 +552,7 @@ export default function Checkout() {
         const purchasedProducts = cart.map((i) => i.name).filter(Boolean)
         const paidInfo = {
           ...result,
-          total: grandTotal,
+          total: finalTotal,
           primaryProduct: purchasedProduct,
           purchasedProducts,
         }
@@ -524,7 +561,7 @@ export default function Checkout() {
           orderInfo: paidInfo,
           customerName: form.name,
           customerEmail: form.email,
-          total: grandTotal,
+          total: finalTotal,
           primaryProduct: purchasedProduct,
           purchasedProducts,
           whatsappLink: '',
@@ -592,6 +629,7 @@ export default function Checkout() {
           // ignore
         }
         if (clearCart) clearCart()
+        codAttemptIdRef.current = `cod_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`
         setSubmitted(true)
       }
     } catch (err) {
@@ -606,6 +644,7 @@ export default function Checkout() {
         })
       )
     } finally {
+      submitLockRef.current = false
       setLoading(false)
     }
   }
@@ -616,7 +655,8 @@ export default function Checkout() {
   }
 
   const handleRetryRecoverySave = async () => {
-    if (!pendingPaidOrder || loading) return
+    if (!pendingPaidOrder || loading || submitLockRef.current) return
+    submitLockRef.current = true
     setLoading(true)
     try {
       const firestoreId = await saveOrderToFirestore({}, pendingPaidOrder.payload)
@@ -667,6 +707,7 @@ export default function Checkout() {
       if (clearCart) clearCart()
       setSubmitted(true)
     } catch (err) {
+      console.error('Order recovery retry failed:', err)
       setError('Still unable to save to database. Please use the WhatsApp Receipt button below.')
       setStatusModal(
         mapPaymentFailureToPopup(
@@ -683,6 +724,7 @@ export default function Checkout() {
         )
       )
     } finally {
+      submitLockRef.current = false
       setLoading(false)
     }
   }
@@ -748,9 +790,32 @@ export default function Checkout() {
       <section className="dashboard-page">
         <div className="dashboard-card" style={{ textAlign: 'center' }}>
           <h1>Checkout</h1>
-          <p style={{ marginTop: '12px' }}>Your cart is empty.</p>
-          <Link to="/shop" className="button button-primary" style={{ marginTop: '24px', display: 'inline-block' }}>Browse Products</Link>
+          {error && (
+            <div className="pg-error-banner" role="alert" style={{ marginTop: '16px', textAlign: 'left' }}>
+              {error}
+            </div>
+          )}
+          <p style={{ marginTop: '12px' }}>
+            {pendingPaidOrder
+              ? 'You have a pending paid order recovery awaiting confirmation.'
+              : 'Your cart is empty.'}
+          </p>
+          <Link to="/shop" className="btn btn-gold" style={{ marginTop: '24px', display: 'inline-block' }}>
+            Browse Products
+          </Link>
         </div>
+        <PaymentStatusModal
+          modal={statusModal}
+          loading={loading}
+          onClose={() => setStatusModal(null)}
+          onRetryPayment={() => executeCheckout('razorpay')}
+          onRetryRecoverySave={handleRetryRecoverySave}
+          onSwitchToCod={() => {
+            setPaymentMethod('whatsapp')
+            setError('')
+            setStatusModal(null)
+          }}
+        />
       </section>
     )
   }
