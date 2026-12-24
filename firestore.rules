@@ -40,9 +40,11 @@ service cloud.firestore {
     function isAdmin() {
       return isAuthenticated() && (
         exists(/databases/$(database)/documents/admins/$(request.auth.uid)) ||
-        request.auth.token.email == 'admin@protectgummies.com' ||
-        request.auth.token.email == 'protectlifesciences@gmail.com' ||
-        request.auth.token.email == 'protectllcuae@gmail.com'
+        ('email' in request.auth.token && (
+          request.auth.token.email == 'admin@protectgummies.com' ||
+          request.auth.token.email == 'protectlifesciences@gmail.com' ||
+          request.auth.token.email == 'protectllcuae@gmail.com'
+        ))
       );
     }
 
@@ -56,7 +58,6 @@ service cloud.firestore {
 
     function isValidOrderCreate(data) {
       return isAuthenticated()
-        && data.userId == request.auth.uid
         && data.keys().hasAll([
           'items',
           'total',
@@ -69,6 +70,7 @@ service cloud.firestore {
           'paymentMethod',
           'status'
         ])
+        && data.userId == request.auth.uid
         && data.keys().hasOnly([
           'name',
           'email',
@@ -197,9 +199,11 @@ service cloud.firestore {
       let changedKeys = request.resource.data.diff(resource.data).affectedKeys();
       return isAuthenticated()
         && changedKeys.hasOnly(['stock', 'updatedAt'])
-        && request.resource.data.stock is int
+        && 'stock' in request.resource.data
+        && request.resource.data.stock is number
         && request.resource.data.stock >= 0
-        && (!changedKeys.hasAny(['updatedAt']) || request.resource.data.updatedAt is timestamp);
+        && request.resource.data.stock <= 1000000
+        && (!changedKeys.hasAny(['updatedAt']) || ('updatedAt' in request.resource.data && request.resource.data.updatedAt is timestamp));
     }
 
     function isValidOrderOwnerCancel() {
@@ -214,14 +218,17 @@ service cloud.firestore {
           'stockRestored',
           'updatedAt'
         ])
+        && 'cancelReason' in request.resource.data
         && request.resource.data.cancelReason is string
         && request.resource.data.cancelReason.size() > 0
         && request.resource.data.cancelReason.size() <= 500
+        && 'cancelledBy' in request.resource.data
         && request.resource.data.cancelledBy == 'customer'
+        && 'stockRestored' in request.resource.data
         && request.resource.data.stockRestored is bool
         && (!('stockRestored' in resource.data) || !resource.data.stockRestored || request.resource.data.stockRestored == true)
-        && (!changedKeys.hasAny(['cancelledAt']) || request.resource.data.cancelledAt is timestamp)
-        && (!changedKeys.hasAny(['updatedAt']) || request.resource.data.updatedAt is timestamp);
+        && (!changedKeys.hasAny(['cancelledAt']) || ('cancelledAt' in request.resource.data && request.resource.data.cancelledAt is timestamp))
+        && (!changedKeys.hasAny(['updatedAt']) || ('updatedAt' in request.resource.data && request.resource.data.updatedAt is timestamp));
     }
 
     function isValidOrderOwnerReturnRequest() {
@@ -234,11 +241,12 @@ service cloud.firestore {
           'returnRequestedAt',
           'updatedAt'
         ])
+        && 'returnReason' in request.resource.data
         && request.resource.data.returnReason is string
         && request.resource.data.returnReason.size() > 0
         && request.resource.data.returnReason.size() <= 500
-        && (!changedKeys.hasAny(['returnRequestedAt']) || request.resource.data.returnRequestedAt is timestamp)
-        && (!changedKeys.hasAny(['updatedAt']) || request.resource.data.updatedAt is timestamp);
+        && (!changedKeys.hasAny(['returnRequestedAt']) || ('returnRequestedAt' in request.resource.data && request.resource.data.returnRequestedAt is timestamp))
+        && (!changedKeys.hasAny(['updatedAt']) || ('updatedAt' in request.resource.data && request.resource.data.updatedAt is timestamp));
     }
 
     function isValidOrderOwnerUpdate() {
@@ -284,7 +292,7 @@ service cloud.firestore {
     match /products/{productId} {
       allow read: if true;
       allow create, delete: if isAdmin();
-      allow update: if isAdmin() || isValidProductStockUpdate();
+      allow update: if isValidProductStockUpdate() || isAdmin();
     }
 
     match /metadata/{docId} {
@@ -292,10 +300,11 @@ service cloud.firestore {
       allow write: if isAdmin();
     }
 
-    // Orders: authenticated owner create with strict payment schema; customer reads own & narrow cancel/return; admin manages all
+    // Orders: authenticated owner create with strict payment schema; customer reads own (plus null-doc idempotency get) & narrow cancel/return; admin manages all
     match /orders/{orderId} {
       allow create: if isValidOrderCreate(request.resource.data);
-      allow read: if isAdmin() || (isAuthenticated() && resource.data.userId == request.auth.uid);
+      allow get: if (isAuthenticated() && (resource == null || ('userId' in resource.data && resource.data.userId == request.auth.uid))) || isAdmin();
+      allow list: if isAdmin() || (isAuthenticated() && resource.data.userId == request.auth.uid);
       allow update: if isAdmin() || isValidOrderOwnerUpdate();
       allow delete: if isAdmin();
     }
