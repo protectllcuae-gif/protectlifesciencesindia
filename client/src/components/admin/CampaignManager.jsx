@@ -17,7 +17,8 @@ function cleanPhoneForWa(raw) {
   return digits
 }
 
-export default function CampaignManager() {
+export default function CampaignManager({ permissions = { canManageSettings: true } }) {
+  const canManageSettings = permissions?.canManageSettings !== false
   const { registeredEmails, registeredLeads, launchGateMode, setLaunchGateMode, activePhase } = useCampaign()
   const [waitlistLeads, setWaitlistLeads] = useState([])
   const [gateSaving, setGateSaving] = useState(false)
@@ -231,20 +232,26 @@ export default function CampaignManager() {
             </p>
           </div>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
-            {[
-              { id: 'early_access', label: 'Coming Soon · Early Access (Hide Payment)' },
-              { id: 'live', label: 'Open Store Now (Live Checkout)' },
-            ].map((opt) => (
-              <button
-                key={opt.id}
-                type="button"
-                disabled={gateSaving}
-                onClick={() => handleGateChange(opt.id)}
-                className={`admin-btn admin-btn--sm ${launchGateMode === opt.id ? 'admin-btn--gold' : 'admin-btn--ghost'}`}
-              >
-                {opt.label}
-              </button>
-            ))}
+            {canManageSettings ? (
+              [
+                { id: 'early_access', label: 'Coming Soon · Early Access (Hide Payment)' },
+                { id: 'live', label: 'Open Store Now (Live Checkout)' },
+              ].map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  disabled={gateSaving}
+                  onClick={() => handleGateChange(opt.id)}
+                  className={`admin-btn admin-btn--sm ${launchGateMode === opt.id ? 'admin-btn--gold' : 'admin-btn--ghost'}`}
+                >
+                  {opt.label}
+                </button>
+              ))
+            ) : (
+              <span style={{ fontSize: '12px', color: '#a0beb0' }}>
+                Super Admin role required to open or close storefront checkout.
+              </span>
+            )}
           </div>
         </div>
         {gateNotice && (

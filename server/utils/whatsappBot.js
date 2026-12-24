@@ -101,6 +101,48 @@ function generateBotReply(rawMessage, options = {}) {
     }
   }
 
+  if (/^(stop|unsubscribe|opt[\s-]?out|mute|no reminders|cancel reminders)$/i.test(lower)) {
+    return {
+      intent: 'opt_out',
+      optOutChange: 'opt_out',
+      reply:
+        'You have been unsubscribed from *Protect Gummies* reminders. ' +
+        'We respect your privacy and will not send refill or promotional notifications.\n\n' +
+        'You can still message us anytime for order support, or reply *START* if you ever want updates again.',
+      quickReplies: ['Track Order', 'Talk to Team'],
+      buttons: [],
+      matchedProducts: [],
+    }
+  }
+
+  if (/^(resubscribe|opt[\s-]?in|enable reminders)$/i.test(lower)) {
+    return {
+      intent: 'opt_in',
+      optOutChange: 'opt_in',
+      reply:
+        'Welcome back! You are re-subscribed to *Protect Gummies* order updates and gentle refill reminders. Reply *STOP* anytime to opt out.',
+      quickReplies: ['Browse Gummies', 'Track Order'],
+      buttons: [{ id: 'btn_products', title: 'Browse Gummies' }],
+      matchedProducts: [],
+    }
+  }
+
+  if (/^(reorder|refill|buy again|repeat order)$/i.test(lower)) {
+    return {
+      intent: 'reorder',
+      reply:
+        'Great to have you back with *Protect Gummies*!\n\n' +
+        `Order your fresh 30-day refill directly here:\n${STORE_BASE_URL}/shop\n\n` +
+        'Or reply with the gummy name (e.g. *Glutathione*, *Vitamin C*, *Shilajit*, *Magnesium*) and I will send the direct product link right away.',
+      quickReplies: ['Browse Gummies', 'Track Order', 'Talk to Team'],
+      buttons: [
+        { id: 'btn_products', title: 'Browse Gummies' },
+        { id: 'btn_team', title: 'Talk to Team' },
+      ],
+      matchedProducts: [],
+    }
+  }
+
   const matched = findMatchingProducts(text, products)
 
   if (!text || /^(hi|hello|hey|namaste|start|menu|help|0)$/i.test(lower)) {

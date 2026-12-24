@@ -46,6 +46,7 @@ export default function Checkout() {
     state: 'Maharashtra',
   })
   const [paymentMethod, setPaymentMethod] = useState('whatsapp')
+  const [whatsappOptIn, setWhatsappOptIn] = useState(true)
   const [hdfcConfig, setHdfcConfig] = useState({ configured: false, mode: 'test', primary: false })
   const [hdfcVerifying, setHdfcVerifying] = useState(false)
   const [razorpayConfig, setRazorpayConfig] = useState({ keyId: null, configured: false })
@@ -294,6 +295,7 @@ export default function Checkout() {
     couponCode: appliedCoupon || null,
     total: grandTotal,
     userId: currentUser?.uid || null,
+    whatsappOptIn: Boolean(whatsappOptIn),
     ...getAttribution(),
     ...extraFields,
   })
@@ -1414,6 +1416,34 @@ export default function Checkout() {
               </div>
             )}
           </div>
+
+          <label
+            style={{
+              display: 'flex',
+              alignItems: 'flex-start',
+              gap: '10px',
+              padding: '10px 12px',
+              marginBottom: '16px',
+              borderRadius: '8px',
+              background: '#f7f9f7',
+              border: '1px solid rgba(13, 35, 24, 0.12)',
+              cursor: 'pointer',
+              fontSize: '12.5px',
+              color: '#1b3a2d',
+              lineHeight: 1.45,
+            }}
+          >
+            <input
+              type="checkbox"
+              checked={whatsappOptIn}
+              onChange={(e) => setWhatsappOptIn(e.target.checked)}
+              style={{ width: '16px', height: '16px', marginTop: '2px', flexShrink: 0 }}
+            />
+            <span>
+              Receive order tracking updates &amp; one gentle 25-day refill reminder on WhatsApp{' '}
+              <span style={{ color: '#5a6b62' }}>(no spam — reply STOP anytime to opt out)</span>.
+            </span>
+          </label>
 
           <button type="submit" className="btn btn-gold pg-checkout-submit-btn" disabled={loading}>
             {loading

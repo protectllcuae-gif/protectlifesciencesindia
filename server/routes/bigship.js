@@ -71,13 +71,49 @@ async function verifyFirebaseUser(req) {
   }
 }
 
-async function verifyAdminRequest(req) {
+async function lookupStaffRoleFromFirestore(email, token) {
+  const projectId = String(process.env.FIREBASE_PROJECT_ID || process.env.VITE_FIREBASE_PROJECT_ID || '').trim()
+  if (!projectId || !email || !token) return null
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), 3500)
+  try {
+    const endpoint = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(projectId)}/databases/(default)/documents/staffRoles/${encodeURIComponent(email)}`
+    const res = await fetch(endpoint, {
+      method: 'GET',
+      headers: { Accept: 'application/json', Authorization: `Bearer ${token}` },
+      signal: controller.signal,
+    })
+    if (!res.ok) return null
+    const docData = await res.json().catch(() => null)
+    const active = docData?.fields?.active?.booleanValue !== false
+    const role = String(docData?.fields?.role?.stringValue || '').trim().toLowerCase()
+    return active && role ? role : null
+  } catch {
+    return null
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+async function verifyRoleRequest(req, allowedRoles = ['super_admin', 'operations']) {
   const auth = await verifyFirebaseUser(req)
   if (!auth.ok) return auth
-  if (!auth.isAdmin) {
-    return { ok: false, status: 403, error: 'Account is not authorized for shipping admin actions.' }
+  if (auth.isAdmin) {
+    return { ...auth, staffRole: 'super_admin' }
   }
-  return auth
+  const role = await lookupStaffRoleFromFirestore(auth.email, auth.token)
+  if (role && allowedRoles.includes(role)) {
+    return { ...auth, staffRole: role, isStaff: true }
+  }
+  return {
+    ok: false,
+    status: 403,
+    error: `Role permission required (${allowedRoles.join(' / ')}).`,
+  }
+}
+
+async function verifyAdminRequest(req) {
+  return verifyRoleRequest(req, ['super_admin', 'operations'])
 }
 
 async function verifyCustomerOwnsBigshipShipment({ uid, token, customGlobalOrderId, trackingNumber }) {
@@ -440,5 +476,9 @@ router.get('/orders/document', async (req, res) => {
     return sendBigshipError(res, err)
   }
 })
+
+router.verifyFirebaseUser = verifyFirebaseUser
+router.verifyRoleRequest = verifyRoleRequest
+router.verifyAdminRequest = verifyAdminRequest
 
 module.exports = router

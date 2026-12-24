@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react'
-import { Download, ChevronDown, ChevronUp, Trash2, Truck, Printer, FileText, X, RotateCcw, PackageCheck, RefreshCw, ExternalLink, CheckCircle2, Copy, Check, Loader2, AlertCircle } from 'lucide-react'
+import { Download, ChevronDown, ChevronUp, Trash2, Truck, Printer, FileText, X, RotateCcw, PackageCheck, RefreshCw, ExternalLink, CheckCircle2, Copy, Check, Loader2, AlertCircle, MessageCircle } from 'lucide-react'
 import { doc, updateDoc, deleteDoc } from 'firebase/firestore'
 import { auth, db } from '../../firebase'
 import { useProducts } from '../../context/ProductContext'
@@ -36,7 +36,18 @@ const STATUS_BADGE_CLASS = {
   unpaid: 'admin-badge--red',
 }
 
-export default function OrdersManager({ orders, loading, onRefresh }) {
+const DEFAULT_ORDER_PERMISSIONS = {
+  canDelete: true,
+  canShipBigship: true,
+  canManageOrders: true,
+  canSendNotifications: true,
+}
+
+export default function OrdersManager({ orders, loading, onRefresh, permissions = DEFAULT_ORDER_PERMISSIONS }) {
+  const canDelete = permissions?.canDelete !== false
+  const canShipBigship = permissions?.canShipBigship !== false
+  const canManageOrders = permissions?.canManageOrders !== false
+  const canSendNotifications = permissions?.canSendNotifications !== false
   const { products: catalogProducts } = useProducts()
   const [filter, setFilter] = useState('All')
   const [expandedId, setExpandedId] = useState(null)
@@ -56,6 +67,38 @@ export default function OrdersManager({ orders, loading, onRefresh }) {
   const [bigshipNotice, setBigshipNotice] = useState('')
   const [orderFeedbackMap, setOrderFeedbackMap] = useState({})
   const [copiedAwbId, setCopiedAwbId] = useState(null)
+  const [waNotifyingId, setWaNotifyingId] = useState(null)
+
+  const handleSendShippedWhatsApp = async (ord) => {
+    setWaNotifyingId(ord.id)
+    setActionError('')
+    try {
+      const headers = await getAdminAuthHeaders()
+      const res = await fetch('/api/whatsapp/notify/order-event', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          eventType: 'order_shipped',
+          order: { id: ord.id, ...ord },
+        }),
+      })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok || !data.ok) {
+        throw new Error(data.error || 'Could not send WhatsApp shipping alert.')
+      }
+      if (data.skipped) {
+        setOrderFeedback(ord.id, 'error', 'Skipped — customer opted out of WhatsApp updates.')
+      } else if (data.sent) {
+        setOrderFeedback(ord.id, 'success', `Polite WhatsApp shipping alert sent to ${ord.phone || ord.customerPhone}.`)
+      } else {
+        setOrderFeedback(ord.id, 'success', 'WhatsApp alert previewed (Cloud API token not configured in this environment).')
+      }
+    } catch (err) {
+      setOrderFeedback(ord.id, 'error', err?.message || 'WhatsApp shipping alert failed.')
+    } finally {
+      setWaNotifyingId(null)
+    }
+  }
 
   const handleCopyAwb = async (ordId, awb) => {
     if (!awb) return
@@ -581,7 +624,7 @@ export default function OrdersManager({ orders, loading, onRefresh }) {
           <button type="button" onClick={exportCSV} className="admin-btn admin-btn--gold admin-btn--sm">
             <Download size={14} /> Export Ledger CSV
           </button>
-          {filtered.length > 0 && (
+          {canDelete && filtered.length > 0 && (
             <button
               type="button"
               onClick={handleDeleteAllVisible}
@@ -740,6 +783,7 @@ export default function OrdersManager({ orders, loading, onRefresh }) {
                               Bigship Order ID: <code style={{ color: '#fde68a' }}>{ord.bigshipOrderId}</code><br />
                             </>
                           )}
+                          WhatsApp Alerts: <strong style={{ color: ord.whatsappOptIn === false ? '#fca5a5' : '#86efac' }}>{ord.whatsappOptIn === false ? 'Opted Out' : 'Opted In'}</strong><br />
                           Inventory: <strong>{ord.stockRestored ? 'Restocked ✓' : ord.stockDeducted ? 'Deducted ✓' : 'Standard'}</strong>
                         </div>
                       </div>
@@ -856,14 +900,16 @@ export default function OrdersManager({ orders, loading, onRefresh }) {
                             >
                               <CheckCircle2 size={14} /> Shipped via Bigship
                             </span>
-                            <button
-                              type="button"
-                              disabled={isBusy}
-                              onClick={() => handleBigshipDocument(ord, 'label')}
-                              className="admin-btn admin-btn--gold admin-btn--sm"
-                            >
-                              <ExternalLink size={13} /> {isBusy ? 'Opening Label...' : 'Download Bigship Label PDF'}
-                            </button>
+                            {canShipBigship && (
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() => handleBigshipDocument(ord, 'label')}
+                                className="admin-btn admin-btn--gold admin-btn--sm"
+                              >
+                                <ExternalLink size={13} /> {isBusy ? 'Opening Label...' : 'Download Bigship Label PDF'}
+                              </button>
+                            )}
                             <button
                               type="button"
                               disabled={isBusy}
@@ -872,16 +918,29 @@ export default function OrdersManager({ orders, loading, onRefresh }) {
                             >
                               Live Track
                             </button>
-                            <button
-                              type="button"
-                              disabled={isBusy}
-                              onClick={() => handleBigshipCancel(ord)}
-                              className="admin-btn admin-btn--danger admin-btn--sm"
-                            >
-                              Cancel Bigship
-                            </button>
+                            {canSendNotifications && ord.whatsappOptIn !== false && (
+                              <button
+                                type="button"
+                                disabled={waNotifyingId === ord.id}
+                                onClick={() => handleSendShippedWhatsApp(ord)}
+                                className="admin-btn admin-btn--ghost admin-btn--sm"
+                                style={{ borderColor: 'rgba(37, 211, 102, 0.45)', color: '#86efac' }}
+                              >
+                                <MessageCircle size={13} /> {waNotifyingId === ord.id ? 'Sending...' : 'Notify Shipped (WhatsApp)'}
+                              </button>
+                            )}
+                            {canShipBigship && (
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() => handleBigshipCancel(ord)}
+                                className="admin-btn admin-btn--danger admin-btn--sm"
+                              >
+                                Cancel Bigship
+                              </button>
+                            )}
                           </>
-                        ) : (
+                        ) : canShipBigship ? (
                           <>
                             <button
                               type="button"
@@ -904,6 +963,10 @@ export default function OrdersManager({ orders, loading, onRefresh }) {
                               Compare Couriers
                             </button>
                           </>
+                        ) : (
+                          <span style={{ fontSize: '12px', color: '#9ec4b2' }}>
+                            View-only access — Operations or Super Admin role required to book Bigship shipments.
+                          </span>
                         )}
                       </div>
 
@@ -1060,58 +1123,62 @@ export default function OrdersManager({ orders, loading, onRefresh }) {
                     )}
 
                     <div className="admin-form" style={{ display: 'flex', flexDirection: 'column', gap: '10px', paddingTop: '12px', borderTop: '1px solid rgba(16, 185, 129, 0.15)' }}>
-                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px', alignItems: 'center' }}>
-                        <label style={{ width: 'auto', flexDirection: 'row', alignItems: 'center', gap: '8px' }}>
-                          Status:
-                          <select
-                            value={ord.status || 'Pending'}
-                            disabled={savingId === ord.id}
-                            onChange={(e) => handleStatusChange(ord, e.target.value)}
-                            style={{ width: 'auto' }}
-                          >
-                            {STATUS_OPTIONS.filter((s) => s !== 'All').map((s) => (
-                              <option key={s} value={s}>{s}</option>
-                            ))}
-                          </select>
-                        </label>
+                      {canManageOrders && (
+                        <>
+                          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px', alignItems: 'center' }}>
+                            <label style={{ width: 'auto', flexDirection: 'row', alignItems: 'center', gap: '8px' }}>
+                              Status:
+                              <select
+                                value={ord.status || 'Pending'}
+                                disabled={savingId === ord.id}
+                                onChange={(e) => handleStatusChange(ord, e.target.value)}
+                                style={{ width: 'auto' }}
+                              >
+                                {STATUS_OPTIONS.filter((s) => s !== 'All').map((s) => (
+                                  <option key={s} value={s}>{s}</option>
+                                ))}
+                              </select>
+                            </label>
 
-                        <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', padding: '6px 10px', borderRadius: '8px', background: 'rgba(16, 185, 129, 0.1)', border: '1px solid rgba(16, 185, 129, 0.25)', fontSize: '12px', color: '#a7f3d0' }}>
-                          <Truck size={14} color="#10B981" />
-                          <span>
-                            Shipping Provider: <strong style={{ color: '#fff' }}>Bigship</strong>
-                            {isBigshipBooked && ord.courierPartner && ord.courierPartner !== 'Bigship' ? ` (${ord.courierPartner})` : ''}
-                          </span>
-                        </div>
-                      </div>
+                            <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', padding: '6px 10px', borderRadius: '8px', background: 'rgba(16, 185, 129, 0.1)', border: '1px solid rgba(16, 185, 129, 0.25)', fontSize: '12px', color: '#a7f3d0' }}>
+                              <Truck size={14} color="#10B981" />
+                              <span>
+                                Shipping Provider: <strong style={{ color: '#fff' }}>Bigship</strong>
+                                {isBigshipBooked && ord.courierPartner && ord.courierPartner !== 'Bigship' ? ` (${ord.courierPartner})` : ''}
+                              </span>
+                            </div>
+                          </div>
 
-                      <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px' }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flex: '1 1 220px' }}>
-                          <Truck size={15} color="#10B981" />
-                          <input
-                            type="text"
-                            aria-label="Tracking ID"
-                            placeholder={ord.trackingNumber || 'Enter tracking ID (e.g. EM123456789IN)'}
-                            value={trackingMap[ord.id] ?? ord.trackingNumber ?? ''}
-                            onChange={(e) => setTrackingMap({ ...trackingMap, [ord.id]: e.target.value })}
-                          />
-                        </div>
-                        <input
-                          type="text"
-                          aria-label="Courier note or weight"
-                          style={{ flex: '1 1 200px' }}
-                          placeholder={ord.dispatchNotes || 'Courier note / weight (e.g. 250g · Fragile)'}
-                          value={notesMap[ord.id] ?? ord.dispatchNotes ?? ''}
-                          onChange={(e) => setNotesMap({ ...notesMap, [ord.id]: e.target.value })}
-                        />
-                        <button
-                          type="button"
-                          disabled={savingId === ord.id}
-                          onClick={() => handleSaveTracking(ord)}
-                          className="admin-btn admin-btn--gold admin-btn--sm"
-                        >
-                          Save
-                        </button>
-                      </div>
+                          <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px' }}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flex: '1 1 220px' }}>
+                              <Truck size={15} color="#10B981" />
+                              <input
+                                type="text"
+                                aria-label="Tracking ID"
+                                placeholder={ord.trackingNumber || 'Enter tracking ID (e.g. EM123456789IN)'}
+                                value={trackingMap[ord.id] ?? ord.trackingNumber ?? ''}
+                                onChange={(e) => setTrackingMap({ ...trackingMap, [ord.id]: e.target.value })}
+                              />
+                            </div>
+                            <input
+                              type="text"
+                              aria-label="Courier note or weight"
+                              style={{ flex: '1 1 200px' }}
+                              placeholder={ord.dispatchNotes || 'Courier note / weight (e.g. 250g · Fragile)'}
+                              value={notesMap[ord.id] ?? ord.dispatchNotes ?? ''}
+                              onChange={(e) => setNotesMap({ ...notesMap, [ord.id]: e.target.value })}
+                            />
+                            <button
+                              type="button"
+                              disabled={savingId === ord.id}
+                              onClick={() => handleSaveTracking(ord)}
+                              className="admin-btn admin-btn--gold admin-btn--sm"
+                            >
+                              Save
+                            </button>
+                          </div>
+                        </>
+                      )}
 
                       <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', alignItems: 'center' }}>
                         <button
@@ -1130,13 +1197,15 @@ export default function OrdersManager({ orders, loading, onRefresh }) {
                         >
                           <FileText size={13} /> {pdfDownloading ? 'Generating...' : 'Download Sheet PDF'}
                         </button>
-                        <button
-                          type="button"
-                          onClick={() => handleDeleteOrder(ord.id)}
-                          className="admin-btn admin-btn--danger admin-btn--sm"
-                        >
-                          <Trash2 size={13} /> Delete
-                        </button>
+                        {canDelete && (
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteOrder(ord.id)}
+                            className="admin-btn admin-btn--danger admin-btn--sm"
+                          >
+                            <Trash2 size={13} /> Delete
+                          </button>
+                        )}
                       </div>
                     </div>
                   </div>

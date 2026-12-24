@@ -6,6 +6,20 @@ service cloud.firestore {
     // Assumed Data Model
     // ===============================================================
     //
+    // Collection: staffRoles/{emailKey}
+    //   Document ID: lowercase staff email address
+    //   Fields:
+    //     - email: string (required, 5..254 chars, must equal emailKey)
+    //     - name: string (optional, 0..150 chars)
+    //     - designation: string (optional, 0..150 chars)
+    //     - role: string (required, one of 'super_admin' | 'operations' | 'marketing' | 'support' | 'viewer')
+    //     - active: bool (required; false immediately revokes RBAC access)
+    //     - updatedAt: string (<= 64 chars) | timestamp (optional)
+    //     - createdAt: string (<= 64 chars) | timestamp (optional)
+    //   Access:
+    //     - get: Super Admin or authenticated user whose email matches emailKey
+    //     - list, create, update, delete: Super Admin only (strictly validated on create & update)
+    //
     // Collection: orders/{orderId}
     //   Customer create (COD-only while online gateways are disabled):
     //     Required fields:
@@ -26,6 +40,7 @@ service cloud.firestore {
     //       - discount: number (0..50% of subtotal)
     //       - couponCode: string (<= 64) | null
     //       - utm_source, utm_medium, utm_campaign, utm_content, utm_term, fbclid (strings <= 120)
+    //       - whatsappOptIn: bool
     //       - stockDeducted: bool
     //       - stockRestored: false (on create)
     //       - createdAt: timestamp
@@ -36,29 +51,54 @@ service cloud.firestore {
     //       cancelledBy ('customer'), cancelledAt, stockRestored, updatedAt
     //     - Return request (Delivered -> Return Requested): status, returnReason (1..500),
     //       returnRequestedAt, updatedAt
-    //   Admin: full create/read/update/delete access.
+    //   Staff RBAC:
+    //     - get/list: super_admin, operations, marketing, support, viewer
+    //     - update: super_admin, operations (full); marketing restricted strictly to
+    //       ['refillReminderSentAt', 'updatedAt'] refill reminder stamping
+    //     - delete: super_admin ONLY
     //
     // Collection: products/{productId}
-    //   Public storefront read; Admin create/update/delete.
+    //   Public storefront read; create/update for super_admin, operations, marketing;
+    //   delete for super_admin ONLY.
     //   Authenticated customer update restricted strictly to ['stock', 'updatedAt']
     //   with bounded per-transaction delta (<= +/-10 units; legacy missing stock: 90..100).
     //
+    // Collection: metadata/{docId}
+    //   Public read; super_admin full write; operations/marketing may create/update
+    //   metadata/catalog cache timestamp only; delete super_admin ONLY.
+    //
     // Collection: coupons/{couponId}
-    //   Single-document get allowed for code lookup; list & write restricted to Admin.
+    //   Single-document get allowed for code lookup; list & create/update/delete for
+    //   super_admin and marketing only.
+    //
+    // Collections: bundles, videos, categories, brands, heroSlides, celebrities, blogs
+    //   Public storefront read; create/update/delete for super_admin and marketing.
+    //
+    // Collection: reviews/{reviewId}
+    //   Public read; create/update for super_admin, support, marketing; delete super_admin ONLY.
+    //
+    // Collection: settings/{docId}
+    //   Public read; super_admin full write; marketing may create/update ONLY
+    //   settings/notifications (validated schema); delete super_admin ONLY.
+    //
+    // Collection: waitlist/{entryId}
+    //   Validated public create; read for super_admin, marketing, viewer;
+    //   update/delete for super_admin ONLY.
+    //
+    // Collection: enquiries/{enquiryId}
+    //   Validated public create; read for super_admin, support, viewer;
+    //   update for super_admin, support; delete for super_admin ONLY.
     //
     // Collection: team/{memberId}
-    //   Single-document get allowed for Admin or authenticated member matching email;
-    //   list & write restricted to Admin.
-    //
-    // Collection: waitlist/{entryId}, enquiries/{enquiryId}
-    //   Validated public create (strict schema & size limits); Admin-only read/update/delete.
+    //   Single-document get allowed for super_admin or authenticated member matching email;
+    //   list & write restricted to super_admin ONLY.
     //
     // Collections: users/{userId}, customers/{customerId}, clients/{clientId}
     //   Owner get + validated create/update (non-privileged role only, immutable createdAt);
-    //   Admin full read/list/write/delete.
+    //   super_admin full read/list/write/delete.
     //
     // Collection: admins/{adminId}
-    //   Authenticated self-get or Admin get/list/write.
+    //   Authenticated self-get or super_admin get/list/write.
     // ===============================================================
 
     // ===============================================================
@@ -73,15 +113,54 @@ service cloud.firestore {
       return isAuthenticated() && request.auth.uid == userId;
     }
 
-    function isAdmin() {
+    function hasAuthEmail() {
+      return isAuthenticated()
+        && 'email' in request.auth.token
+        && request.auth.token.email is string;
+    }
+
+    function authEmail() {
+      return request.auth.token.email.lower();
+    }
+
+    function isBootstrapSuperAdmin() {
       return isAuthenticated() && (
-        exists(/databases/$(database)/documents/admins/$(request.auth.uid)) ||
-        ('email' in request.auth.token && (
-          request.auth.token.email == 'admin@protectgummies.com' ||
-          request.auth.token.email == 'protectlifesciences@gmail.com' ||
-          request.auth.token.email == 'protectllcuae@gmail.com'
-        ))
+        (hasAuthEmail() && (
+          authEmail() == 'admin@protectgummies.com' ||
+          authEmail() == 'protectlifesciences@gmail.com' ||
+          authEmail() == 'protectllcuae@gmail.com'
+        )) ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
       );
+    }
+
+    function isActiveStaffRole(roleData) {
+      return (!('active' in roleData) || roleData.active == true)
+        && 'role' in roleData
+        && roleData.role is string;
+    }
+
+    function isStaffRoleMatch(roleData, allowedRoles) {
+      return isActiveStaffRole(roleData)
+        && (roleData.role == 'super_admin' || roleData.role in allowedRoles);
+    }
+
+    function isStaffRoleAllowed(emailKey, allowedRoles) {
+      return exists(/databases/$(database)/documents/staffRoles/$(emailKey))
+        && isStaffRoleMatch(
+          get(/databases/$(database)/documents/staffRoles/$(emailKey)).data,
+          allowedRoles
+        );
+    }
+
+    function hasStaffRole(allowedRoles) {
+      return isBootstrapSuperAdmin() || (
+        hasAuthEmail() && isStaffRoleAllowed(authEmail(), allowedRoles)
+      );
+    }
+
+    function isSuperAdmin() {
+      return hasStaffRole(['super_admin']);
     }
 
     function isValidOptionalString(data, field, minLen, maxLen) {
@@ -89,6 +168,13 @@ service cloud.firestore {
         data[field] is string &&
         data[field].size() >= minLen &&
         data[field].size() <= maxLen
+      );
+    }
+
+    function isValidOptionalTimestampOrDateString(data, field) {
+      return !(field in data) || (
+        data[field] is timestamp ||
+        (data[field] is string && data[field].size() >= 10 && data[field].size() <= 64)
       );
     }
 
@@ -114,6 +200,72 @@ service cloud.firestore {
     // ===============================================================
     // Domain Validators
     // ===============================================================
+
+    function isValidStaffRole(data, emailKey) {
+      return data.keys().hasAll(['email', 'role', 'active'])
+        && data.keys().hasOnly([
+          'email',
+          'name',
+          'designation',
+          'role',
+          'active',
+          'updatedAt',
+          'createdAt'
+        ])
+        && data.email is string
+        && data.email.size() >= 5
+        && data.email.size() <= 254
+        && data.email == emailKey
+        && isValidOptionalString(data, 'name', 0, 150)
+        && isValidOptionalString(data, 'designation', 0, 150)
+        && data.role in ['super_admin', 'operations', 'marketing', 'support', 'viewer']
+        && data.active is bool
+        && isValidOptionalTimestampOrDateString(data, 'updatedAt')
+        && isValidOptionalTimestampOrDateString(data, 'createdAt');
+    }
+
+    function isValidNotificationSettings(data) {
+      return data.keys().hasOnly([
+          'orderConfirmedEnabled',
+          'orderShippedEnabled',
+          'refillReminderEnabled',
+          'refillDaysAfterOrder',
+          'refillMaxWindowDays',
+          'minCooldownDays',
+          'quietHoursStartIst',
+          'quietHoursEndIst',
+          'templates',
+          'updatedAt'
+        ])
+        && (!('orderConfirmedEnabled' in data) || data.orderConfirmedEnabled is bool)
+        && (!('orderShippedEnabled' in data) || data.orderShippedEnabled is bool)
+        && (!('refillReminderEnabled' in data) || data.refillReminderEnabled is bool)
+        && (!('refillDaysAfterOrder' in data) || (
+          data.refillDaysAfterOrder is number &&
+          data.refillDaysAfterOrder >= 1 &&
+          data.refillDaysAfterOrder <= 365
+        ))
+        && (!('refillMaxWindowDays' in data) || (
+          data.refillMaxWindowDays is number &&
+          data.refillMaxWindowDays >= 1 &&
+          data.refillMaxWindowDays <= 365
+        ))
+        && (!('minCooldownDays' in data) || (
+          data.minCooldownDays is number &&
+          data.minCooldownDays >= 0 &&
+          data.minCooldownDays <= 365
+        ))
+        && isValidOptionalString(data, 'quietHoursStartIst', 0, 16)
+        && isValidOptionalString(data, 'quietHoursEndIst', 0, 16)
+        && (!('templates' in data) || (
+          data.templates is map &&
+          data.templates.keys().hasOnly(['orderConfirmed', 'orderShipped', 'refillReminder']) &&
+          isValidOptionalString(data.templates, 'orderConfirmed', 0, 120) &&
+          isValidOptionalString(data.templates, 'orderShipped', 0, 120) &&
+          isValidOptionalString(data.templates, 'refillReminder', 0, 120)
+        ))
+        && isValidOptionalTimestampOrDateString(data, 'updatedAt');
+    }
 
     function isValidOrderCreate(data) {
       return isAuthenticated()
@@ -154,6 +306,7 @@ service cloud.firestore {
           'utm_content',
           'utm_term',
           'fbclid',
+          'whatsappOptIn',
           'status',
           'paymentStatus',
           'paymentMethod',
@@ -201,6 +354,7 @@ service cloud.firestore {
         && isValidOptionalString(data, 'utm_content', 0, 120)
         && isValidOptionalString(data, 'utm_term', 0, 120)
         && isValidOptionalString(data, 'fbclid', 0, 120)
+        && (!('whatsappOptIn' in data) || data.whatsappOptIn is bool)
         && (!('stockDeducted' in data) || data.stockDeducted is bool)
         && (!('stockRestored' in data) || data.stockRestored == false)
         && (!('createdAt' in data) || data.createdAt is timestamp)
@@ -212,6 +366,31 @@ service cloud.firestore {
         && !('razorpayOrderId' in data)
         && !('hdfcOrderId' in data)
         && !('verificationToken' in data);
+    }
+
+    function isValidRefillReminderStamp() {
+      let changedKeys = request.resource.data.diff(resource.data).affectedKeys();
+      return changedKeys.hasOnly(['refillReminderSentAt', 'updatedAt'])
+        && changedKeys.hasAny(['refillReminderSentAt'])
+        && 'refillReminderSentAt' in request.resource.data
+        && (
+          request.resource.data.refillReminderSentAt is timestamp ||
+          (
+            request.resource.data.refillReminderSentAt is string &&
+            request.resource.data.refillReminderSentAt.size() >= 10 &&
+            request.resource.data.refillReminderSentAt.size() <= 64
+          )
+        )
+        && (!changedKeys.hasAny(['updatedAt']) || (
+          'updatedAt' in request.resource.data && (
+            request.resource.data.updatedAt is timestamp ||
+            (
+              request.resource.data.updatedAt is string &&
+              request.resource.data.updatedAt.size() >= 10 &&
+              request.resource.data.updatedAt.size() <= 64
+            )
+          )
+        ));
     }
 
     function isValidProductStockDelta() {
@@ -379,147 +558,184 @@ service cloud.firestore {
     // Collection Rules
     // ===============================================================
 
-    // Products & catalog metadata: public read, admin-only create/delete, bounded authenticated stock-only update
-    match /products/{productId} {
-      allow read: if true;
-      allow create, delete: if isAdmin();
-      allow update: if isAdmin() || isValidProductStockUpdate();
+    // Staff RBAC registry: self-get by authenticated email allowed; list & all writes super_admin ONLY
+    match /staffRoles/{emailKey} {
+      allow get: if isSuperAdmin() || (hasAuthEmail() && authEmail() == emailKey);
+      allow list: if isSuperAdmin();
+      allow create, update: if isSuperAdmin() && isValidStaffRole(request.resource.data, emailKey);
+      allow delete: if isSuperAdmin();
     }
 
+    // Products: public read; super_admin/operations/marketing create & update;
+    // bounded authenticated stock-only update; super_admin ONLY delete
+    match /products/{productId} {
+      allow read: if true;
+      allow create: if hasStaffRole(['super_admin', 'operations', 'marketing']);
+      allow update: if hasStaffRole(['super_admin', 'operations', 'marketing']) || isValidProductStockUpdate();
+      allow delete: if isSuperAdmin();
+    }
+
+    // Catalog metadata: public read; operations & marketing may bump metadata/catalog timestamp; super_admin full write
     match /metadata/{docId} {
       allow read: if true;
-      allow write: if isAdmin();
+      allow create, update: if isSuperAdmin() || (docId == 'catalog' && hasStaffRole(['operations', 'marketing']));
+      allow delete: if isSuperAdmin();
     }
 
     // Orders: customer COD-only create with strict arithmetic & pricing integrity;
-    // customer reads own (plus null-doc idempotency get) & narrow cancel/return; admin manages all
+    // customer reads own (plus null-doc idempotency get) & narrow cancel/return;
+    // all 5 staff roles may read; super_admin/operations may update; marketing may only stamp refillReminderSentAt;
+    // super_admin ONLY may delete
     match /orders/{orderId} {
-      allow create: if isAdmin() || isValidOrderCreate(request.resource.data);
-      allow get: if isAdmin() || (isAuthenticated() && (resource == null || ('userId' in resource.data && resource.data.userId == request.auth.uid)));
-      allow list: if isAdmin() || (isAuthenticated() && resource.data.userId == request.auth.uid);
-      allow update: if isAdmin() || isValidOrderOwnerUpdate();
-      allow delete: if isAdmin();
+      allow create: if isSuperAdmin() || isValidOrderCreate(request.resource.data);
+      allow get: if hasStaffRole(['super_admin', 'operations', 'marketing', 'support', 'viewer']) || (
+        isAuthenticated() && (
+          resource == null ||
+          ('userId' in resource.data && resource.data.userId == request.auth.uid)
+        )
+      );
+      allow list: if hasStaffRole(['super_admin', 'operations', 'marketing', 'support', 'viewer']) || (
+        isAuthenticated() && resource.data.userId == request.auth.uid
+      );
+      allow update: if hasStaffRole(['super_admin', 'operations'])
+        || isValidOrderOwnerUpdate()
+        || (hasStaffRole(['marketing']) && isValidRefillReminderStamp());
+      allow delete: if isSuperAdmin();
     }
 
-    // Waitlist & Contact enquiries: validated public create, admin-only read/manage
+    // Waitlist: validated public create; marketing/viewer/super_admin read; super_admin ONLY update/delete
     match /waitlist/{entryId} {
       allow create: if isValidWaitlistCreate(request.resource.data);
-      allow read, update, delete: if isAdmin();
+      allow read: if hasStaffRole(['super_admin', 'marketing', 'viewer']);
+      allow update, delete: if isSuperAdmin();
     }
 
+    // Contact enquiries: validated public create; support/viewer/super_admin read;
+    // support/super_admin update; super_admin ONLY delete
     match /enquiries/{enquiryId} {
       allow create: if isValidEnquiryCreate(request.resource.data);
-      allow read, update, delete: if isAdmin();
+      allow read: if hasStaffRole(['super_admin', 'support', 'viewer']);
+      allow update: if hasStaffRole(['super_admin', 'support']);
+      allow delete: if isSuperAdmin();
     }
 
-    // Coupons: single-code lookup allowed, collection listing/scraping blocked for non-admins
+    // Coupons: single-code lookup allowed, collection listing/writes restricted to super_admin & marketing
     match /coupons/{couponId} {
       allow get: if true;
-      allow list: if isAdmin();
-      allow write: if isAdmin();
+      allow list: if hasStaffRole(['super_admin', 'marketing']);
+      allow create, update, delete: if hasStaffRole(['super_admin', 'marketing']);
     }
 
-    // Team: self-get by authenticated email allowed, collection listing blocked for non-admins
+    // Team directory: self-get by authenticated email allowed; list & all writes restricted to super_admin ONLY
     match /team/{memberId} {
-      allow get: if isAdmin() || (
-        isAuthenticated() &&
-        'email' in request.auth.token &&
+      allow get: if isSuperAdmin() || (
+        hasAuthEmail() &&
         resource != null &&
         'email' in resource.data &&
-        resource.data.email == request.auth.token.email
+        resource.data.email is string &&
+        resource.data.email.lower() == authEmail()
       );
-      allow list: if isAdmin();
-      allow write: if isAdmin();
+      allow list: if isSuperAdmin();
+      allow write: if isSuperAdmin();
     }
 
-    // Public storefront marketing & config collections (admin-only writes)
+    // Customer reviews: public read; super_admin/support/marketing moderate; super_admin ONLY delete
     match /reviews/{reviewId} {
       allow read: if true;
-      allow write: if isAdmin();
+      allow create, update: if hasStaffRole(['super_admin', 'support', 'marketing']);
+      allow delete: if isSuperAdmin();
     }
 
+    // Public storefront marketing & catalog content collections (super_admin & marketing)
     match /blogs/{blogId} {
       allow read: if true;
-      allow write: if isAdmin();
-    }
-
-    match /settings/{docId} {
-      allow read: if true;
-      allow write: if isAdmin();
+      allow create, update, delete: if hasStaffRole(['super_admin', 'marketing']);
     }
 
     match /categories/{categoryId} {
       allow read: if true;
-      allow write: if isAdmin();
+      allow create, update, delete: if hasStaffRole(['super_admin', 'marketing']);
     }
 
     match /brands/{brandId} {
       allow read: if true;
-      allow write: if isAdmin();
+      allow create, update, delete: if hasStaffRole(['super_admin', 'marketing']);
     }
 
     match /heroSlides/{slideId} {
       allow read: if true;
-      allow write: if isAdmin();
+      allow create, update, delete: if hasStaffRole(['super_admin', 'marketing']);
     }
 
     match /celebrities/{celebId} {
       allow read: if true;
-      allow write: if isAdmin();
+      allow create, update, delete: if hasStaffRole(['super_admin', 'marketing']);
     }
 
     match /bundles/{bundleId} {
       allow read: if true;
-      allow write: if isAdmin();
+      allow create, update, delete: if hasStaffRole(['super_admin', 'marketing']);
     }
 
     match /videos/{videoId} {
       allow read: if true;
-      allow write: if isAdmin();
+      allow create, update, delete: if hasStaffRole(['super_admin', 'marketing']);
     }
 
-    // User / customer / client profiles: owner get + validated non-privileged create/update; admin manages all
+    // Global settings: public read; super_admin full write; marketing may ONLY save validated settings/notifications
+    match /settings/{docId} {
+      allow read: if true;
+      allow create, update: if isSuperAdmin() || (
+        docId == 'notifications' &&
+        hasStaffRole(['marketing']) &&
+        isValidNotificationSettings(request.resource.data)
+      );
+      allow delete: if isSuperAdmin();
+    }
+
+    // User / customer / client profiles: strict PII separation — owner get + validated non-privileged create/update;
+    // super_admin ONLY for list/cross-user management/delete
     match /users/{userId} {
-      allow get: if isAdmin() || isOwner(userId);
-      allow list: if isAdmin();
-      allow create: if isAdmin() || (isOwner(userId) && isValidUserProfile(request.resource.data));
-      allow update: if isAdmin() || (
+      allow get: if isSuperAdmin() || isOwner(userId);
+      allow list: if isSuperAdmin();
+      allow create: if isSuperAdmin() || (isOwner(userId) && isValidUserProfile(request.resource.data));
+      allow update: if isSuperAdmin() || (
         isOwner(userId) &&
         isValidUserProfile(request.resource.data) &&
-        (!('createdAt' in resource.data) || request.resource.data.createdAt == resource.data.createdAt)
+        (!('createdAt' in resource.data) || ('createdAt' in request.resource.data && request.resource.data.createdAt == resource.data.createdAt))
       );
-      allow delete: if isAdmin();
+      allow delete: if isSuperAdmin();
     }
 
     match /customers/{customerId} {
-      allow get: if isAdmin() || isOwner(customerId);
-      allow list: if isAdmin();
-      allow create: if isAdmin() || (isOwner(customerId) && isValidUserProfile(request.resource.data));
-      allow update: if isAdmin() || (
+      allow get: if isSuperAdmin() || isOwner(customerId);
+      allow list: if isSuperAdmin();
+      allow create: if isSuperAdmin() || (isOwner(customerId) && isValidUserProfile(request.resource.data));
+      allow update: if isSuperAdmin() || (
         isOwner(customerId) &&
         isValidUserProfile(request.resource.data) &&
-        (!('createdAt' in resource.data) || request.resource.data.createdAt == resource.data.createdAt)
+        (!('createdAt' in resource.data) || ('createdAt' in request.resource.data && request.resource.data.createdAt == resource.data.createdAt))
       );
-      allow delete: if isAdmin();
+      allow delete: if isSuperAdmin();
     }
 
     match /clients/{clientId} {
-      allow get: if isAdmin() || isOwner(clientId);
-      allow list: if isAdmin();
-      allow create: if isAdmin() || (isOwner(clientId) && isValidUserProfile(request.resource.data));
-      allow update: if isAdmin() || (
+      allow get: if isSuperAdmin() || isOwner(clientId);
+      allow list: if isSuperAdmin();
+      allow create: if isSuperAdmin() || (isOwner(clientId) && isValidUserProfile(request.resource.data));
+      allow update: if isSuperAdmin() || (
         isOwner(clientId) &&
         isValidUserProfile(request.resource.data) &&
-        (!('createdAt' in resource.data) || request.resource.data.createdAt == resource.data.createdAt)
+        (!('createdAt' in resource.data) || ('createdAt' in request.resource.data && request.resource.data.createdAt == resource.data.createdAt))
       );
-      allow delete: if isAdmin();
+      allow delete: if isSuperAdmin();
     }
 
-    // Admins registry: authenticated self-get check allowed, admin-only list/write
+    // Admins registry: authenticated self-get check allowed, super_admin ONLY list/write
     match /admins/{adminId} {
-      allow get: if isAuthenticated() && (request.auth.uid == adminId || isAdmin());
-      allow list: if isAdmin();
-      allow write: if isAdmin();
+      allow get: if isAuthenticated() && (request.auth.uid == adminId || isSuperAdmin());
+      allow list: if isSuperAdmin();
+      allow write: if isSuperAdmin();
     }
 
     // Default deny for all unmatched paths

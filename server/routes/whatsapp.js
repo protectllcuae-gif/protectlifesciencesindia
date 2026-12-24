@@ -2,11 +2,23 @@ const express = require('express')
 const crypto = require('crypto')
 const { generateBotReply } = require('../utils/whatsappBot')
 const { loadCatalogProducts } = require('../utils/catalogLoader')
+const {
+  DEFAULT_NOTIFICATION_SETTINGS,
+  RECOMMENDED_META_TEMPLATES,
+  normalizeWhatsAppPhone,
+  isWithinQuietHoursIst,
+  evaluateRefillReminderCandidates,
+  sendMetaTemplateMessage,
+  getFirstName,
+  getPrimaryProductName,
+} = require('../utils/whatsappNotifications')
+const { verifyRoleRequest } = require('./bigship')
 
 const router = express.Router()
 
 const rateBuckets = new Map()
 const recentMessageIds = new Map()
+const runtimeOptOutPhones = new Set()
 const DEDUP_TTL_MS = 5 * 60_000
 const IGNORED_MESSAGE_TYPES = new Set(['reaction', 'system', 'unsupported', 'ephemeral', 'request_welcome'])
 
@@ -223,6 +235,12 @@ router.post('/whatsapp/webhook', async (req, res) => {
 
   const catalog = await loadCatalogProducts()
   const botResult = generateBotReply(incoming.text, { catalog })
+  const cleanFrom = normalizeWhatsAppPhone(incoming.from)
+  if (cleanFrom && botResult.optOutChange === 'opt_out') {
+    runtimeOptOutPhones.add(cleanFrom)
+  } else if (cleanFrom && botResult.optOutChange === 'opt_in') {
+    runtimeOptOutPhones.delete(cleanFrom)
+  }
   try {
     const delivery = await sendMetaCloudReply({ to: incoming.from, botResult })
     return res.status(200).json({
@@ -231,6 +249,7 @@ router.post('/whatsapp/webhook', async (req, res) => {
       sent: delivery.sent,
       to: incoming.from,
       intent: botResult.intent,
+      optOutChange: botResult.optOutChange || undefined,
       messageId: delivery.messageId || undefined,
       simulatedReply: delivery.sent ? undefined : botResult.reply,
     })
@@ -242,6 +261,167 @@ router.post('/whatsapp/webhook', async (req, res) => {
       error: err?.message || 'Could not deliver WhatsApp message',
     })
   }
+})
+
+/**
+ * GET /api/whatsapp/notify/templates
+ * Returns recommended Meta-compliant Utility & Marketing WhatsApp templates (RBAC: super_admin, marketing, operations).
+ */
+router.get('/whatsapp/notify/templates', async (req, res) => {
+  const authCheck = await verifyRoleRequest(req, ['super_admin', 'marketing', 'operations'])
+  if (!authCheck.ok) {
+    return res.status(authCheck.status).json({ error: authCheck.error })
+  }
+  return res.json({
+    ok: true,
+    quietHoursActive: isWithinQuietHoursIst(),
+    defaults: DEFAULT_NOTIFICATION_SETTINGS,
+    templates: RECOMMENDED_META_TEMPLATES,
+  })
+})
+
+/**
+ * POST /api/whatsapp/notify/order-event
+ * Sends a single polite transactional WhatsApp template notification for Order Confirmed or Order Shipped (AWB).
+ * RBAC: super_admin, operations, marketing. Respects customer whatsappOptIn & STOP opt-out list.
+ */
+router.post('/whatsapp/notify/order-event', async (req, res) => {
+  const authCheck = await verifyRoleRequest(req, ['super_admin', 'operations', 'marketing'])
+  if (!authCheck.ok) {
+    return res.status(authCheck.status).json({ error: authCheck.error })
+  }
+  const { eventType, order, templateName, dryRun = false } = req.body || {}
+  if (!order || typeof order !== 'object') {
+    return res.status(400).json({ ok: false, error: 'Order object is required.' })
+  }
+  const cleanPhone = normalizeWhatsAppPhone(order.phone || order.customerPhone)
+  if (!cleanPhone) {
+    return res.status(400).json({ ok: false, error: 'Valid customer phone number is required.' })
+  }
+  if (order.whatsappOptIn === false || runtimeOptOutPhones.has(cleanPhone)) {
+    return res.json({ ok: true, skipped: true, reason: 'customer_opted_out' })
+  }
+
+  const firstName = getFirstName(order)
+  const orderRef = String(order.id || '').slice(-8).toUpperCase() || 'ORDER'
+  const productName = getPrimaryProductName(order)
+  let resolvedTemplate = templateName
+  let bodyParams = []
+
+  if (eventType === 'order_shipped') {
+    resolvedTemplate = resolvedTemplate || DEFAULT_NOTIFICATION_SETTINGS.templates.orderShipped
+    bodyParams = [
+      firstName,
+      orderRef,
+      String(order.courierPartner || 'Bigship'),
+      String(order.trackingNumber || order.bigshipOrderId || 'Pending'),
+    ]
+  } else {
+    resolvedTemplate = resolvedTemplate || DEFAULT_NOTIFICATION_SETTINGS.templates.orderConfirmed
+    bodyParams = [firstName, orderRef, productName, String(Math.round(Number(order.total || 0)))]
+  }
+
+  if (dryRun) {
+    return res.json({
+      ok: true,
+      dryRun: true,
+      to: cleanPhone,
+      templateName: resolvedTemplate,
+      bodyParams,
+    })
+  }
+
+  try {
+    const result = await sendMetaTemplateMessage({
+      to: cleanPhone,
+      templateName: resolvedTemplate,
+      bodyParams,
+    })
+    return res.json({ ok: true, ...result })
+  } catch (err) {
+    return res.status(err?.httpStatus || 502).json({
+      ok: false,
+      error: err?.message || 'WhatsApp template send failed. Ensure the template is approved in Meta Business Manager.',
+      metaCode: err?.metaCode || null,
+    })
+  }
+})
+
+/**
+ * POST /api/whatsapp/notify/refill-reminders
+ * Evaluates and optionally sends polite Day-25 refill reminders with quiet-hours, opt-out, and 21-day cooldown guardrails.
+ * RBAC: super_admin, marketing.
+ */
+router.post('/whatsapp/notify/refill-reminders', async (req, res) => {
+  const authCheck = await verifyRoleRequest(req, ['super_admin', 'marketing'])
+  if (!authCheck.ok) {
+    return res.status(authCheck.status).json({ error: authCheck.error })
+  }
+
+  const { orders = [], settings = {}, optOutPhones = [], lastNotifiedByPhone = {}, dryRun = true, ignoreQuietHours = false } = req.body || {}
+  const mergedSettings = {
+    ...DEFAULT_NOTIFICATION_SETTINGS,
+    ...settings,
+    templates: {
+      ...DEFAULT_NOTIFICATION_SETTINGS.templates,
+      ...(settings?.templates || {}),
+    },
+  }
+  const combinedOptOuts = new Set([...runtimeOptOutPhones, ...(Array.isArray(optOutPhones) ? optOutPhones : [])])
+  const evaluation = evaluateRefillReminderCandidates(orders, {
+    optOutPhones: combinedOptOuts,
+    lastNotifiedByPhone,
+    settings: mergedSettings,
+  })
+
+  if (dryRun) {
+    return res.json({
+      ok: true,
+      dryRun: true,
+      quietHoursActive: evaluation.quietHoursActive,
+      eligibleCount: evaluation.eligible.length,
+      skippedCount: evaluation.skipped.length,
+      eligible: evaluation.eligible,
+      skipped: evaluation.skipped,
+    })
+  }
+
+  if (evaluation.quietHoursActive && !ignoreQuietHours) {
+    return res.status(409).json({
+      ok: false,
+      quietHoursActive: true,
+      error: 'Quiet hours are active (8:30 PM – 9:30 AM IST). Reminders are paused to avoid disturbing customers.',
+      eligibleCount: evaluation.eligible.length,
+    })
+  }
+
+  const results = []
+  for (const candidate of evaluation.eligible.slice(0, 25)) {
+    try {
+      const sent = await sendMetaTemplateMessage({
+        to: candidate.phone,
+        templateName: candidate.templateName,
+        bodyParams: candidate.templateParams,
+      })
+      results.push({ orderId: candidate.orderId, phone: candidate.phone, ok: true, ...sent })
+    } catch (err) {
+      results.push({
+        orderId: candidate.orderId,
+        phone: candidate.phone,
+        ok: false,
+        error: err?.message || 'Template send failed',
+        metaCode: err?.metaCode || null,
+      })
+    }
+  }
+
+  return res.json({
+    ok: true,
+    dryRun: false,
+    attempted: results.length,
+    sentCount: results.filter((r) => r.ok && r.sent).length,
+    results,
+  })
 })
 
 module.exports = router

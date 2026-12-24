@@ -22,7 +22,8 @@ import {
   BookOpen,
   MessageSquare,
   Package,
-  Film
+  Film,
+  Bell
 } from 'lucide-react'
 
 // Modular Components
@@ -42,12 +43,14 @@ import CelebritiesManager from '../components/admin/CelebritiesManager'
 import CampaignManager from '../components/admin/CampaignManager'
 import BrochureManager from '../components/admin/BrochureManager'
 import EnquiriesManager from '../components/admin/EnquiriesManager'
-import { checkIsAdminUser } from '../utils/adminConfig'
+import NotificationsManager from '../components/admin/NotificationsManager'
+import { getStaffRoleForUser, getStaffRoleConfig, STAFF_ROLES } from '../utils/adminConfig'
 
 const NAV_TABS = [
-  { id: 'analytics',   label: 'Dashboard',    icon: BarChart3 },
-  { id: 'campaign',    label: 'Early Access', icon: Gift },
-  { id: 'products',    label: 'Products',     icon: ShoppingCart },
+  { id: 'analytics',     label: 'Dashboard',       icon: BarChart3 },
+  { id: 'campaign',      label: 'Early Access',    icon: Gift },
+  { id: 'notifications', label: 'WhatsApp Alerts', icon: Bell },
+  { id: 'products',      label: 'Products',        icon: ShoppingCart },
   { id: 'bundles',     label: 'Bundles',     icon: Package },
   { id: 'videos',      label: 'Videos',      icon: Film },
   { id: 'brochure',    label: 'Brochure',    icon: BookOpen },
@@ -66,25 +69,41 @@ const NAV_TABS = [
 export default function Admin() {
   const [activeTab, setActiveTab] = useState('analytics')
   const [user, setUser] = useState(null)
-  const [isAdmin, setIsAdmin] = useState(false)
+  const [staffRole, setStaffRole] = useState(null)
   const [loading, setLoading] = useState(true)
   const [orders, setOrders] = useState([])
   const [ordersLoading, setOrdersLoading] = useState(false)
   const [ordersError, setOrdersError] = useState('')
 
+  const roleConfig = getStaffRoleConfig(staffRole)
+  const isAdmin = Boolean(roleConfig)
+  const visibleTabs = roleConfig
+    ? NAV_TABS.filter((tab) => roleConfig.allowedTabs.includes(tab.id))
+    : []
+
   useEffect(() => {
     const unsubscribe = auth.onAuthStateChanged(async (currentUser) => {
       setUser(currentUser)
       if (currentUser) {
-        const allowed = await checkIsAdminUser(currentUser, db)
-        setIsAdmin(allowed)
+        const resolvedRole = await getStaffRoleForUser(currentUser, db)
+        setStaffRole(resolvedRole)
+        const cfg = getStaffRoleConfig(resolvedRole)
+        if (cfg && !cfg.allowedTabs.includes(activeTab)) {
+          setActiveTab(cfg.allowedTabs[0] || 'analytics')
+        }
       } else {
-        setIsAdmin(false)
+        setStaffRole(null)
       }
       setLoading(false)
     })
     return () => unsubscribe()
   }, [])
+
+  useEffect(() => {
+    if (roleConfig && !roleConfig.allowedTabs.includes(activeTab)) {
+      setActiveTab(roleConfig.allowedTabs[0] || 'analytics')
+    }
+  }, [roleConfig, activeTab])
 
   const fetchOrders = async () => {
     setOrdersLoading(true)
@@ -106,7 +125,7 @@ export default function Admin() {
   }
 
   useEffect(() => {
-    if (!isAdmin || activeTab !== 'orders') return
+    if (!isAdmin || (activeTab !== 'orders' && activeTab !== 'notifications')) return
     fetchOrders()
   }, [isAdmin, activeTab])
 
@@ -187,7 +206,7 @@ export default function Admin() {
               </div>
               <div className="admin-new-profile-info">
                 <span className="admin-new-profile-name">{user.email}</span>
-                <span className="admin-new-profile-role">Administrator</span>
+                <span className="admin-new-profile-role">{roleConfig?.label || 'Administrator'}</span>
               </div>
             </div>
             <button className="admin-new-logout-btn" onClick={handleSignOut} title="Sign Out">
@@ -201,7 +220,7 @@ export default function Admin() {
       <div style={{ background: '#061C14', paddingBottom: '16px', paddingTop: '4px' }}>
         <div className="admin-new-tabs-container">
           <div className="admin-new-tabs" role="navigation" aria-label="Admin sections">
-            {NAV_TABS.map((tab) => {
+            {visibleTabs.map((tab) => {
               const TabIcon = tab.icon
               const isActive = activeTab === tab.id
               return (
@@ -239,6 +258,7 @@ export default function Admin() {
             <p className="admin-new-section-subtitle">
               {activeTab === 'analytics' && 'Real-time sales tracking, visitor stats, and catalog performance metrics.'}
               {activeTab === 'campaign' && 'View preserved Early Access signups from Firebase, activate an exclusive discount code, and send thank-you emails or WhatsApp messages.'}
+              {activeTab === 'notifications' && 'Respectful, opt-in WhatsApp order alerts & gentle Day-25 refill reminders with quiet hours, 21-day cooldowns, and instant STOP opt-out.'}
               {activeTab === 'products' && 'Create, edit, and organize Protect catalog items and inventory details.'}
               {activeTab === 'bundles' && 'Create, edit, and sync curated multi-product bundles stored in Firebase DB.'}
               {activeTab === 'videos' && 'Upload or link vertical (9:16) and horizontal (16:9) showcase videos.'}
@@ -264,29 +284,32 @@ export default function Admin() {
               exit={{ opacity: 0, y: -12 }}
               transition={{ duration: 0.18 }}
             >
-              {activeTab === 'analytics' && <AnalyticsDashboard />}
-              {activeTab === 'campaign' && <CampaignManager />}
-              {activeTab === 'products' && <ProductManager onOpenBrochure={() => setActiveTab('brochure')} />}
-              {activeTab === 'bundles' && <BundlesManager />}
-              {activeTab === 'videos' && <VideosManager />}
-              {activeTab === 'brochure' && <BrochureManager />}
-              {activeTab === 'categories' && <CategoriesManager />}
-              {activeTab === 'brands' && <BrandsManager />}
-              {activeTab === 'coupons' && <CouponManager />}
-              {activeTab === 'slides' && <HeroSlidesManager />}
-              {activeTab === 'celebrities' && <CelebritiesManager />}
-              {activeTab === 'reviews' && <ReviewManager />}
-              {activeTab === 'blogs' && <BlogManager />}
-              {activeTab === 'team' && <TeamManager />}
-              {activeTab === 'enquiries' && <EnquiriesManager />}
-              {activeTab === 'orders' && (
+              {activeTab === 'analytics' && roleConfig.allowedTabs.includes('analytics') && <AnalyticsDashboard />}
+              {activeTab === 'campaign' && roleConfig.allowedTabs.includes('campaign') && <CampaignManager permissions={roleConfig} />}
+              {activeTab === 'notifications' && roleConfig.allowedTabs.includes('notifications') && (
+                <NotificationsManager orders={orders} loading={ordersLoading} onRefreshOrders={fetchOrders} permissions={roleConfig} />
+              )}
+              {activeTab === 'products' && roleConfig.allowedTabs.includes('products') && <ProductManager onOpenBrochure={() => setActiveTab('brochure')} />}
+              {activeTab === 'bundles' && roleConfig.allowedTabs.includes('bundles') && <BundlesManager />}
+              {activeTab === 'videos' && roleConfig.allowedTabs.includes('videos') && <VideosManager />}
+              {activeTab === 'brochure' && roleConfig.allowedTabs.includes('brochure') && <BrochureManager />}
+              {activeTab === 'categories' && roleConfig.allowedTabs.includes('categories') && <CategoriesManager />}
+              {activeTab === 'brands' && roleConfig.allowedTabs.includes('brands') && <BrandsManager />}
+              {activeTab === 'coupons' && roleConfig.allowedTabs.includes('coupons') && <CouponManager />}
+              {activeTab === 'slides' && roleConfig.allowedTabs.includes('slides') && <HeroSlidesManager />}
+              {activeTab === 'celebrities' && roleConfig.allowedTabs.includes('celebrities') && <CelebritiesManager />}
+              {activeTab === 'reviews' && roleConfig.allowedTabs.includes('reviews') && <ReviewManager />}
+              {activeTab === 'blogs' && roleConfig.allowedTabs.includes('blogs') && <BlogManager />}
+              {activeTab === 'team' && roleConfig.allowedTabs.includes('team') && <TeamManager />}
+              {activeTab === 'enquiries' && roleConfig.allowedTabs.includes('enquiries') && <EnquiriesManager />}
+              {activeTab === 'orders' && roleConfig.allowedTabs.includes('orders') && (
                 <>
                   {ordersError && (
                     <div role="alert" style={{ background: 'rgba(220,38,38,0.14)', border: '1px solid rgba(220,38,38,0.35)', color: '#fca5a5', padding: '12px 16px', borderRadius: '10px', marginBottom: '16px', fontSize: '13px' }}>
                       {ordersError}
                     </div>
                   )}
-                  <OrdersManager orders={orders} loading={ordersLoading} onRefresh={fetchOrders} />
+                  <OrdersManager orders={orders} loading={ordersLoading} onRefresh={fetchOrders} permissions={roleConfig || STAFF_ROLES.super_admin} />
                 </>
               )}
             </motion.div>
