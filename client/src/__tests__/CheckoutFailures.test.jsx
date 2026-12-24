@@ -342,4 +342,208 @@ describe('Checkout Payment Scenarios, Failure Modes & User Action Popups', () =>
     expect(clearCart).toHaveBeenCalledTimes(1)
     expect(screen.getByText('order-recovered-99')).toBeInTheDocument()
   })
+
+  it('verifies HDFC SmartGateway return callback, saves order, and surfaces bank decline cleanly', async () => {
+    const clearCart = vi.fn()
+    localStorage.setItem(
+      'pls_pending_hdfc_order',
+      JSON.stringify({
+        orderId: 'PLSHDFC9001',
+        sessionToken: 'signed-tok-1',
+        payload: {
+          name: 'Aarav Patel',
+          email: 'buyer@example.com',
+          phone: '9876543210',
+          address: '123 Marine Drive',
+          city: 'Mumbai',
+          state: 'Maharashtra',
+          pincode: '400001',
+          total: 1160,
+          items: [{ id: 'vitamin-c', slug: 'vitamin-c', name: 'Vitamin C Gummies', price: 580, quantity: 2 }],
+        },
+      })
+    )
+
+    window.history.pushState({}, '', '/checkout?hdfc_order_id=PLSHDFC9001&hdfc_status=CHARGED')
+
+    global.fetch = vi.fn((url) => {
+      if (String(url).includes('/api/config/payment-gateways')) {
+        return Promise.resolve({
+          ok: true,
+          json: () =>
+            Promise.resolve({
+              hdfc: { configured: true, mode: 'test', primary: true, merchantId: 'SG7033' },
+              razorpay: { configured: false },
+            }),
+        })
+      }
+      if (String(url).includes('/api/hdfc/verify')) {
+        return Promise.resolve({
+          ok: true,
+          json: () =>
+            Promise.resolve({
+              verified: true,
+              status: 'CHARGED',
+              orderId: 'PLSHDFC9001',
+              paymentId: 'txn_hdfc_9001',
+              amount: 1160,
+              paymentMethod: 'UPI',
+            }),
+        })
+      }
+      return Promise.resolve({ ok: true, json: () => Promise.resolve({}) })
+    })
+
+    renderCheckout({ clearCart })
+    await waitFor(() =>
+      expect(screen.getByText(/Order Confirmed!/i)).toBeInTheDocument()
+    )
+    expect(clearCart).toHaveBeenCalledTimes(1)
+    expect(screen.getByText('txn_hdfc_9001')).toBeInTheDocument()
+  })
+
+  it('auto-recovers interrupted HDFC payment from localStorage when CHARGED without URL params', async () => {
+    const clearCart = vi.fn()
+    localStorage.setItem(
+      'pls_pending_hdfc_order',
+      JSON.stringify({
+        orderId: 'PLSHDFC9002',
+        sessionToken: 'signed-tok-2',
+        createdAt: Date.now(),
+        payload: {
+          name: 'Meera Nair',
+          email: 'meera@example.com',
+          phone: '9876543210',
+          address: '45 MG Road',
+          city: 'Pune',
+          state: 'Maharashtra',
+          pincode: '411001',
+          total: 1160,
+          items: [{ id: 'vitamin-c', slug: 'vitamin-c', name: 'Vitamin C Gummies', price: 580, quantity: 2 }],
+        },
+      })
+    )
+
+    window.history.pushState({}, '', '/checkout')
+
+    global.fetch = vi.fn((url) => {
+      if (String(url).includes('/api/config/payment-gateways')) {
+        return Promise.resolve({
+          ok: true,
+          json: () =>
+            Promise.resolve({
+              hdfc: { configured: true, mode: 'test', primary: true, merchantId: 'SG7033' },
+              razorpay: { configured: false },
+            }),
+        })
+      }
+      if (String(url).includes('/api/hdfc/verify')) {
+        return Promise.resolve({
+          ok: true,
+          json: () =>
+            Promise.resolve({
+              verified: true,
+              status: 'CHARGED',
+              orderId: 'PLSHDFC9002',
+              paymentId: 'txn_hdfc_9002',
+              amount: 1160,
+              paymentMethod: 'CARD',
+            }),
+        })
+      }
+      return Promise.resolve({ ok: true, json: () => Promise.resolve({}) })
+    })
+
+    renderCheckout({ clearCart })
+    await waitFor(() =>
+      expect(screen.getByText(/Order Confirmed!/i)).toBeInTheDocument()
+    )
+    expect(clearCart).toHaveBeenCalledTimes(1)
+    expect(screen.getByText('txn_hdfc_9002')).toBeInTheDocument()
+    expect(localStorage.getItem('pls_pending_hdfc_order')).toBeNull()
+  })
+
+  it('presents clean COD-only checkout when online gateways are disabled and queries Bigship COD rates', async () => {
+    const rateBodies = []
+    global.fetch = vi.fn((url, opts) => {
+      if (String(url).includes('/api/config/payment-gateways')) {
+        return Promise.resolve({
+          ok: true,
+          json: () =>
+            Promise.resolve({
+              hdfc: { configured: false, mode: 'test', primary: true, merchantId: null },
+              razorpay: { configured: false, keyId: null },
+            }),
+        })
+      }
+      if (String(url).includes('/api/bigship/rates')) {
+        rateBodies.push(JSON.parse(opts.body))
+        return Promise.resolve({
+          ok: true,
+          json: () =>
+            Promise.resolve({
+              configured: true,
+              rates: [{ courierId: 1, courierName: 'Delhivery', tat: 3 }],
+            }),
+        })
+      }
+      return Promise.resolve({ ok: true, json: () => Promise.resolve({}) })
+    })
+
+    renderCheckout()
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: /Place Order \(₹1,160\)/i })).toBeInTheDocument()
+    )
+
+    expect(screen.queryByText(/Pay Online via Razorpay/i)).not.toBeInTheDocument()
+    expect(screen.queryByText(/Pay Online via HDFC/i)).not.toBeInTheDocument()
+    expect(screen.getByText(/Online UPI & Card payments via HDFC Bank launching soon/i)).toBeInTheDocument()
+
+    fireEvent.change(screen.getByPlaceholderText('400001'), { target: { value: '400001' } })
+
+    await waitFor(() => {
+      expect(rateBodies.length).toBeGreaterThan(0)
+    })
+    expect(rateBodies[rateBodies.length - 1].isCod).toBe(true)
+  })
+
+  it('queries Bigship Prepaid rates (isCod: false) when HDFC SmartGateway is selected', async () => {
+    const rateBodies = []
+    global.fetch = vi.fn((url, opts) => {
+      if (String(url).includes('/api/config/payment-gateways')) {
+        return Promise.resolve({
+          ok: true,
+          json: () =>
+            Promise.resolve({
+              hdfc: { configured: true, mode: 'live', primary: true, merchantId: 'LIVE123' },
+              razorpay: { configured: false, keyId: null },
+            }),
+        })
+      }
+      if (String(url).includes('/api/bigship/rates')) {
+        rateBodies.push(JSON.parse(opts.body))
+        return Promise.resolve({
+          ok: true,
+          json: () =>
+            Promise.resolve({
+              configured: true,
+              rates: [{ courierId: 2, courierName: 'Bluedart', tat: 2 }],
+            }),
+        })
+      }
+      return Promise.resolve({ ok: true, json: () => Promise.resolve({}) })
+    })
+
+    renderCheckout()
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: /Pay ₹1,160 with HDFC SmartGateway/i })).toBeInTheDocument()
+    )
+
+    fireEvent.change(screen.getByPlaceholderText('400001'), { target: { value: '400001' } })
+
+    await waitFor(() => {
+      expect(rateBodies.length).toBeGreaterThan(0)
+    })
+    expect(rateBodies[rateBodies.length - 1].isCod).toBe(false)
+  })
 })

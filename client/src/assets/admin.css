@@ -715,14 +715,18 @@
   padding-bottom: 40px;
 }
 
-.admin-new-header {
-  background: #061C14;
-  color: #ffffff;
+.admin-new-sticky-top {
   position: sticky;
   top: 0;
   z-index: 1000;
-  box-shadow: 0 4px 20px rgba(0,0,0,0.15);
+  background: #061C14;
+  box-shadow: 0 4px 20px rgba(0,0,0,0.18);
   border-bottom: 1px solid rgba(255,255,255,0.06);
+}
+
+.admin-new-header {
+  background: #061C14;
+  color: #ffffff;
 }
 
 .admin-new-header-container {
@@ -773,7 +777,7 @@
 }
 
 .admin-new-logo-img {
-  height: 32px;
+  height: 38px;
   width: auto;
   object-fit: contain;
 }
@@ -1744,6 +1748,7 @@
 }
 
 @media print {
+  .admin-new-sticky-top,
   .admin-new-header,
   .admin-new-tabs-container,
   .admin-new-section-header,

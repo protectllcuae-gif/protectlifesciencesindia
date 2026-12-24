@@ -1,5 +1,6 @@
 import React from 'react'
 import { Link } from 'react-router-dom'
+import { Phone, Mail, MessageCircle } from 'lucide-react'
 
 export default function Footer() {
   const rawNumber = import.meta.env.VITE_WHATSAPP_NUMBER || '917385060011'
@@ -18,8 +19,7 @@ export default function Footer() {
               />
             </div>
           </Link>
-          <p className="footer__tagline">Born in Dubai. Trusted Globally. Now in India.</p>
-          <p className="footer__detail">Protect Life Sciences FZE LLC<br />Sharjah, United Arab Emirates</p>
+          <p className="footer__tagline">Trusted Globally. Now in India.</p>
         </div>
 
         <div className="footer__col">
@@ -42,16 +42,16 @@ export default function Footer() {
 
         <div className="footer__col">
           <h4>Contact</h4>
-          <p>📞 UAE: +971 567 464 623</p>
-          <p>📞 India: +91 7385060011</p>
-          <p>✉️ sales@protectgummies.com</p>
+          <p className="footer__contact-row"><Phone size={13} aria-hidden="true" /> <span>+91 7385060011</span></p>
+          <p className="footer__contact-row"><Mail size={13} aria-hidden="true" /> <span>sales@protectgummies.com</span></p>
           <a href={whatsappUrl} target="_blank" rel="noopener noreferrer" className="footer__wa">
-            WhatsApp
+            <MessageCircle size={14} aria-hidden="true" />
+            <span>WhatsApp Concierge</span>
           </a>
         </div>
       </div>
       <div className="footer__bottom">
-        <p>&copy; {new Date().getFullYear()} Protect Life Sciences FZE LLC. All rights reserved.</p>
+        <p>&copy; {new Date().getFullYear()} Protect Life Sciences. All rights reserved.</p>
       </div>
     </footer>
   )

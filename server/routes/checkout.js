@@ -41,28 +41,85 @@ function verifyHmacSha256(payload, providedSignature, secret) {
   )
 }
 
+const hdfcClient = require('../utils/hdfcClient')
+
+function isCodOnlyMode(env = process.env) {
+  return String(env.COD_ONLY_MODE || '').toLowerCase() === 'true'
+}
+
+function isRazorpayEnabled(env = process.env) {
+  return !isCodOnlyMode(env) && String(env.RAZORPAY_ENABLED ?? 'true').toLowerCase() !== 'false'
+}
+
+/**
+ * GET /api/config/payment-gateways
+ * Unified gateway config endpoint so Checkout prioritizes HDFC SmartGateway when configured.
+ */
+router.get('/config/payment-gateways', (req, res) => {
+  const codOnly = isCodOnlyMode()
+  const rpEnabled = isRazorpayEnabled()
+  const keyId = rpEnabled ? process.env.RAZORPAY_KEY_ID || process.env.VITE_RAZORPAY_KEY_ID || null : null
+  const keySecret = rpEnabled ? process.env.RAZORPAY_KEY_SECRET || null : null
+  const rpMode = !keyId
+    ? 'unconfigured'
+    : keyId.startsWith('rzp_live_')
+    ? 'live'
+    : 'test'
+  const hdfcCfg = hdfcClient.getHdfcConfig()
+
+  res.json({
+    codOnly,
+    hdfc: {
+      configured: hdfcCfg.configured,
+      mode: hdfcCfg.mode,
+      primary: hdfcCfg.primary,
+      merchantId: hdfcCfg.configured ? hdfcCfg.merchantId || null : null,
+    },
+    razorpay: {
+      keyId,
+      configured: Boolean(rpEnabled && keyId && keySecret),
+      mode: rpMode,
+    },
+  })
+})
+
 /**
  * GET /api/config/razorpay-key
  * Returns the public Razorpay key ID (safe to expose) or null if not configured.
  */
 router.get('/config/razorpay-key', (req, res) => {
-  const keyId = process.env.RAZORPAY_KEY_ID || process.env.VITE_RAZORPAY_KEY_ID || null
-  const keySecret = process.env.RAZORPAY_KEY_SECRET || null
+  const rpEnabled = isRazorpayEnabled()
+  const keyId = rpEnabled ? process.env.RAZORPAY_KEY_ID || process.env.VITE_RAZORPAY_KEY_ID || null : null
+  const keySecret = rpEnabled ? process.env.RAZORPAY_KEY_SECRET || null : null
   const mode = !keyId
     ? 'unconfigured'
     : keyId.startsWith('rzp_live_')
     ? 'live'
     : 'test'
-  res.json({ keyId, configured: Boolean(keyId && keySecret), mode })
+  res.json({ keyId, configured: Boolean(rpEnabled && keyId && keySecret), mode })
 })
+
+const COUPON_CACHE_TTL_MS = 60_000
+const couponCache = new Map()
+
+function clearCouponCache() {
+  couponCache.clear()
+}
 
 async function lookupFirestoreCoupon(code) {
   const projectId = process.env.FIREBASE_PROJECT_ID || process.env.VITE_FIREBASE_PROJECT_ID
   if (!projectId || !code) return null
+
+  const cacheKey = `${projectId}:${code}`
+  const cached = couponCache.get(cacheKey)
+  if (cached && Date.now() < cached.expiresAt) {
+    return cached.value
+  }
+
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), 3500)
   try {
     const endpoint = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(projectId)}/databases/(default)/documents:runQuery`
-    const controller = new AbortController()
-    const timer = setTimeout(() => controller.abort(), 3500)
     const res = await fetch(endpoint, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -81,25 +138,33 @@ async function lookupFirestoreCoupon(code) {
         },
       }),
     })
-    clearTimeout(timer)
     if (!res.ok) return null
     const rows = await res.json()
     const docData = Array.isArray(rows) ? rows.find((r) => r.document)?.document : null
-    if (!docData || !docData.fields) return null
-    const f = docData.fields
-    const active = f.active?.booleanValue !== false
-    const maxUses = Number(f.maxUses?.integerValue ?? f.maxUses?.doubleValue ?? 0)
-    const usedCount = Number(f.usedCount?.integerValue ?? f.usedCount?.doubleValue ?? 0)
-    if (!active) return { disabled: true }
-    if (maxUses > 0 && usedCount >= maxUses) return { disabled: true }
-    return {
-      code,
-      type: f.type?.stringValue || 'percentage',
-      discount: Math.max(0, Number(f.discount?.integerValue ?? f.discount?.doubleValue ?? 0)),
-      minOrder: Math.max(0, Number(f.minOrder?.integerValue ?? f.minOrder?.doubleValue ?? 0)),
+    let result = null
+    if (docData && docData.fields) {
+      const f = docData.fields
+      const active = f.active?.booleanValue !== false
+      const maxUses = Number(f.maxUses?.integerValue ?? f.maxUses?.doubleValue ?? 0)
+      const usedCount = Number(f.usedCount?.integerValue ?? f.usedCount?.doubleValue ?? 0)
+      if (!active || (maxUses > 0 && usedCount >= maxUses)) {
+        result = { disabled: true }
+      } else {
+        result = {
+          code,
+          type: f.type?.stringValue || 'percentage',
+          discount: Math.max(0, Number(f.discount?.integerValue ?? f.discount?.doubleValue ?? 0)),
+          minOrder: Math.max(0, Number(f.minOrder?.integerValue ?? f.minOrder?.doubleValue ?? 0)),
+        }
+      }
     }
+    if (couponCache.size > 200) couponCache.clear()
+    couponCache.set(cacheKey, { value: result, expiresAt: Date.now() + COUPON_CACHE_TTL_MS })
+    return result
   } catch {
     return null
+  } finally {
+    clearTimeout(timer)
   }
 }
 
@@ -155,41 +220,15 @@ async function calculateCheckoutTotals(cart, couponCode, catalog, couponOverride
 const PURCHASE_ENABLED_PHASES = new Set(['live', 'launch', 'urgency', 'hero'])
 const LAUNCH_GO_LIVE_MS = Date.parse('2026-12-25T00:00:00+05:30')
 
-async function checkLiveLaunchAllowed(keyId) {
-  // In Test Mode or local tests, allow checkout testing across preview phases
-  if (!keyId || !String(keyId).startsWith('rzp_live_')) {
-    return { allowed: true }
-  }
-  if (Date.now() >= LAUNCH_GO_LIVE_MS) {
-    return { allowed: true }
-  }
-  const projectId = process.env.FIREBASE_PROJECT_ID || process.env.VITE_FIREBASE_PROJECT_ID
-  if (projectId) {
-    try {
-      const endpoint = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(projectId)}/databases/(default)/documents/settings/campaign`
-      const controller = new AbortController()
-      const timer = setTimeout(() => controller.abort(), 3000)
-      const res = await fetch(endpoint, { signal: controller.signal })
-      clearTimeout(timer)
-      if (res.ok) {
-        const doc = await res.json()
-        const mode = doc?.fields?.mode?.stringValue || 'auto'
-        const activePhaseId = doc?.fields?.activePhaseId?.stringValue || ''
-        if (mode === 'manual' && PURCHASE_ENABLED_PHASES.has(activePhaseId)) {
-          return { allowed: true }
-        }
-      }
-    } catch {
-      // fall through to launch date gate
-    }
-  }
-  return {
-    allowed: false,
-    reason: 'Online checkout opens at Grand Launch on December 25.',
-  }
+async function checkLiveLaunchAllowed() {
+  // Storefront is permanently live — pre-launch campaign gate removed
+  return { allowed: true }
 }
 
 function getRazorpayCredentials() {
+  if (!isRazorpayEnabled()) {
+    return { key_id: null, key_secret: null }
+  }
   return {
     key_id: process.env.RAZORPAY_KEY_ID || process.env.VITE_RAZORPAY_KEY_ID || null,
     key_secret: process.env.RAZORPAY_KEY_SECRET || null,
@@ -478,6 +517,7 @@ router.helpers = {
   loadCatalogProducts,
   mapFirestoreProducts,
   verifyHmacSha256,
+  clearCouponCache,
 }
 
 module.exports = router

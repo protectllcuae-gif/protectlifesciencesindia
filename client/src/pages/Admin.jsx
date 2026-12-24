@@ -18,13 +18,17 @@ import {
   Award,
   Layers,
   Video,
-  Sparkles,
+  Gift,
   BookOpen,
-  MessageSquare
+  MessageSquare,
+  Package,
+  Film
 } from 'lucide-react'
 
 // Modular Components
 import ProductManager from '../components/admin/ProductManager'
+import BundlesManager from '../components/admin/BundlesManager'
+import VideosManager from '../components/admin/VideosManager'
 import AnalyticsDashboard from '../components/admin/AnalyticsDashboard'
 import CouponManager from '../components/admin/CouponManager'
 import ReviewManager from '../components/admin/ReviewManager'
@@ -41,9 +45,11 @@ import EnquiriesManager from '../components/admin/EnquiriesManager'
 import { checkIsAdminUser } from '../utils/adminConfig'
 
 const NAV_TABS = [
-  { id: 'analytics',   label: 'Dashboard',   icon: BarChart3 },
-  { id: 'campaign',    label: 'Campaign',    icon: Sparkles },
-  { id: 'products',    label: 'Products',    icon: ShoppingCart },
+  { id: 'analytics',   label: 'Dashboard',    icon: BarChart3 },
+  { id: 'campaign',    label: 'Early Access', icon: Gift },
+  { id: 'products',    label: 'Products',     icon: ShoppingCart },
+  { id: 'bundles',     label: 'Bundles',     icon: Package },
+  { id: 'videos',      label: 'Videos',      icon: Film },
   { id: 'brochure',    label: 'Brochure',    icon: BookOpen },
   { id: 'orders',      label: 'Orders',      icon: LayoutDashboard },
   { id: 'enquiries',   label: 'Enquiries',   icon: MessageSquare },
@@ -160,6 +166,7 @@ export default function Admin() {
 
   return (
     <div className="admin-new-shell">
+      <div className="admin-new-sticky-top">
       {/* Redesigned Top Header */}
       <header className="admin-new-header">
         <div className="admin-new-header-container">
@@ -220,6 +227,7 @@ export default function Admin() {
           </div>
         </div>
       </div>
+      </div>
 
       {/* Redesigned Canvas and Content Area */}
       <main className="admin-new-main">
@@ -230,8 +238,10 @@ export default function Admin() {
             </h1>
             <p className="admin-new-section-subtitle">
               {activeTab === 'analytics' && 'Real-time sales tracking, visitor stats, and catalog performance metrics.'}
-              {activeTab === 'campaign' && 'Select and schedule the Dec 5 – Jan 4 launch campaign timeline live on your storefront.'}
+              {activeTab === 'campaign' && 'View preserved Early Access signups from Firebase, activate an exclusive discount code, and send thank-you emails or WhatsApp messages.'}
               {activeTab === 'products' && 'Create, edit, and organize Protect catalog items and inventory details.'}
+              {activeTab === 'bundles' && 'Create, edit, and sync curated multi-product bundles stored in Firebase DB.'}
+              {activeTab === 'videos' && 'Upload or link vertical (9:16) and horizontal (16:9) showcase videos.'}
               {activeTab === 'brochure' && 'Preview and download a print-ready A4 product marketing brochure PDF for store salesmen.'}
               {activeTab === 'orders' && 'Track and verify customer purchases, delivery status, and order details.'}
               {activeTab === 'enquiries' && 'Review and respond to customer contact form messages and wholesale enquiries.'}
@@ -257,6 +267,8 @@ export default function Admin() {
               {activeTab === 'analytics' && <AnalyticsDashboard />}
               {activeTab === 'campaign' && <CampaignManager />}
               {activeTab === 'products' && <ProductManager onOpenBrochure={() => setActiveTab('brochure')} />}
+              {activeTab === 'bundles' && <BundlesManager />}
+              {activeTab === 'videos' && <VideosManager />}
               {activeTab === 'brochure' && <BrochureManager />}
               {activeTab === 'categories' && <CategoriesManager />}
               {activeTab === 'brands' && <BrandsManager />}

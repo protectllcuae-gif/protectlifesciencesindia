@@ -36,6 +36,29 @@ export default function CustomerDashboard() {
   const [reasonDetails, setReasonDetails] = useState('')
   const [submittingAction, setSubmittingAction] = useState(false)
   const [feedback, setFeedback] = useState(null) // { type: 'success' | 'error', text }
+  const [trackingByOrder, setTrackingByOrder] = useState({})
+  const [trackingLoadingId, setTrackingLoadingId] = useState(null)
+
+  const handleTrackShipment = async (order) => {
+    setTrackingLoadingId(order.id)
+    try {
+      const qs = new URLSearchParams()
+      if (order.bigshipOrderId) qs.set('customGlobalOrderId', order.bigshipOrderId)
+      if (order.trackingNumber || order.trackingId) {
+        qs.set('trackingNumber', order.trackingNumber || order.trackingId)
+      }
+      const res = await fetch(`/api/bigship/orders/track?${qs.toString()}`)
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok || !data.ok) {
+        throw new Error(data.error || 'Live courier tracking not available yet.')
+      }
+      setTrackingByOrder((prev) => ({ ...prev, [order.id]: data.tracking }))
+    } catch (err) {
+      setFeedback({ type: 'error', text: err?.message || 'Unable to fetch live tracking.' })
+    } finally {
+      setTrackingLoadingId(null)
+    }
+  }
 
   const fetchOrders = async () => {
     if (authReady === false && !currentUser) {
@@ -96,6 +119,13 @@ export default function CustomerDashboard() {
     try {
       if (activeAction.type === 'cancel') {
         const res = await submitCustomerOrderCancellation(order, combinedReason, products)
+        if (order.bigshipOrderId) {
+          fetch('/api/bigship/orders/cancel', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ customGlobalOrderId: order.bigshipOrderId }),
+          }).catch(() => {})
+        }
         setOrders((prev) =>
           prev.map((o) =>
             o.id === order.id
@@ -238,8 +268,19 @@ export default function CustomerDashboard() {
                       </div>
                     )}
 
-                    {(showCancel || showReturn) && !isEditingThis && (
+                    {(showCancel || showReturn || order.bigshipOrderId || order.trackingNumber || order.trackingId) && !isEditingThis && (
                       <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', flexWrap: 'wrap' }}>
+                        {(order.bigshipOrderId || order.trackingNumber || order.trackingId) && (
+                          <button
+                            type="button"
+                            className="btn btn-outline-dark"
+                            style={{ fontSize: '12px', padding: '7px 14px', borderColor: '#163829', color: '#163829' }}
+                            disabled={trackingLoadingId === order.id}
+                            onClick={() => handleTrackShipment(order)}
+                          >
+                            {trackingLoadingId === order.id ? 'Checking Tracking...' : 'Track Live Shipment'}
+                          </button>
+                        )}
                         {showCancel && (
                           <button
                             type="button"
@@ -259,6 +300,25 @@ export default function CustomerDashboard() {
                           >
                             Request Return
                           </button>
+                        )}
+                      </div>
+                    )}
+
+                    {trackingByOrder[order.id] && (
+                      <div style={{ background: 'rgba(22, 56, 41, 0.06)', border: '1px solid rgba(22, 56, 41, 0.18)', borderRadius: '10px', padding: '12px 14px', fontSize: '12.5px', color: '#163829' }}>
+                        <div>
+                          <strong>Live Courier Status:</strong> {trackingByOrder[order.id].order_status || 'In Transit'} &bull;{' '}
+                          <strong>Courier:</strong> {trackingByOrder[order.id].courier_name || order.courierPartner || 'Bigship'} &bull;{' '}
+                          <strong>AWB:</strong> {trackingByOrder[order.id].tracking_number || order.trackingNumber || 'Assigned'}
+                        </div>
+                        {Array.isArray(trackingByOrder[order.id].checkpoints) && trackingByOrder[order.id].checkpoints.length > 0 && (
+                          <ul style={{ margin: '8px 0 0', paddingLeft: '18px', color: '#374151' }}>
+                            {trackingByOrder[order.id].checkpoints.slice(0, 5).map((cp, idx) => (
+                              <li key={idx}>
+                                {cp.order_status || cp.tag} — {cp.message}
+                              </li>
+                            ))}
+                          </ul>
                         )}
                       </div>
                     )}

@@ -4,7 +4,7 @@ import { useProducts } from '../context/ProductContext'
 import { useCampaign } from '../context/CampaignContext'
 import ProductCard from '../components/ProductCard'
 import ProductReviewsSection from '../components/ProductReviewsSection'
-import { Check, ShoppingCart, CreditCard, Star, ShieldCheck, Truck, Award } from 'lucide-react'
+import { Check, ShoppingCart, CreditCard, Star, ShieldCheck, Truck, Award, Sun, Zap, Heart, Trash2 } from 'lucide-react'
 import SEO from '../components/SEO'
 import { getStockStatus } from '../utils/inventory'
 
@@ -12,11 +12,16 @@ export default function Product() {
   const { slug } = useParams()
   const navigate  = useNavigate()
   const [addedToCart, setAddedToCart] = useState(false)
+  const [bundleAdded, setBundleAdded] = useState(false)
   const [activeImage, setActiveImage] = useState('')
+  const [quantity, setQuantity] = useState(1)
+  const [activeTab, setActiveTab] = useState('overview')
 
-  const outletCtx   = useOutletContext()
-  const addToCart   = outletCtx?.addToCart
-  const currentUser = outletCtx?.currentUser
+  const outletCtx      = useOutletContext()
+  const cart           = outletCtx?.cart || []
+  const addToCart      = outletCtx?.addToCart
+  const removeFromCart = outletCtx?.removeFromCart
+  const currentUser    = outletCtx?.currentUser
 
   const { products: contextProducts, loading, error } = useProducts()
   const { activePhase, wishlistSlugs, toggleWishlist } = useCampaign()
@@ -93,22 +98,53 @@ export default function Product() {
   const { title, subtitle } = parseProductName(product.name)
   const cleanSubtitle = subtitle ? subtitle.replace(', ', ' · ') : ''
   const numericPrice = Number(product.price) || 0
-  const originalPrice = numericPrice > 0 ? Math.round((numericPrice / 0.8) / 10) * 10 : 0
   const stockInfo = getStockStatus(product.stock)
-  const isOutOfStock = stockInfo.status === 'out'
+  const existingCartQty = (cart.find((c) => c.slug === product.slug || c.id === product.id)?.quantity) || 0
+  const remainingAddable = Math.max(0, stockInfo.stock - existingCartQty)
+  const isOutOfStock = stockInfo.status === 'out' || remainingAddable <= 0
+
+  useEffect(() => {
+    setQuantity(1)
+    setAddedToCart(false)
+  }, [slug])
 
   const handleAddToCart = () => {
     if (isOutOfStock) return
-    if (addToCart) addToCart(product)
+    const qtyToAdd = Math.max(1, Math.min(quantity, remainingAddable))
+    if (addToCart) {
+      addToCart(product, qtyToAdd)
+    }
     setAddedToCart(true)
     setTimeout(() => setAddedToCart(false), 2000)
   }
 
   const handleBuyNow = () => {
     if (isOutOfStock) return
-    if (addToCart) addToCart(product)
+    const qtyToAdd = Math.max(1, Math.min(quantity, remainingAddable))
+    if (addToCart) {
+      addToCart(product, qtyToAdd)
+    }
     navigate('/cart')
   }
+
+  const bundleItems = relatedProducts.slice(0, 3)
+  const bundleRawTotal = bundleItems.reduce((sum, item) => sum + (Number(item.price) || 0), 0)
+  const bundleDiscountedTotal = Math.round(bundleRawTotal * 0.9)
+  const bundleSavings = Math.max(0, bundleRawTotal - bundleDiscountedTotal)
+
+  const handleAddBundle = () => {
+    if (!addToCart || bundleItems.length === 0) return
+    bundleItems.forEach((item) => addToCart(item))
+    setBundleAdded(true)
+    setTimeout(() => setBundleAdded(false), 2200)
+  }
+
+  const galleryThumbs =
+    product.image_urls && product.image_urls.length > 0
+      ? product.image_urls
+      : [product.image_url].filter(Boolean)
+
+  const extractedFlavour = cleanSubtitle ? cleanSubtitle.split('·')[0].replace(/flavour/i, '').trim() : 'Natural Botanical'
 
   return (
     <>
@@ -121,126 +157,90 @@ export default function Product() {
       <div className="product-page-shell">
       <article className="product-detail">
         <div className="product-detail-meta container">
-          <Link className="pg-back-link" to="/shop">← BACK TO SHOP</Link>
-          {product.category && <span className="product-category">{product.category}</span>}
+          <nav className="pdp-breadcrumb" aria-label="Breadcrumb">
+            <Link to="/">Home</Link>
+            <span>›</span>
+            <Link to="/shop">{product.category || 'Collection'}</Link>
+            <span>›</span>
+            <strong>{title}</strong>
+          </nav>
         </div>
 
         <div className="container product-detail-grid">
-          <div className="product-detail-image">
+          <div className="product-detail-gallery">
+            <div className="product-image-thumbnails">
+              {galleryThumbs.map((url, i) => (
+                <button
+                  key={`${url}-${i}`}
+                  type="button"
+                  className={`product-thumbnail-btn ${activeImage === url ? 'active' : ''}`}
+                  onClick={() => setActiveImage(url)}
+                  aria-label={`View image ${i + 1}`}
+                >
+                  <img src={url} alt={`${product.name} thumbnail ${i + 1}`} />
+                </button>
+              ))}
+            </div>
             <div className="main-image-wrapper">
               <img src={activeImage} alt={product.name} />
             </div>
-            {product.image_urls && product.image_urls.length > 1 && (
-              <div className="product-image-thumbnails">
-                {product.image_urls.map((url, i) => (
-                  <button
-                    key={i}
-                    type="button"
-                    className={`product-thumbnail-btn ${activeImage === url ? 'active' : ''}`}
-                    onClick={() => setActiveImage(url)}
-                  >
-                    <img src={url} alt={`${product.name} thumbnail ${i + 1}`} />
-                  </button>
-                ))}
-              </div>
-            )}
           </div>
+
           <div className="product-detail-info">
-            <div className="pdp-rating-line">
-              <div className="pdp-rating-stars">
-                {[...Array(5)].map((_, i) => (
-                  <Star key={i} size={14} fill="#c9a84c" stroke="#c9a84c" />
-                ))}
-              </div>
-              <span className="pdp-rating-val">4.9/5</span>
-              <span className="pdp-rating-count">Loved by 5,000+ customers</span>
-            </div>
-
             <h1 className="pdp-main-title">{title}</h1>
-            {cleanSubtitle && <div className="pdp-subtitle-badge">{cleanSubtitle}</div>}
+            <p className="product-detail-short">{product.short_description}</p>
 
-            <div className="pdp-price-container">
+            <div className="pdp-price-rating-row">
               {activePhase.hidePrices ? (
                 <span className="pdp-price-current" style={{ fontSize: '18px', color: '#8a6d1b' }}>
                   Launch Price Revealing Dec 20
                 </span>
               ) : (
-                <>
-                  <span className="pdp-price-current">₹{numericPrice}</span>
-                  {originalPrice > numericPrice && (
-                    <>
-                      <span className="pdp-price-original">₹{originalPrice}</span>
-                      <span className="pdp-price-discount">20% OFF</span>
-                    </>
-                  )}
-                </>
+                <span className="pdp-price-current">₹{numericPrice}</span>
               )}
+              <a href="#productReviewsAnchor" className="pdp-rating-line" style={{ textDecoration: 'none' }}>
+                <span className="pdp-pack-note">Zero Added Sugar · 30 Gummies</span>
+                <span className="pdp-rating-count" style={{ color: '#2b5e47', fontWeight: 600 }}>Reviews ↓</span>
+              </a>
             </div>
 
-            <div className="pdp-certifications">
-              <span className="pdp-cert pdp-cert--gmp">
-                <ShieldCheck size={12} /> WHO-GMP Certified
-              </span>
-              <span className="pdp-cert pdp-cert--veg">
-                <Check size={12} /> 100% Veg
-              </span>
-              <span className="pdp-cert pdp-cert--fda">
-                <Award size={12} /> USFDA Standard
-              </span>
-              <span
-                className="pdp-cert"
-                style={{
-                  background: isOutOfStock ? 'rgba(185,28,28,0.12)' : stockInfo.status === 'low' ? 'rgba(217,119,6,0.14)' : 'rgba(22,163,74,0.12)',
-                  color: isOutOfStock ? '#b91c1c' : stockInfo.status === 'low' ? '#b45309' : '#15803d',
-                  borderColor: isOutOfStock ? 'rgba(185,28,28,0.35)' : stockInfo.status === 'low' ? 'rgba(217,119,6,0.35)' : 'rgba(22,163,74,0.35)',
-                }}
-              >
-                {stockInfo.label}
-              </span>
-            </div>
-
-            <p className="product-detail-short">{product.short_description}</p>
-            {product.full_description && (
-              <p className="product-detail-full">{product.full_description}</p>
-            )}
-
-            {product.ingredients && (
-              <div
-                className="pdp-ingredients-box"
-                style={{
-                  margin: '14px 0 18px',
-                  padding: '12px 16px',
-                  borderRadius: '12px',
-                  background: 'rgba(22, 56, 41, 0.06)',
-                  border: '1px solid rgba(201, 168, 76, 0.35)',
-                }}
-              >
-                <div style={{ fontSize: '11px', fontWeight: 700, letterSpacing: '1.2px', textTransform: 'uppercase', color: '#8a6d1b', marginBottom: '4px' }}>
-                  Key Active Ingredients
+            {extractedFlavour && (
+              <div className="pdp-flavour-wrap">
+                <div className="pdp-flavour-label">
+                  Flavour: <strong>{extractedFlavour}</strong>
                 </div>
-                <div style={{ fontSize: '13.5px', color: '#1b4332', fontWeight: 600 }}>
-                  {product.ingredients}
-                </div>
+                <span className="pdp-flavour-chip is-active">{extractedFlavour}</span>
               </div>
             )}
 
-            {benefits.length > 0 && (
-              <div className="pdp-benefits-section">
-                <h3 className="pdp-section-title">Key Benefits</h3>
-                <div className="pdp-benefits-grid">
-                  {benefits.map((item) => (
-                    <div key={item} className="pdp-benefit-card">
-                      <div className="pdp-benefit-icon">
-                        <Check size={10} strokeWidth={3} />
-                      </div>
-                      <span className="pdp-benefit-text">{item}</span>
-                    </div>
-                  ))}
+            {activePhase.allowPurchase && (
+              <div className="pdp-qty-row">
+                <div className="pdp-qty-stepper" aria-label="Select quantity">
+                  <button
+                    type="button"
+                    onClick={() => setQuantity((q) => Math.max(1, q - 1))}
+                    aria-label="Decrease quantity"
+                  >
+                    −
+                  </button>
+                  <span>{quantity}</span>
+                  <button
+                    type="button"
+                    onClick={() => setQuantity((q) => Math.min(Math.max(1, remainingAddable), q + 1))}
+                    aria-label="Increase quantity"
+                  >
+                    +
+                  </button>
                 </div>
+                <span className="pdp-stock-inline" data-stock-status={stockInfo.status}>
+                  {existingCartQty > 0
+                    ? `${stockInfo.label} (${existingCartQty} in cart)`
+                    : stockInfo.label}
+                </span>
               </div>
             )}
 
-            <div className="pdp-actions-container">
+            <div className="pdp-actions-container pdp-actions-container--stacked">
               {activePhase.showWishlistOnly ? (
                 <button
                   type="button"
@@ -263,56 +263,211 @@ export default function Product() {
                     id="addToCartBtn"
                   >
                     <ShoppingCart size={16} />
-                    <span>{isOutOfStock ? 'Out of Stock' : addedToCart ? 'Added! ✓' : 'Add to Cart'}</span>
+                    <span>{isOutOfStock ? 'Out of Stock' : addedToCart ? 'Added to Cart ✓' : existingCartQty > 0 ? `Add More to Cart (${existingCartQty} in Cart)` : 'Add to Cart'}</span>
                   </button>
+                  {existingCartQty > 0 && removeFromCart && (
+                    <button
+                      type="button"
+                      className="pdp-btn pdp-btn--remove"
+                      onClick={() => {
+                        const cartMatch = cart.find((c) => c.slug === product.slug || c.id === product.id)
+                        removeFromCart(cartMatch?.slug || product.slug)
+                        setAddedToCart(false)
+                      }}
+                      id="removeFromCartBtn"
+                    >
+                      <Trash2 size={15} />
+                      <span>Remove from Cart</span>
+                    </button>
+                  )}
                   <button
-                    className="pdp-btn pdp-btn--buy"
+                    className="pdp-btn pdp-btn--outline-dark"
                     onClick={handleBuyNow}
                     disabled={isOutOfStock}
                     style={{ opacity: isOutOfStock ? 0.55 : 1, cursor: isOutOfStock ? 'not-allowed' : 'pointer' }}
                     id="buyNowBtn"
                   >
-                    <CreditCard size={16} />
                     <span>{isOutOfStock ? 'Unavailable' : 'Buy Now'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    className={`pdp-btn pdp-btn--wish ${wishlistSlugs.includes(product.slug) ? 'is-saved' : ''}`}
+                    onClick={() => toggleWishlist(product.slug)}
+                  >
+                    <Heart size={15} fill={wishlistSlugs.includes(product.slug) ? 'currentColor' : 'none'} />
+                    <span>{wishlistSlugs.includes(product.slug) ? 'Saved in Wishlist' : 'Add to Wishlist'}</span>
                   </button>
                 </>
               )}
             </div>
 
-            {/* Optional sign-in nudge for order tracking — does not block guest checkout */}
             {!currentUser && (
               <div className="pg-pdp-login-nudge">
-                <span>⚡</span>
+                <ShieldCheck size={14} aria-hidden="true" style={{ color: 'var(--gold)', flexShrink: 0 }} />
                 <span>
-                  Guest checkout enabled · <Link to="/login">Sign in</Link> to save order history
+                  Fast checkout · <Link to="/login">Sign in</Link> with Email or Google to place &amp; track your order
                 </span>
               </div>
             )}
+          </div>
+        </div>
 
-            <div className="pdp-trust-section">
-              <div className="pdp-trust-item">
-                <ShieldCheck size={16} />
-                <span>Secure Checkout</span>
+        {/* ── 4-Column Benefit Icon Strip (matches reference right panel) ── */}
+        <div className="container pdp-four-pillars">
+          <div className="pdp-pillar-card">
+            <Sun size={20} strokeWidth={1.6} aria-hidden="true" />
+            <span>Daily Wellness</span>
+          </div>
+          <div className="pdp-pillar-card">
+            <ShieldCheck size={20} strokeWidth={1.6} aria-hidden="true" />
+            <span>Immunity Support</span>
+          </div>
+          <div className="pdp-pillar-card">
+            <Zap size={20} strokeWidth={1.6} aria-hidden="true" />
+            <span>Energy &amp; Vitality</span>
+          </div>
+          <div className="pdp-pillar-card">
+            <Heart size={20} strokeWidth={1.6} aria-hidden="true" />
+            <span>Convenient &amp; Tasty</span>
+          </div>
+        </div>
+
+        {/* ── Tabbed Editorial Details (Overview, Ingredients, How to Use, Nutritional Info, Reviews) ── */}
+        <div className="container pdp-tabs-section">
+          <div className="pdp-tabs-bar" role="tablist" aria-label="Product details">
+            {[
+              { id: 'overview', label: 'Overview' },
+              { id: 'ingredients', label: 'Ingredients' },
+              { id: 'howto', label: 'How to Use' },
+              { id: 'nutrition', label: 'Quality & Standards' },
+              { id: 'reviews', label: 'Customer Reviews' },
+            ].map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                role="tab"
+                aria-selected={activeTab === tab.id}
+                className={`pdp-tab-btn ${activeTab === tab.id ? 'is-active' : ''}`}
+                onClick={() => setActiveTab(tab.id)}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+
+          <div className="pdp-tab-panel">
+              {activeTab === 'overview' && (
+              <div className="pdp-overview-split" style={{ gridTemplateColumns: '1fr' }}>
+                <div className="pdp-overview-copy">
+                  <h2>A Complete Daily Ritual, Now in a Delicious Gummy.</h2>
+                  <p>
+                    {product.full_description ||
+                      product.short_description ||
+                      'A balanced blend of essential vitamins and bioavailable actives to support daily wellness, energy, and overall vitality in a gummy you will actually look forward to.'}
+                  </p>
+                  {benefits.length > 0 && (
+                    <ul className="pdp-overview-list">
+                      {benefits.map((item) => (
+                        <li key={item}>
+                          <Check size={14} strokeWidth={2.5} aria-hidden="true" />
+                          <span>{item}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
               </div>
-              <div className="pdp-trust-item">
-                <Truck size={16} />
-                <span>Free shipping above ₹999</span>
+            )}
+
+            {activeTab === 'ingredients' && (
+              <div className="pdp-simple-tab">
+                <h3>Key Active Ingredients</h3>
+                <p>{product.ingredients || 'Clinically backed vitamins, botanical extracts, and 100% vegetarian pectin base with zero artificial colours.'}</p>
               </div>
-              <div className="pdp-trust-item">
-                <Award size={16} />
-                <span>Pharma-grade quality</span>
+            )}
+
+            {activeTab === 'howto' && (
+              <div className="pdp-simple-tab">
+                <h3>Recommended Daily Usage</h3>
+                <p>Chew 1–2 gummies daily after a meal, or as directed by your healthcare professional. Do not exceed the recommended daily serving.</p>
+              </div>
+            )}
+
+            {activeTab === 'nutrition' && (
+              <div className="pdp-simple-tab">
+                <h3>Quality &amp; Nutritional Standards</h3>
+                <p>Manufactured in pharma-grade, lab-tested facilities. 100% Vegetarian, FSSAI Licensed, Zero Added Sugar, Gluten-Free.</p>
+              </div>
+            )}
+
+            {activeTab === 'reviews' && (
+              <div className="pdp-simple-tab">
+                <h3>Verified Customer Reviews</h3>
+                <p>Read real buyer feedback below or share your own experience with {title}.</p>
+                <a href="#productReviewsAnchor" className="pdp-jump-reviews-link">
+                  Jump to Reviews &amp; Submit Yours ↓
+                </a>
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* ── Dark Emerald Bundle Routine Card (matches reference right panel bottom) ── */}
+        {bundleItems.length >= 3 && (
+          <div className="container">
+            <div className="pdp-bundle-card">
+              <div className="pdp-bundle-head">
+                <h3>Complete Your Wellness Routine</h3>
+                <p>Often bought together for better daily results.</p>
+              </div>
+              <div className="pdp-bundle-body">
+                <div className="pdp-bundle-items">
+                  {bundleItems.map((item, idx) => (
+                    <React.Fragment key={item.id}>
+                      {idx > 0 && <span className="pdp-bundle-plus" aria-hidden="true">+</span>}
+                      <Link to={`/product/${item.slug}`} className="pdp-bundle-item">
+                        <img src={item.image_url} alt={item.name} loading="lazy" />
+                        <span className="pdp-bundle-item-name">{item.name.split(' - ')[0]}</span>
+                        <strong>₹{item.price}</strong>
+                      </Link>
+                    </React.Fragment>
+                  ))}
+                </div>
+
+                <div className="pdp-bundle-summary">
+                  <span className="pdp-bundle-label">Bundle Price</span>
+                  <div className="pdp-bundle-prices">
+                    <strong>₹{bundleDiscountedTotal.toLocaleString()}</strong>
+                    <span>₹{bundleRawTotal.toLocaleString()}</span>
+                  </div>
+                  <div className="pdp-bundle-save">Save ₹{bundleSavings.toLocaleString()} (10%)</div>
+                  {activePhase.allowPurchase ? (
+                    <button type="button" className="pdp-bundle-cta" onClick={handleAddBundle}>
+                      {bundleAdded ? 'Bundle Added ✓' : 'Add Bundle to Cart'}
+                    </button>
+                  ) : (
+                    <Link to="/" className="pdp-bundle-cta">
+                      Register for Launch
+                    </Link>
+                  )}
+                </div>
               </div>
             </div>
           </div>
-        </div>
+        )}
       </article>
 
-      <ProductReviewsSection product={product} currentUser={currentUser} />
+      <div id="productReviewsAnchor">
+        <ProductReviewsSection product={product} currentUser={currentUser} />
+      </div>
 
       {/* Related Products Grid */}
       {relatedProducts.length > 0 && (
-        <section className="product-related-section container" style={{ marginTop: '80px', borderTop: '1px solid var(--line-soft)', paddingTop: '60px', paddingBottom: '80px' }}>
-          <h2 style={{ fontFamily: '"Cormorant Garamond", serif', fontSize: '32px', marginBottom: '40px', color: 'var(--green-dark)', textAlign: 'center' }}>You May Also Like</h2>
+        <section className="product-related-section container">
+          <div className="product-related-head">
+            <p className="eyebrow">CURATED FOR YOU</p>
+            <h2>You May Also Like</h2>
+          </div>
           <div className="product-grid">
             {relatedProducts.map((p) => (
               <ProductCard key={p.id} product={p} />

@@ -12,6 +12,8 @@ const express = require('express')
 const checkoutRoutes = require('./routes/checkout')
 const waitlistRoutes = require('./routes/waitlist')
 const whatsappRoutes = require('./routes/whatsapp')
+const bigshipRoutes = require('./routes/bigship')
+const hdfcRoutes = require('./routes/hdfc')
 
 const app = express()
 const PORT = process.env.PORT || 3000
@@ -32,6 +34,8 @@ app.use((req, res, next) => {
 app.use('/api', checkoutRoutes)
 app.use('/api', waitlistRoutes)
 app.use('/api', whatsappRoutes)
+app.use('/api/bigship', bigshipRoutes)
+app.use('/api/hdfc', hdfcRoutes)
 app.get('/api/health', (req, res) => {
   res.json({ ok: true, service: 'protect-life-sciences-server' })
 })

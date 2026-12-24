@@ -14,6 +14,7 @@ import './assets/admin.css'
 
 const Shop = lazy(() => import('./pages/Shop'))
 const Product = lazy(() => import('./pages/Product'))
+const BundleDetail = lazy(() => import('./pages/BundleDetail'))
 const About = lazy(() => import('./pages/About'))
 const Contact = lazy(() => import('./pages/Contact'))
 const Cart = lazy(() => import('./pages/Cart'))
@@ -24,7 +25,6 @@ const AuthPage = lazy(() => import('./pages/AuthPage'))
 const CustomerDashboard = lazy(() => import('./pages/CustomerDashboard'))
 const Admin = lazy(() => import('./pages/Admin'))
 const AdminLogin = lazy(() => import('./pages/AdminLogin'))
-const LaunchDemo = lazy(() => import('./pages/LaunchDemo'))
 const PrivacyPolicy = lazy(() => import('./pages/LegalPages').then((m) => ({ default: m.PrivacyPolicy })))
 const Terms = lazy(() => import('./pages/LegalPages').then((m) => ({ default: m.Terms })))
 const RefundPolicy = lazy(() => import('./pages/LegalPages').then((m) => ({ default: m.RefundPolicy })))
@@ -51,6 +51,7 @@ createRoot(document.getElementById('root')).render(
                   <Route index element={<Home />} />
                   <Route path="shop" element={<Shop />} />
                   <Route path="product/:slug" element={<Product />} />
+                  <Route path="bundle/:slug" element={<BundleDetail />} />
                   <Route path="about" element={<About />} />
                   <Route path="contact" element={<Contact />} />
                   <Route path="cart" element={<Cart />} />
@@ -64,7 +65,7 @@ createRoot(document.getElementById('root')).render(
                   <Route path="dashboard" element={<CustomerDashboard />} />
                   <Route path="admin" element={<Admin />} />
                   <Route path="admin-login" element={<AdminLogin />} />
-                  <Route path="launch-demo" element={<LaunchDemo />} />
+                  <Route path="launch-demo" element={<Home />} />
                   <Route path="privacy-policy" element={<PrivacyPolicy />} />
                   <Route path="terms" element={<Terms />} />
                   <Route path="refund-policy" element={<RefundPolicy />} />

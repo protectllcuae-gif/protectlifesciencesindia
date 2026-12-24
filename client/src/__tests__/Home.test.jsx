@@ -19,25 +19,7 @@ vi.mock('../context/ProductContext', () => ({
 }))
 
 describe('Home page', () => {
-  it('renders the hero heading and explore products button', () => {
-    render(
-      <BrowserRouter>
-        <Home />
-      </BrowserRouter>
-    )
-
-    expect(screen.getByRole('heading', { level: 1, name: /Meet Protect Gummies\./i })).toBeInTheDocument()
-    expect(screen.getAllByText(/An international wellness brand bringing a delicious new approach/i).length).toBeGreaterThan(0)
-    expect(screen.getByText('NOW AVAILABLE IN INDIA')).toBeInTheDocument()
-    expect(screen.queryByLabelText(/Product Showcase Slideshow/i)).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /Get Early Access/i })).toBeInTheDocument()
-    expect(screen.getByRole('heading', { name: /THE PROTECT STORY/i })).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: /Explore Products/i })).toBeInTheDocument()
-  })
-
-  it('validates fake/duplicate email & phone inputs and opens clean VIP confirmation modal without offer', async () => {
-    localStorage.clear()
-    localStorage.setItem('pls_demo_phase', 'curiosity')
+  it('renders the evergreen luxury hero, trust credentials, bundles, and shop collection link', () => {
     render(
       <BrowserRouter>
         <CampaignProvider>
@@ -46,43 +28,38 @@ describe('Home page', () => {
       </BrowserRouter>
     )
 
-    // 1. Reject repeated-digit fake WhatsApp number
-    fireEvent.change(screen.getByLabelText(/Enter your full name/i), { target: { value: 'Aarav Sharma' } })
-    fireEvent.change(screen.getByLabelText(/Enter your WhatsApp number/i), { target: { value: '9999999999' } })
-    fireEvent.change(screen.getByLabelText(/Enter your email for early access/i), { target: { value: 'aarav@gmail.com' } })
-    fireEvent.click(screen.getByRole('button', { name: /Get Early Access/i }))
-    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent(/valid real WhatsApp number/i))
+    expect(screen.getByRole('heading', { level: 1, name: /Made to Fit\.\s*Formulated\s*to Matter\./i })).toBeInTheDocument()
+    expect(screen.getByText(/Thoughtfully formulated gummy supplements that fit seamlessly into your everyday routine\./i)).toBeInTheDocument()
+    expect(screen.getAllByText(/FSSAI Licensed/i).length).toBeGreaterThan(0)
+    expect(screen.queryByRole('button', { name: /Get Early Access/i })).not.toBeInTheDocument()
+    expect(screen.queryByLabelText(/From Dubai to India Launch Hero/i)).not.toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: /Shop by Your Wellness Goals/i })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: /THE PROTECT STORY/i })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: /Shop the Collection/i })).toBeInTheDocument()
+  })
 
-    // 2. Reject typo domain with correction suggestion
-    fireEvent.change(screen.getByLabelText(/Enter your WhatsApp number/i), { target: { value: '9820145678' } })
-    fireEvent.change(screen.getByLabelText(/Enter your email for early access/i), { target: { value: 'aarav@gmial.com' } })
-    fireEvent.click(screen.getByRole('button', { name: /Get Early Access/i }))
-    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent(/Did you mean aarav@gmail\.com/i))
+  it('validates newsletter subscription form in Stay in the Loop section', async () => {
+    render(
+      <BrowserRouter>
+        <CampaignProvider>
+          <Home />
+        </CampaignProvider>
+      </BrowserRouter>
+    )
 
-    // 3. Reject dummy/fake email
-    fireEvent.change(screen.getByLabelText(/Enter your email for early access/i), { target: { value: 'test@gmail.com' } })
-    fireEvent.click(screen.getByRole('button', { name: /Get Early Access/i }))
-    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent(/real personal or business email/i))
+    const emailInput = screen.getByLabelText(/Email address for updates/i)
+    const form = emailInput.closest('form')
 
-    // 4. Accept valid lead and open confirmation modal (no promo offer)
-    fireEvent.change(screen.getByLabelText(/Enter your email for early access/i), { target: { value: 'aarav.sharma@gmail.com' } })
-    fireEvent.click(screen.getByRole('button', { name: /Get Early Access/i }))
+    fireEvent.change(emailInput, { target: { value: 'invalid-email' } })
+    fireEvent.submit(form)
+    await waitFor(() =>
+      expect(screen.getByText(/Please enter a valid email address/i)).toBeInTheDocument()
+    )
 
-    await waitFor(() => expect(screen.getByRole('dialog')).toBeInTheDocument())
-    expect(screen.getByText(/VIP EARLY ACCESS CONFIRMED/i)).toBeInTheDocument()
-    expect(screen.getByText(/Welcome to the Inner Circle/i)).toBeInTheDocument()
-    expect(screen.getAllByText(/\+91 9820145678/).length).toBeGreaterThan(0)
-    expect(screen.getByText('aarav.sharma@gmail.com')).toBeInTheDocument()
-    expect(screen.queryByText(/LAUNCH25/i)).not.toBeInTheDocument()
-
-    // 5. Close modal and confirm duplicate email/WhatsApp shows friendly VIP notice (not an error alert)
-    fireEvent.click(screen.getByRole('button', { name: /Close confirmation dialog/i }))
-    fireEvent.change(screen.getByLabelText(/Enter your full name/i), { target: { value: 'Aarav Sharma' } })
-    fireEvent.change(screen.getByLabelText(/Enter your WhatsApp number/i), { target: { value: '9820145678' } })
-    fireEvent.change(screen.getByLabelText(/Enter your email for early access/i), { target: { value: 'aarav.sharma@gmail.com' } })
-    fireEvent.click(screen.getByRole('button', { name: /Get Early Access/i }))
-
-    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent(/already on the VIP Early Access list/i))
-    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
-  }, 15000)
+    fireEvent.change(emailInput, { target: { value: 'wellness@example.com' } })
+    fireEvent.submit(form)
+    await waitFor(() =>
+      expect(screen.getByText(/Subscribed! Watch your inbox/i)).toBeInTheDocument()
+    )
+  })
 })

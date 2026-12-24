@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { X, Send, MessageCircle, ExternalLink, ShoppingBag, ArrowRight, Sparkles } from 'lucide-react'
+import { X, Send, MessageCircle, ExternalLink, ShoppingBag, ArrowRight } from 'lucide-react'
 import { useProducts } from '../context/ProductContext'
 import { useCampaign } from '../context/CampaignContext'
 import { buildClientBotResponse, buildWhatsappHandoffUrl } from '../utils/whatsappConcierge'
@@ -134,7 +134,7 @@ export default function WhatsappBotWidget({ cart = [], addToCart }) {
           <header className="pg-wa-bot-header">
             <div className="pg-wa-bot-header-info">
               <div className="pg-wa-bot-avatar" aria-hidden="true">
-                <Sparkles size={16} />
+                <MessageCircle size={16} />
               </div>
               <div>
                 <div className="pg-wa-bot-title">Protect Wellness Assistant</div>

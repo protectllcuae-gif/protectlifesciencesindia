@@ -6,7 +6,7 @@ import { useProducts } from '../context/ProductContext'
 import { DEFAULT_INITIAL_STOCK, normalizeStock } from '../utils/inventory'
 
 export default function Cart() {
-  const { cart, removeFromCart, updateQuantity, currentUser } = useOutletContext() || { cart: [] }
+  const { cart, addToCart, removeFromCart, updateQuantity, currentUser } = useOutletContext() || { cart: [] }
   const { activePhase } = useCampaign()
   const { products } = useProducts()
 
@@ -33,6 +33,10 @@ export default function Cart() {
   const total = cart ? cart.reduce((sum, item) => sum + item.price * item.quantity, 0) : 0
   const shipping = total >= 999 ? 0 : 99
   const grandTotal = total + shipping
+  const cartSlugs = new Set((cart || []).map((c) => c.slug || c.id))
+  const recommendedUpsells = (products || [])
+    .filter((p) => !cartSlugs.has(p.slug) && !cartSlugs.has(p.id) && normalizeStock(p.stock, DEFAULT_INITIAL_STOCK) > 0)
+    .slice(0, 3)
 
   if (!cart || cart.length === 0) {
     return (
@@ -137,6 +141,33 @@ export default function Cart() {
           <Link to="/shop" className="pg-continue-link">← Continue Shopping</Link>
         </div>
       </div>
+
+      {recommendedUpsells.length > 0 && addToCart && (
+        <div className="container pg-cart-upsell-wrap">
+          <div className="pg-cart-upsell-head">
+            <h3>Pair With Your Routine</h3>
+            {shipping > 0 && <span>Add ₹{(999 - total).toLocaleString()} more to unlock Free Shipping</span>}
+          </div>
+          <div className="pg-cart-upsell-grid">
+            {recommendedUpsells.map((rec) => (
+              <div key={rec.slug} className="pg-cart-upsell-card">
+                <Link to={`/product/${rec.slug}`} className="pg-cart-upsell-img">
+                  <img src={rec.image_url} alt={rec.name} loading="lazy" />
+                </Link>
+                <div className="pg-cart-upsell-info">
+                  <Link to={`/product/${rec.slug}`}>
+                    <strong>{rec.name.split(' - ')[0]}</strong>
+                  </Link>
+                  <span>₹{rec.price?.toLocaleString()}</span>
+                </div>
+                <button type="button" className="pg-cart-upsell-btn" onClick={() => addToCart(rec)}>
+                  + Add
+                </button>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
     </section>
   )
 }

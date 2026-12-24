@@ -74,20 +74,25 @@ export default function App() {
     localStorage.setItem('pls_cart', JSON.stringify(cart))
   }, [cart])
 
-  const addToCart = (product) => {
+  const addToCart = (product, quantityToAdd = 1) => {
     const maxStock = normalizeStock(product?.stock, DEFAULT_INITIAL_STOCK)
-    if (maxStock <= 0) return
+    if (maxStock <= 0) return false
+    const safeAdd = Math.max(1, Math.floor(Number(quantityToAdd) || 1))
+    const currentItem = cart.find((item) => item.slug === product.slug || item.id === product.id)
+    if (currentItem && currentItem.quantity >= maxStock) return false
+
     trackAddToCart(product)
     setCart((prev) => {
-      const existing = prev.find((item) => item.slug === product.slug)
+      const existing = prev.find((item) => item.slug === product.slug || item.id === product.id)
       if (existing) {
-        const nextQty = Math.min(maxStock, existing.quantity + 1)
+        const nextQty = Math.min(maxStock, existing.quantity + safeAdd)
         return prev.map((item) =>
-          item.slug === product.slug ? { ...item, stock: maxStock, quantity: nextQty } : item
+          item.slug === existing.slug ? { ...item, stock: maxStock, quantity: nextQty } : item
         )
       }
-      return [...prev, { ...product, stock: maxStock, quantity: 1 }]
+      return [...prev, { ...product, stock: maxStock, quantity: Math.min(maxStock, safeAdd) }]
     })
+    return true
   }
 
   const removeFromCart = (slug) => {

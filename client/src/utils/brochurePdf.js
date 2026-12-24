@@ -230,8 +230,8 @@ function drawCoverPage(logoImg, options) {
   ctx.stroke()
 
   const pillars = [
-    'WHO-GMP Certified & USFDA Quality Standards',
-    'Born in Dubai  •  Formulated Under USA Technical Guidance',
+    'Pharmaceutical-Grade & Lab-Tested Quality Standards',
+    'Trusted Globally  •  Formulated Under USA Technical Guidance',
     '100% Vegetarian, Sugar-Free Delicious Gummy Format',
     `${options.productCount} Premium Daily Wellness Formulations (30 Gummies / Jar)`,
   ]
@@ -269,7 +269,7 @@ function drawCoverPage(logoImg, options) {
   ctx.fillText(options.contactText || 'WhatsApp: +91 7385060011', CANVAS_W / 2, 1515)
   ctx.fillStyle = 'rgba(248, 243, 230, 0.78)'
   ctx.font = '24px Arial, sans-serif'
-  ctx.fillText('Protect Life Sciences FZE LLC  •  protectgummies.com', CANVAS_W / 2, 1575)
+  ctx.fillText('Protect Life Sciences  •  protectgummies.com', CANVAS_W / 2, 1575)
 
   return {
     width: CANVAS_W,
@@ -427,7 +427,7 @@ function drawCatalogPage(items, imagesMap, pageNum, totalPages, options) {
       ctx.textAlign = 'left'
       ctx.fillStyle = '#163829'
       ctx.font = 'bold 19px Arial, sans-serif'
-      ctx.fillText('30 Gummies  •  WHO-GMP Standard', x + 24, barY + 40)
+      ctx.fillText('30 Gummies  •  Pharma-Grade Standard', x + 24, barY + 40)
     }
   })
 

@@ -50,7 +50,7 @@ export const CAMPAIGN_PHASES = [
     dates: 'Dec 10 – Dec 13',
     shortTitle: 'Introduce Brand',
     badge: 'DEC 10 – 13 · BRAND STORY',
-    goal: 'Introduce Protect Life Sciences, Dubai origin, WHO-GMP/USFDA quality—before revealing SKUs.',
+    goal: 'Introduce Protect Life Sciences, Dubai origin & pharma-grade quality—before revealing SKUs.',
     hideProducts: true,
     hideBrandIntro: false,
     hidePrices: true,
@@ -95,7 +95,7 @@ export const CAMPAIGN_PHASES = [
     dates: 'Dec 20 – Dec 24',
     shortTitle: 'Offers & Early Reg',
     badge: 'DEC 20 – 24 · EARLY ACCESS & OFFERS',
-    goal: 'Reveal pricing, launch offers (LAUNCH25), and early-bird registration to build purchase intent.',
+    goal: 'Early launch pricing and 24-hour VIP access are now open ahead of our December 25 India debut.',
     hideProducts: false,
     hideBrandIntro: false,
     hidePrices: false,
@@ -194,12 +194,13 @@ export function getAutoPhaseByDate(now = new Date()) {
 const CampaignContext = createContext(null)
 
 const isTestEnv = Boolean(import.meta.env?.VITEST || import.meta.env?.MODE === 'test')
-const DEFAULT_CAMPAIGN_PHASE = isTestEnv ? 'live' : 'curiosity'
+const DEFAULT_CAMPAIGN_PHASE = 'live'
 const LOCAL_PREVIEW_FLAG_KEY = 'pls_campaign_local_preview'
 
 export function CampaignProvider({ children }) {
   const [mode, setMode] = useState('manual') // 'auto' | 'manual'
   const [isLocalPreview, setIsLocalPreview] = useState(() => {
+    if (!isTestEnv) return false
     try {
       return sessionStorage.getItem(LOCAL_PREVIEW_FLAG_KEY) === '1'
     } catch {
@@ -207,6 +208,7 @@ export function CampaignProvider({ children }) {
     }
   })
   const [phaseId, setPhaseIdState] = useState(() => {
+    if (!isTestEnv) return 'live'
     try {
       return localStorage.getItem('pls_demo_phase') || DEFAULT_CAMPAIGN_PHASE
     } catch {
@@ -239,63 +241,20 @@ export function CampaignProvider({ children }) {
     }
   })
 
-  // Fetch settings/campaign cleanly: apply short cache optimistically, then always refresh from Firestore unless local preview is active
+  // Campaign mode removed for live storefront — always stay in evergreen live mode outside unit tests
   useEffect(() => {
-    if (import.meta.env?.VITEST || import.meta.env?.MODE === 'test') return undefined
-    let active = true
-    const SETTINGS_CACHE_KEY = 'pls_campaign_settings_cache'
-    const SETTINGS_TTL_MS = 2 * 60 * 1000
-
-    let localPreviewActive = false
-    try {
-      localPreviewActive = sessionStorage.getItem(LOCAL_PREVIEW_FLAG_KEY) === '1'
-    } catch {
-      localPreviewActive = false
-    }
-    if (localPreviewActive) return undefined
-
-    try {
-      const cachedRaw = sessionStorage.getItem(SETTINGS_CACHE_KEY)
-      if (cachedRaw) {
-        const cached = JSON.parse(cachedRaw)
-        if (cached.timestamp && Date.now() - cached.timestamp < SETTINGS_TTL_MS) {
-          if (cached.mode) setMode(cached.mode)
-          if (cached.mode === 'auto') {
-            setPhaseIdState(getAutoPhaseByDate())
-          } else if (cached.activePhaseId) {
-            setPhaseIdState(cached.activePhaseId)
-          }
-        }
+    if (!isTestEnv) {
+      try {
+        localStorage.removeItem('pls_demo_phase')
+        sessionStorage.removeItem(LOCAL_PREVIEW_FLAG_KEY)
+        sessionStorage.removeItem('pls_campaign_settings_cache')
+      } catch {
+        // ignore storage failures
       }
-    } catch {
-      // ignore sessionStorage failures
+      setPhaseIdState('live')
+      return undefined
     }
-
-    Promise.all([import('../firebase'), import('firebase/firestore')])
-      .then(([{ db }, { doc, getDoc }]) => getDoc(doc(db, 'settings', 'campaign')))
-      .then((snap) => {
-        if (!active || !snap?.exists?.()) return
-        const data = snap.data()
-        try {
-          sessionStorage.setItem(
-            SETTINGS_CACHE_KEY,
-            JSON.stringify({ ...data, timestamp: Date.now() })
-          )
-        } catch {
-          // ignore
-        }
-        if (data.mode) setMode(data.mode)
-        if (data.mode === 'auto') {
-          setPhaseIdState(getAutoPhaseByDate())
-        } else if (data.activePhaseId) {
-          setPhaseIdState(data.activePhaseId)
-        }
-      })
-      .catch(() => {})
-
-    return () => {
-      active = false
-    }
+    return undefined
   }, [])
 
   useEffect(() => {

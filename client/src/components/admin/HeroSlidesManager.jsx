@@ -12,7 +12,7 @@ export default function HeroSlidesManager() {
   const [title, setTitle] = useState('')
   const [subtitle, setSubtitle] = useState('')
   const [description, setDescription] = useState('')
-  const [imageUrl, setImageUrl] = useState('/images/hero-dubai-skyline.png')
+  const [imageUrl, setImageUrl] = useState('/images/hero-luxury-desktop.jpg')
   const [buttonText, setButtonText] = useState('SHOP NOW')
   const [buttonLink, setButtonLink] = useState('/shop')
 
@@ -39,7 +39,7 @@ export default function HeroSlidesManager() {
     setTitle('')
     setSubtitle('')
     setDescription('')
-    setImageUrl('/images/hero-dubai-skyline.png')
+    setImageUrl('/images/hero-luxury-desktop.jpg')
     setButtonText('SHOP NOW')
     setButtonLink('/shop')
     setEditingId(null)
@@ -50,7 +50,7 @@ export default function HeroSlidesManager() {
     setTitle(s.title || '')
     setSubtitle(s.subtitle || '')
     setDescription(s.description || '')
-    setImageUrl(s.imageUrl || '/images/hero-dubai-skyline.png')
+    setImageUrl(s.imageUrl || '/images/hero-luxury-desktop.jpg')
     setButtonText(s.buttonText || 'SHOP NOW')
     setButtonLink(s.buttonLink || '/shop')
     setIsAdding(true)
@@ -170,7 +170,7 @@ export default function HeroSlidesManager() {
             </div>
             <label>Description<input placeholder="Banner supporting copy" value={description} onChange={(e) => setDescription(e.target.value)} /></label>
             <div className="admin-form-grid-3">
-              <label>Image URL<input placeholder="/images/hero-dubai-skyline.png" value={imageUrl} onChange={(e) => setImageUrl(e.target.value)} /></label>
+              <label>Image URL<input placeholder="/images/hero-luxury-desktop.jpg" value={imageUrl} onChange={(e) => setImageUrl(e.target.value)} /></label>
               <label>Button Text<input placeholder="SHOP NOW" value={buttonText} onChange={(e) => setButtonText(e.target.value)} /></label>
               <label>Button Link<input placeholder="/shop" value={buttonLink} onChange={(e) => setButtonLink(e.target.value)} /></label>
             </div>

@@ -2,6 +2,37 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
+    // ===============================================================
+    // Assumed Data Model (Orders & Customer Lifecycle)
+    // ===============================================================
+    //
+    // Collection: orders/{orderId}
+    //   Required on create:
+    //     - userId: string (must equal request.auth.uid)
+    //     - items: list (1..50 items)
+    //     - subtotal: number (> 0, <= 1000000)
+    //     - total: number (> 0, <= 1000000)
+    //     - customerName: string (1..200)
+    //     - customerEmail: string (5..254)
+    //     - customerPhone: string (10..30)
+    //     - paymentStatus: 'cod_pending' | 'paid'
+    //     - paymentMethod: 'WhatsApp / COD' | 'Razorpay' | 'HDFC SmartGateway' | 'HDFC SmartGateway (<method>)'
+    //     - status: 'Pending' (COD) | 'Processing' (paid)
+    //   Optional on create (bounded & typed):
+    //     - name, email, phone, address, city, pincode, state (strings)
+    //     - shipping, discount (numbers >= 0), couponCode (string | null)
+    //     - utm_source, utm_medium, utm_campaign, utm_content, utm_term, fbclid (strings <= 120)
+    //     - stockDeducted (bool), stockRestored (false on create), createdAt (timestamp)
+    //   Payment-specific on create:
+    //     - Razorpay: paymentId (^pay_...), razorpayOrderId (^order_...), verificationToken (64 hex chars)
+    //     - HDFC SmartGateway: paymentId (4..100), hdfcOrderId (4..64), verificationToken (64 hex chars)
+    //   Customer owner updates:
+    //     - Cancel (Pending/Processing -> Cancelled): status, cancelReason, cancelledBy ('customer'),
+    //       cancelledAt, stockRestored, updatedAt
+    //     - Return request (Delivered -> Return Requested): status, returnReason,
+    //       returnRequestedAt, updatedAt
+    // ===============================================================
+
     function isAuthenticated() {
       return request.auth != null;
     }
@@ -12,6 +43,14 @@ service cloud.firestore {
         request.auth.token.email == 'admin@protectgummies.com' ||
         request.auth.token.email == 'protectlifesciences@gmail.com' ||
         request.auth.token.email == 'protectllcuae@gmail.com'
+      );
+    }
+
+    function isValidOptionalOrderString(data, field, minLen, maxLen) {
+      return !(field in data) || (
+        data[field] is string &&
+        data[field].size() >= minLen &&
+        data[field].size() <= maxLen
       );
     }
 
@@ -30,6 +69,41 @@ service cloud.firestore {
           'paymentMethod',
           'status'
         ])
+        && data.keys().hasOnly([
+          'name',
+          'email',
+          'phone',
+          'address',
+          'city',
+          'pincode',
+          'state',
+          'customerName',
+          'customerEmail',
+          'customerPhone',
+          'items',
+          'subtotal',
+          'shipping',
+          'discount',
+          'couponCode',
+          'total',
+          'userId',
+          'utm_source',
+          'utm_medium',
+          'utm_campaign',
+          'utm_content',
+          'utm_term',
+          'fbclid',
+          'status',
+          'paymentStatus',
+          'paymentMethod',
+          'paymentId',
+          'razorpayOrderId',
+          'hdfcOrderId',
+          'verificationToken',
+          'stockDeducted',
+          'stockRestored',
+          'createdAt'
+        ])
         && data.items is list
         && data.items.size() > 0
         && data.items.size() <= 50
@@ -39,6 +113,9 @@ service cloud.firestore {
         && data.subtotal is number
         && data.subtotal > 0
         && data.subtotal <= 1000000
+        && (!('shipping' in data) || (data.shipping is number && data.shipping >= 0 && data.shipping <= 100000))
+        && (!('discount' in data) || (data.discount is number && data.discount >= 0 && data.discount <= 1000000))
+        && (!('couponCode' in data) || data.couponCode == null || (data.couponCode is string && data.couponCode.size() <= 64))
         && data.customerEmail is string
         && data.customerEmail.size() >= 5
         && data.customerEmail.size() <= 254
@@ -48,16 +125,37 @@ service cloud.firestore {
         && data.customerName is string
         && data.customerName.size() >= 1
         && data.customerName.size() <= 200
+        && isValidOptionalOrderString(data, 'name', 1, 200)
+        && isValidOptionalOrderString(data, 'email', 5, 254)
+        && isValidOptionalOrderString(data, 'phone', 10, 30)
+        && isValidOptionalOrderString(data, 'address', 1, 500)
+        && isValidOptionalOrderString(data, 'city', 1, 120)
+        && isValidOptionalOrderString(data, 'pincode', 4, 20)
+        && isValidOptionalOrderString(data, 'state', 1, 120)
+        && isValidOptionalOrderString(data, 'utm_source', 0, 120)
+        && isValidOptionalOrderString(data, 'utm_medium', 0, 120)
+        && isValidOptionalOrderString(data, 'utm_campaign', 0, 120)
+        && isValidOptionalOrderString(data, 'utm_content', 0, 120)
+        && isValidOptionalOrderString(data, 'utm_term', 0, 120)
+        && isValidOptionalOrderString(data, 'fbclid', 0, 120)
+        && (!('stockDeducted' in data) || data.stockDeducted is bool)
+        && (!('stockRestored' in data) || data.stockRestored == false)
+        && (!('createdAt' in data) || data.createdAt is timestamp)
         && (
           (
             data.paymentStatus == 'cod_pending' &&
             data.paymentMethod == 'WhatsApp / COD' &&
-            data.status == 'Pending'
+            data.status == 'Pending' &&
+            !('paymentId' in data) &&
+            !('razorpayOrderId' in data) &&
+            !('hdfcOrderId' in data) &&
+            !('verificationToken' in data)
           ) ||
           (
             data.paymentStatus == 'paid' &&
             data.paymentMethod == 'Razorpay' &&
             data.status == 'Processing' &&
+            !('hdfcOrderId' in data) &&
             data.paymentId is string &&
             data.paymentId.matches('^pay_[A-Za-z0-9]+$') &&
             data.paymentId.size() <= 64 &&
@@ -65,7 +163,32 @@ service cloud.firestore {
             data.razorpayOrderId.matches('^order_[A-Za-z0-9]+$') &&
             data.razorpayOrderId.size() <= 64 &&
             data.verificationToken is string &&
-            data.verificationToken.size() == 64
+            data.verificationToken.size() == 64 &&
+            data.verificationToken.matches('^[0-9a-fA-F]{64}$')
+          ) ||
+          (
+            data.paymentStatus == 'paid' &&
+            (
+              data.paymentMethod == 'HDFC SmartGateway' ||
+              (
+                data.paymentMethod is string &&
+                data.paymentMethod.size() <= 80 &&
+                data.paymentMethod.matches('^HDFC SmartGateway \\([^()\\r\\n]{1,50}\\)$')
+              )
+            ) &&
+            data.status == 'Processing' &&
+            !('razorpayOrderId' in data) &&
+            data.paymentId is string &&
+            data.paymentId.size() >= 4 &&
+            data.paymentId.size() <= 100 &&
+            data.paymentId.matches('^[A-Za-z0-9._:-]+$') &&
+            data.hdfcOrderId is string &&
+            data.hdfcOrderId.size() >= 4 &&
+            data.hdfcOrderId.size() <= 64 &&
+            data.hdfcOrderId.matches('^[A-Za-z0-9_-]+$') &&
+            data.verificationToken is string &&
+            data.verificationToken.size() == 64 &&
+            data.verificationToken.matches('^[0-9a-fA-F]{64}$')
           )
         );
     }
@@ -96,6 +219,7 @@ service cloud.firestore {
         && request.resource.data.cancelReason.size() <= 500
         && request.resource.data.cancelledBy == 'customer'
         && request.resource.data.stockRestored is bool
+        && (!('stockRestored' in resource.data) || !resource.data.stockRestored || request.resource.data.stockRestored == true)
         && (!changedKeys.hasAny(['cancelledAt']) || request.resource.data.cancelledAt is timestamp)
         && (!changedKeys.hasAny(['updatedAt']) || request.resource.data.updatedAt is timestamp);
     }
@@ -120,6 +244,7 @@ service cloud.firestore {
     function isValidOrderOwnerUpdate() {
       return isAuthenticated()
         && resource.data.userId == request.auth.uid
+        && request.resource.data.userId == resource.data.userId
         && (isValidOrderOwnerCancel() || isValidOrderOwnerReturnRequest());
     }
 
@@ -228,6 +353,16 @@ service cloud.firestore {
     }
 
     match /celebrities/{celebId} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+
+    match /bundles/{bundleId} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+
+    match /videos/{videoId} {
       allow read: if true;
       allow write: if isAdmin();
     }

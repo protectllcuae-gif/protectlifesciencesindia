@@ -123,8 +123,8 @@ export function mapPaymentFailureToPopup(err, context = {}) {
       badge: 'PAYMENT CANCELLED',
       title: 'Payment Cancelled — Nothing Was Charged',
       message:
-        'You closed the Razorpay checkout window before completing payment. Zero amount was deducted and your cart items are still saved.',
-      hint: 'You can reopen Razorpay to try UPI, Cards, or Netbanking again, or switch to Cash on Delivery / WhatsApp in one click.',
+        'You closed or exited the payment window before completing payment. Zero amount was deducted and your cart items are still saved.',
+      hint: 'You can retry UPI, Cards, or Netbanking again, or switch to Cash on Delivery / WhatsApp in one click.',
       canRetry: true,
       canSaveRecovery: false,
       canSwitchCod: true,
@@ -169,8 +169,8 @@ export function mapPaymentFailureToPopup(err, context = {}) {
       badge: 'SECURITY CHECK FAILED',
       title: 'Payment Could Not Be Verified',
       message:
-        'Our security verification check could not confirm this payment signature, so the order was not marked as paid.',
-      hint: 'If any amount was debited, Razorpay automatically refunds unverified attempts within 5–7 business days. Share your Payment ID on WhatsApp if you need urgent help.',
+        'Our security verification check could not confirm this payment status, so the order was not marked as paid.',
+      hint: 'If any amount was debited, your bank automatically refunds unverified attempts within 5–7 business days. Share your Payment ID on WhatsApp if you need urgent help.',
       paymentId,
       razorpayOrderId: meta.razorpayOrderId || '',
       canRetry: true,
@@ -190,8 +190,8 @@ export function mapPaymentFailureToPopup(err, context = {}) {
       badge: 'CONNECTION INTERRUPTED',
       title: 'Unable to Reach Payment Gateway',
       message:
-        'We could not connect securely to Razorpay. No money was charged. This can happen due to an unstable internet connection, VPN, or browser ad-blocker.',
-      hint: 'Check your connection or pause ad-blockers for checkout.razorpay.com, then click Retry — or place your order via Cash on Delivery / WhatsApp.',
+        'We could not connect securely to the payment gateway. No money was charged. This can happen due to an unstable internet connection, VPN, or browser ad-blocker.',
+      hint: 'Check your connection or pause ad-blockers, then click Retry — or place your order via Cash on Delivery / WhatsApp.',
       canRetry: true,
       canSaveRecovery: false,
       canSwitchCod: true,

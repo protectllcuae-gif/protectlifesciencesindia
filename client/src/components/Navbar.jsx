@@ -90,8 +90,8 @@ export default function Navbar({ cart, currentUser, userRole }) {
           <Link to="/" className="navbar-pill__logo" aria-label="Protect Life Sciences home">
             <img 
               src="/images/protect-logo.png" 
-              alt="Protect Life Sciences Logo" 
-              style={{ height: '34px', width: 'auto', objectFit: 'contain' }} 
+              alt="Protect Gummies Logo" 
+              style={{ height: '44px', width: '44px', objectFit: 'contain' }} 
             />
           </Link>
 
@@ -270,7 +270,7 @@ export default function Navbar({ cart, currentUser, userRole }) {
                   ) : (
                     <Link to="/login" className="navbar-mobile__cta" onClick={() => setMenuOpen(false)}>Login / Sign Up</Link>
                   )}
-                  <p className="navbar-mobile__note">Protect Life Sciences · Sharjah, UAE</p>
+                  <p className="navbar-mobile__note">Protect Life Sciences · Protect Gummies</p>
                 </div>
             </div>
           </div>

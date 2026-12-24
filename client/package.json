@@ -19,7 +19,8 @@
     "qrcode": "^1.5.4",
     "react": "^18.2.0",
     "react-dom": "^18.2.0",
-    "react-router-dom": "^6.14.0"
+    "react-router-dom": "^6.14.0",
+    "sakura-rain": "^0.1.0"
   },
   "devDependencies": {
     "@testing-library/jest-dom": "^6.0.0",

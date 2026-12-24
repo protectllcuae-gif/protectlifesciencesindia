@@ -10,6 +10,7 @@ import SEO from '../components/SEO'
 import { addDoc, getDocs, setDoc, deleteDoc } from 'firebase/firestore'
 import { buildPdfBytesFromJpegPages, buildPdfFromJpegPages } from '../utils/brochurePdf'
 import OrdersManager from '../components/admin/OrdersManager'
+import AnalyticsDashboard from '../components/admin/AnalyticsDashboard'
 import ReviewManager from '../components/admin/ReviewManager'
 import ProductReviewsSection from '../components/ProductReviewsSection'
 import { formatOrderDeliverySheet } from '../utils/deliverySheetPdf'
@@ -120,7 +121,7 @@ describe('Product, Checkout & Admin End-to-End Logic', () => {
       </MemoryRouter>
     )
 
-    expect(screen.getByText(/Magnesium Gummies/i)).toBeInTheDocument()
+    expect(screen.getByRole('heading', { level: 1, name: /Magnesium Gummies/i })).toBeInTheDocument()
     expect(screen.getByText(/Launch Price Revealing Dec 20/i)).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /Save to Wishlist/i })).toBeInTheDocument()
   })
@@ -170,12 +171,12 @@ describe('Product, Checkout & Admin End-to-End Logic', () => {
     )
 
     await waitFor(() =>
-      expect(screen.getByRole('button', { name: /Campaign/i })).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: /Early Access/i })).toBeInTheDocument()
     )
 
     for (const label of [
       'Dashboard',
-      'Campaign',
+      'Early Access',
       'Products',
       'Brochure',
       'Orders',
@@ -614,5 +615,80 @@ describe('Product, Checkout & Admin End-to-End Logic', () => {
     expect(Object.keys(payload).sort()).toEqual(['company', 'createdAt', 'email', 'message', 'name'])
     expect(payload.company).toMatch(/^Product Review \(5\/5★ · Magnesium Gummies/)
     expect(payload.email).toBe('meera@example.com')
+  })
+
+  it('filters Admin Analytics across 1 Week, 15 Days, 1/2/3 Months, and custom calendar range', async () => {
+    const now = new Date()
+    const daysAgo = (n) => {
+      const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - n, 12, 0, 0)
+      return d.toISOString()
+    }
+    const toInput = (n) => {
+      const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - n)
+      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+    }
+
+    vi.mocked(getDocs)
+      .mockResolvedValueOnce({
+        docs: [
+          {
+            id: 'ord-today',
+            data: () => ({
+              name: 'Recent Buyer',
+              total: 500,
+              status: 'Processing',
+              paymentStatus: 'paid',
+              paymentMethod: 'HDFC SmartGateway',
+              createdAt: daysAgo(1),
+              items: [{ name: 'Vitamin C Gummies', category: 'Immunity', quantity: 1 }],
+            }),
+          },
+          {
+            id: 'ord-45d',
+            data: () => ({
+              name: 'Earlier Buyer',
+              total: 1200,
+              status: 'Delivered',
+              paymentStatus: 'paid',
+              paymentMethod: 'Razorpay',
+              createdAt: daysAgo(45),
+              items: [{ name: 'Shilajit Gummies', category: 'Vitality', quantity: 2 }],
+            }),
+          },
+        ],
+      })
+      .mockResolvedValueOnce({
+        docs: [
+          { id: 'p1', data: () => ({ name: 'Vitamin C Gummies', stock: 25 }) },
+          { id: 'p2', data: () => ({ name: 'Shilajit Gummies', stock: 4 }) },
+        ],
+      })
+
+    render(<AnalyticsDashboard />)
+
+    await waitFor(() => expect(screen.getByText(/Revenue Trend \(Last 7 Days\)/i)).toBeInTheDocument())
+    expect(screen.getAllByText(/₹500/).length).toBeGreaterThan(0)
+    expect(screen.queryByText('Earlier Buyer')).not.toBeInTheDocument()
+
+    // Switch to 2 Months -> includes order from 45 days ago
+    fireEvent.click(screen.getByRole('button', { name: '2 Months' }))
+    expect(screen.getByText(/Revenue Trend \(Last 60 Days\)/i)).toBeInTheDocument()
+    expect(screen.getByText('Earlier Buyer')).toBeInTheDocument()
+    expect(screen.getAllByText(/₹1,700/).length).toBeGreaterThan(0)
+
+    // Verify 3 Months and 15 Days & 1 Month buttons exist
+    expect(screen.getByRole('button', { name: '15 Days' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '1 Month' })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '3 Months' }))
+    expect(screen.getByText(/Revenue Trend \(Last 90 Days\)/i)).toBeInTheDocument()
+
+    // Switch to Custom Calendar and scope only to 40-50 days ago
+    fireEvent.click(screen.getByRole('button', { name: 'Calendar' }))
+    fireEvent.change(screen.getByLabelText('From date'), { target: { value: toInput(50) } })
+    fireEvent.change(screen.getByLabelText('To date'), { target: { value: toInput(40) } })
+
+    expect(screen.getByText('Earlier Buyer')).toBeInTheDocument()
+    expect(screen.queryByText('Recent Buyer')).not.toBeInTheDocument()
+    expect(screen.getAllByText(/₹1,200/).length).toBeGreaterThan(0)
   })
 })

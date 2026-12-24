@@ -44,8 +44,12 @@ export default function Checkout() {
     pincode: '',
     state: 'Maharashtra',
   })
-  const [paymentMethod, setPaymentMethod] = useState('razorpay')
+  const [paymentMethod, setPaymentMethod] = useState('whatsapp')
+  const [hdfcConfig, setHdfcConfig] = useState({ configured: false, mode: 'test', primary: false })
+  const [hdfcVerifying, setHdfcVerifying] = useState(false)
   const [razorpayConfig, setRazorpayConfig] = useState({ keyId: null, configured: false })
+  const [deliveryCheck, setDeliveryCheck] = useState({ loading: false, status: 'idle', summary: '', minTat: null })
+  const hdfcVerifyHandledRef = useRef(false)
   const [couponInput, setCouponInput] = useState('')
   const [appliedCoupon, setAppliedCoupon] = useState('')
   const [appliedCouponData, setAppliedCouponData] = useState(null)
@@ -77,11 +81,14 @@ export default function Checkout() {
         const parsed = JSON.parse(savedRecovery)
         if (parsed?.payload && parsed?.paymentId) {
           setPendingPaidOrder(parsed)
+          const gatewayLabel = String(parsed.payload.paymentMethod || '').startsWith('HDFC')
+            ? 'HDFC SmartGateway'
+            : 'Razorpay'
           setStatusModal(
             mapPaymentFailureToPopup(
               new CheckoutFlowError(
                 'DB_SAVE_AFTER_PAYMENT_FAILED',
-                'You have a verified Razorpay payment awaiting order confirmation.',
+                `You have a verified ${gatewayLabel} payment awaiting order confirmation.`,
                 {
                   paymentId: parsed.paymentId,
                   razorpayOrderId: parsed.razorpayOrderId,
@@ -103,18 +110,45 @@ export default function Checkout() {
   }, [])
 
   useEffect(() => {
-    fetch('/api/config/razorpay-key')
-      .then((res) => (res.ok ? res.json() : { configured: false, keyId: null }))
-      .then((data) => {
-        setRazorpayConfig(data)
-        if (!data.configured) {
+    let active = true
+    const applyFallbackRazorpay = () => {
+      fetch('/api/config/razorpay-key')
+        .then((res) => (res.ok ? res.json() : { configured: false, keyId: null }))
+        .then((data) => {
+          if (!active) return
+          setRazorpayConfig(data)
+          setPaymentMethod(data.configured ? 'razorpay' : 'whatsapp')
+        })
+        .catch(() => {
+          if (!active) return
+          setRazorpayConfig({ keyId: null, configured: false })
           setPaymentMethod('whatsapp')
+        })
+    }
+
+    fetch('/api/config/payment-gateways')
+      .then((res) => (res.ok ? res.json() : {}))
+      .then((data) => {
+        if (!active) return
+        if (data?.hdfc && data?.razorpay) {
+          setHdfcConfig(data.hdfc)
+          setRazorpayConfig(data.razorpay)
+          if (data.hdfc.configured && data.hdfc.primary) {
+            setPaymentMethod('hdfc')
+          } else if (data.razorpay.configured) {
+            setPaymentMethod('razorpay')
+          } else {
+            setPaymentMethod('whatsapp')
+          }
+          return
         }
+        applyFallbackRazorpay()
       })
-      .catch(() => {
-        setRazorpayConfig({ keyId: null, configured: false })
-        setPaymentMethod('whatsapp')
-      })
+      .catch(() => applyFallbackRazorpay())
+
+    return () => {
+      active = false
+    }
   }, [])
 
   const total = cart ? cart.reduce((s, i) => s + i.price * i.quantity, 0) : 0
@@ -131,6 +165,67 @@ export default function Checkout() {
   const grandTotal = Math.max(0, total + shipping - discount)
 
   const handleChange = (e) => setForm({ ...form, [e.target.name]: e.target.value })
+
+  useEffect(() => {
+    const cleanPin = String(form.pincode || '').trim()
+    if (!/^[1-9][0-9]{5}$/.test(cleanPin) || !cart || cart.length === 0) {
+      setDeliveryCheck({ loading: false, status: 'idle', summary: '', minTat: null })
+      return undefined
+    }
+    let cancelled = false
+    const timer = setTimeout(async () => {
+      setDeliveryCheck((prev) => ({ ...prev, loading: true }))
+      try {
+        const res = await fetch('/api/bigship/rates', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            destPincode: cleanPin,
+            invoiceValue: Math.max(1, Math.round(grandTotal || total || 580)),
+            isCod: paymentMethod === 'whatsapp',
+            items: cart,
+          }),
+        })
+        if (cancelled || !res.ok) {
+          if (!cancelled) setDeliveryCheck({ loading: false, status: 'idle', summary: '', minTat: null })
+          return
+        }
+        const data = await res.json().catch(() => ({}))
+        if (!data?.configured || !Array.isArray(data.rates)) {
+          if (!cancelled) setDeliveryCheck({ loading: false, status: 'idle', summary: '', minTat: null })
+          return
+        }
+        if (data.rates.length === 0) {
+          if (!cancelled) {
+            setDeliveryCheck({
+              loading: false,
+              status: 'unserviceable',
+              summary: `Delivery via courier partners is unavailable for pincode ${cleanPin}. Please double-check your pincode.`,
+              minTat: null,
+            })
+          }
+          return
+        }
+        const validTats = data.rates.map((r) => Number(r.tat)).filter((t) => Number.isFinite(t) && t > 0)
+        const minTat = validTats.length > 0 ? Math.min(...validTats) : null
+        const fastestLabel = minTat ? `Est. ${minTat}–${minTat + 2} days delivery` : 'Courier delivery available'
+        if (!cancelled) {
+          setDeliveryCheck({
+            loading: false,
+            status: 'serviceable',
+            summary: `✓ Serviceable to ${cleanPin} (${fastestLabel} · ${data.rates.length} courier options)`,
+            minTat,
+          })
+        }
+      } catch {
+        if (!cancelled) setDeliveryCheck({ loading: false, status: 'idle', summary: '', minTat: null })
+      }
+    }, 350)
+    return () => {
+      cancelled = true
+      clearTimeout(timer)
+    }
+  }, [form.pincode, paymentMethod, grandTotal, total, cart])
 
   const handleApplyCoupon = async () => {
     const code = couponInput.trim().toUpperCase()
@@ -277,6 +372,309 @@ export default function Checkout() {
     const orderMessage = `*New Order Placed!*\n\n*Customer Details:*\n- *Name:* ${form.name}\n- *Phone:* ${form.phone}\n- *Email:* ${form.email}\n- *Address:* ${form.address}, ${form.city}, ${form.state} - ${form.pincode}\n\n*Order Items:*\n${cart.map((item) => `• ${item.name} × ${item.quantity} (₹${item.price.toLocaleString()})`).join('\n')}\n\n*Subtotal:* ₹${total.toLocaleString()}\n*Discount:* -₹${discount.toLocaleString()}\n*Shipping:* ${shipping === 0 ? 'Free' : `₹${shipping}`}\n*Total Amount:* *₹${grandTotal.toLocaleString()}*\n\nPlease confirm my order. Thank you!`
     return `https://api.whatsapp.com/send?phone=${cleanNumber}&text=${encodeURIComponent(orderMessage)}`
   }
+
+  const handleHdfcCheckout = async () => {
+    const clientOrderRef = `PLS${Date.now().toString(36).toUpperCase()}${Math.random().toString(36).slice(2, 6).toUpperCase()}`.slice(0, 21)
+    let sessionRes
+    try {
+      sessionRes = await fetch('/api/hdfc/session', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          cart,
+          couponCode: appliedCoupon || null,
+          orderId: clientOrderRef,
+          customer: {
+            id: currentUser?.uid || form.phone || form.email,
+            name: form.name,
+            email: form.email,
+            phone: form.phone,
+          },
+        }),
+      })
+    } catch {
+      throw new CheckoutFlowError(
+        'NETWORK_ERROR',
+        'Network error while connecting to HDFC SmartGateway.'
+      )
+    }
+
+    const sessionData = await sessionRes.json().catch(() => ({}))
+    if (!sessionRes.ok || !sessionData.sessionUrl) {
+      const code =
+        sessionRes.status === 429
+          ? 'RATE_LIMITED'
+          : sessionRes.status === 400
+          ? 'ORDER_VALIDATION_ERROR'
+          : 'GATEWAY_AUTH_OR_SERVER'
+      throw new CheckoutFlowError(code, sessionData.error || 'Could not initialize HDFC SmartGateway session.', {
+        httpStatus: sessionRes.status,
+      })
+    }
+
+    const verifiedTotals = {}
+    if (typeof sessionData.subtotal === 'number') verifiedTotals.subtotal = sessionData.subtotal
+    if (typeof sessionData.discount === 'number') verifiedTotals.discount = sessionData.discount
+    if (typeof sessionData.shipping === 'number') verifiedTotals.shipping = sessionData.shipping
+    if (typeof sessionData.finalAmount === 'number') verifiedTotals.total = sessionData.finalAmount
+
+    const pendingPayload = buildOrderPayload({
+      status: 'Processing',
+      paymentStatus: 'paid',
+      paymentMethod: 'HDFC SmartGateway',
+      hdfcOrderId: sessionData.orderId,
+      ...verifiedTotals,
+    })
+
+    try {
+      localStorage.setItem(
+        'pls_pending_hdfc_order',
+        JSON.stringify({
+          orderId: sessionData.orderId,
+          sessionToken: sessionData.sessionToken || '',
+          payload: pendingPayload,
+          createdAt: Date.now(),
+        })
+      )
+    } catch {
+      // ignore storage errors
+    }
+
+    if (typeof sessionData.onRedirect === 'function') {
+      sessionData.onRedirect(sessionData.sessionUrl)
+    } else {
+      window.location.assign(sessionData.sessionUrl)
+    }
+    return { redirected: true, orderId: sessionData.orderId }
+  }
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search)
+    const returnedOrderId = params.get('hdfc_order_id')
+    const returnedStatus = params.get('hdfc_status') || ''
+
+    let stashed = null
+    try {
+      const raw = localStorage.getItem('pls_pending_hdfc_order')
+      if (raw) {
+        const parsed = JSON.parse(raw)
+        if (returnedOrderId) {
+          if (parsed?.orderId === returnedOrderId || parsed?.payload) {
+            stashed = parsed
+          }
+        } else if (
+          parsed?.orderId &&
+          parsed?.payload &&
+          (!parsed.createdAt || Date.now() - Number(parsed.createdAt) < 12 * 60 * 60 * 1000)
+        ) {
+          stashed = parsed
+        }
+      }
+    } catch {
+      // ignore storage parse error
+    }
+
+    const targetOrderId = returnedOrderId || stashed?.orderId || ''
+    if (!targetOrderId || hdfcVerifyHandledRef.current) return
+    hdfcVerifyHandledRef.current = true
+    const silentIfAbandoned = !returnedOrderId
+
+    if (returnedOrderId) {
+      try {
+        window.history.replaceState({}, '', '/checkout')
+      } catch {
+        // ignore history errors
+      }
+    }
+
+    if (stashed?.payload && !silentIfAbandoned) {
+      setForm((prev) => ({
+        name: stashed.payload.name || prev.name || '',
+        email: stashed.payload.email || prev.email || '',
+        phone: stashed.payload.phone || prev.phone || '',
+        address: stashed.payload.address || prev.address || '',
+        city: stashed.payload.city || prev.city || '',
+        pincode: stashed.payload.pincode || prev.pincode || '',
+        state: stashed.payload.state || prev.state || 'Maharashtra',
+      }))
+      setPaymentMethod('hdfc')
+    }
+
+    if (!silentIfAbandoned) {
+      setHdfcVerifying(true)
+      setLoading(true)
+    }
+
+    ;(async () => {
+      try {
+        const verifyRes = await fetch('/api/hdfc/verify', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            orderId: targetOrderId,
+            sessionToken: stashed?.sessionToken || '',
+            returnedStatus,
+          }),
+        })
+        const verifyData = await verifyRes.json().catch(() => ({}))
+
+        if (!verifyRes.ok || !verifyData.verified) {
+          if (verifyRes.status < 500 && !verifyData.isPending) {
+            try {
+              localStorage.removeItem('pls_pending_hdfc_order')
+            } catch {
+              // ignore
+            }
+          } else if (verifyRes.status >= 500 && silentIfAbandoned && stashed) {
+            try {
+              const attempts = Number(stashed.timeoutAttempts || 0) + 1
+              if (!stashed.createdAt || attempts >= 2) {
+                localStorage.removeItem('pls_pending_hdfc_order')
+              } else {
+                localStorage.setItem(
+                  'pls_pending_hdfc_order',
+                  JSON.stringify({ ...stashed, timeoutAttempts: attempts })
+                )
+              }
+            } catch {
+              // ignore
+            }
+          }
+          if (silentIfAbandoned && (!verifyData.isPending || verifyRes.status >= 500)) {
+            return
+          }
+          const errCode = verifyData.isCancelled ? 'PAYMENT_CANCELLED' : 'PAYMENT_BANK_FAILED'
+          const flowErr = new CheckoutFlowError(
+            errCode,
+            verifyData.message || 'Payment could not be completed via HDFC SmartGateway.',
+            {
+              description: verifyData.message,
+              paymentId: verifyData.paymentId || '',
+              razorpayOrderId: targetOrderId,
+            }
+          )
+          setError(flowErr.message)
+          setStatusModal(
+            mapPaymentFailureToPopup(flowErr, {
+              grandTotal: stashed?.payload?.total || grandTotal,
+              name: stashed?.payload?.name || '',
+              phone: stashed?.payload?.phone || '',
+              whatsappNumber: import.meta.env.VITE_WHATSAPP_NUMBER,
+            })
+          )
+          return
+        }
+
+        const paidTotal = Number(verifyData.amount || stashed?.payload?.total || grandTotal)
+        const basePayload = stashed?.payload || buildOrderPayload({})
+        const paidExtras = {
+          status: 'Processing',
+          paymentStatus: 'paid',
+          paymentMethod: verifyData.paymentMethod
+            ? `HDFC SmartGateway (${verifyData.paymentMethod})`
+            : 'HDFC SmartGateway',
+          paymentId: verifyData.paymentId || targetOrderId,
+          hdfcOrderId: targetOrderId,
+          verificationToken: verifyData.verificationToken || null,
+          total: paidTotal,
+        }
+        const finalPayload = { ...basePayload, ...paidExtras }
+
+        let firestoreId
+        try {
+          firestoreId = await trySavePaidOrderWithRetry(paidExtras, finalPayload)
+        } catch {
+          const recoveryState = {
+            payload: finalPayload,
+            paymentId: verifyData.paymentId || targetOrderId,
+            razorpayOrderId: targetOrderId,
+          }
+          try {
+            localStorage.setItem('pls_pending_paid_order', JSON.stringify(recoveryState))
+            localStorage.removeItem('pls_pending_hdfc_order')
+          } catch {
+            // ignore
+          }
+          setPendingPaidOrder(recoveryState)
+          const dbErr = new CheckoutFlowError(
+            'DB_SAVE_AFTER_PAYMENT_FAILED',
+            'Payment received, but saving the order failed temporarily.',
+            {
+              paymentId: verifyData.paymentId || targetOrderId,
+              razorpayOrderId: targetOrderId,
+            }
+          )
+          setStatusModal(
+            mapPaymentFailureToPopup(dbErr, {
+              grandTotal: paidTotal,
+              name: finalPayload.name || '',
+              phone: finalPayload.phone || '',
+              whatsappNumber: import.meta.env.VITE_WHATSAPP_NUMBER,
+            })
+          )
+          return
+        }
+
+        try {
+          localStorage.removeItem('pls_pending_hdfc_order')
+          localStorage.removeItem('pls_pending_paid_order')
+        } catch {
+          // ignore
+        }
+        const itemsList = finalPayload.items || cart || []
+        const purchasedProduct = itemsList[0]?.name || 'Protect Gummies Order'
+        const purchasedProducts = itemsList.map((i) => i.name).filter(Boolean)
+        trackPurchase({ orderId: firestoreId, total: paidTotal, items: itemsList })
+
+        const paidInfo = {
+          orderId: firestoreId,
+          paymentId: verifyData.paymentId || targetOrderId,
+          method: 'HDFC SmartGateway (Paid)',
+          total: paidTotal,
+          primaryProduct: purchasedProduct,
+          purchasedProducts,
+        }
+        setPlacedOrderInfo(paidInfo)
+        try {
+          sessionStorage.setItem(
+            'pls_last_order_thankyou',
+            JSON.stringify({
+              orderInfo: paidInfo,
+              customerName: finalPayload.name || '',
+              customerEmail: finalPayload.email || '',
+              total: paidTotal,
+              primaryProduct: purchasedProduct,
+              purchasedProducts,
+              whatsappLink: '',
+            })
+          )
+          localStorage.setItem(
+            'pls_last_review_prefill',
+            JSON.stringify({
+              name: finalPayload.name || '',
+              email: finalPayload.email || '',
+              orderId: firestoreId,
+              product: purchasedProduct,
+              products: purchasedProducts,
+            })
+          )
+        } catch {
+          // ignore
+        }
+        if (clearCart) clearCart()
+        setSubmitted(true)
+      } catch (err) {
+        if (!silentIfAbandoned) {
+          setError(err?.message || 'Unable to verify HDFC payment.')
+        }
+      } finally {
+        if (!silentIfAbandoned) {
+          setHdfcVerifying(false)
+          setLoading(false)
+        }
+      }
+    })()
+  }, [])
 
   const handleRazorpayCheckout = async () => {
     const scriptLoaded = await loadRazorpayScript()
@@ -538,6 +936,10 @@ export default function Checkout() {
     setLoading(true)
     try {
       trackInitiateCheckout({ items: cart, total: grandTotal })
+      if (activeMethod === 'hdfc') {
+        await handleHdfcCheckout()
+        return
+      }
       if (activeMethod === 'razorpay') {
         const result = await handleRazorpayCheckout()
         const finalTotal = typeof result.verifiedTotal === 'number' ? result.verifiedTotal : grandTotal
@@ -672,10 +1074,11 @@ export default function Checkout() {
       const recoveredTotal = pendingPaidOrder?.payload?.total ?? grandTotal
       const recoveredProduct =
         pendingPaidOrder?.payload?.items?.[0]?.name || cart[0]?.name || 'General Experience'
+      const isHdfcRecovery = String(pendingPaidOrder?.payload?.paymentMethod || '').startsWith('HDFC')
       const recoveredInfo = {
         orderId: firestoreId,
         paymentId: pendingPaidOrder.paymentId,
-        method: 'Razorpay (Paid)',
+        method: isHdfcRecovery ? 'HDFC SmartGateway (Paid)' : 'Razorpay (Paid)',
         total: recoveredTotal,
         primaryProduct: recoveredProduct,
       }
@@ -773,6 +1176,20 @@ export default function Checkout() {
     )
   }
 
+  if (hdfcVerifying) {
+    return (
+      <section className="dashboard-page">
+        <div className="dashboard-card" style={{ textAlign: 'center', padding: '56px 32px' }}>
+          <p className="eyebrow" style={{ color: 'var(--green-mid)' }}>HDFC SMARTGATEWAY</p>
+          <h1>Verifying Your Payment...</h1>
+          <p style={{ marginTop: '12px', color: 'var(--text-muted)' }}>
+            Please wait while we securely confirm your payment status with HDFC Bank. Do not refresh or close this tab.
+          </p>
+        </div>
+      </section>
+    )
+  }
+
   if (submitted) {
     return (
       <OrderThankYou
@@ -842,6 +1259,33 @@ export default function Checkout() {
             <label>Phone<input name="phone" value={form.phone} onChange={handleChange} required placeholder="+91 XXXXXXXXXX" /></label>
             <label>Pincode<input name="pincode" value={form.pincode} onChange={handleChange} required placeholder="400001" /></label>
           </div>
+          {(deliveryCheck.loading || deliveryCheck.summary) && (
+            <div
+              role="status"
+              style={{
+                marginTop: '-6px',
+                marginBottom: '12px',
+                padding: '8px 12px',
+                borderRadius: '8px',
+                fontSize: '12px',
+                fontWeight: 500,
+                background:
+                  deliveryCheck.status === 'unserviceable'
+                    ? 'rgba(185, 28, 28, 0.08)'
+                    : 'rgba(22, 163, 74, 0.08)',
+                color:
+                  deliveryCheck.status === 'unserviceable'
+                    ? '#b91c1c'
+                    : '#15803d',
+                border:
+                  deliveryCheck.status === 'unserviceable'
+                    ? '1px solid rgba(185, 28, 28, 0.25)'
+                    : '1px solid rgba(22, 163, 74, 0.25)',
+              }}
+            >
+              {deliveryCheck.loading ? 'Checking courier serviceability for pincode...' : deliveryCheck.summary}
+            </div>
+          )}
           <label>Street Address<input name="address" value={form.address} onChange={handleChange} required placeholder="Flat/House No, Street, Area" /></label>
           <div className="pg-form-grid-2">
             <label>City<input name="city" value={form.city} onChange={handleChange} required placeholder="Mumbai" /></label>
@@ -856,43 +1300,74 @@ export default function Checkout() {
 
           <h2 style={{ marginTop: '24px' }}>Payment Method</h2>
           <div style={{ display: 'grid', gap: '10px', marginBottom: '20px' }}>
-            <label
-              className="pg-payment-option"
-              style={{
-                display: 'flex',
-                alignItems: 'flex-start',
-                gap: '12px',
-                padding: '12px 14px',
-                borderRadius: '10px',
-                border: paymentMethod === 'razorpay' ? '2px solid #c9a84c' : '1px solid rgba(0,0,0,0.12)',
-                background: razorpayConfig.configured ? '#fff' : '#f5f5f5',
-                opacity: razorpayConfig.configured ? 1 : 0.7,
-                cursor: razorpayConfig.configured ? 'pointer' : 'not-allowed',
-              }}
-            >
-              <input
-                type="radio"
-                name="paymentMethod"
-                value="razorpay"
-                disabled={!razorpayConfig.configured}
-                checked={paymentMethod === 'razorpay'}
-                onChange={() => setPaymentMethod('razorpay')}
-                style={{ width: '18px', height: '18px', flexShrink: 0, margin: '2px 0 0' }}
-              />
-              <div>
-                <strong>Pay Online via Razorpay (UPI / Cards / Netbanking)</strong>
-                {razorpayConfig.configured && razorpayConfig.mode === 'test' && (
-                  <div style={{ fontSize: '11.5px', color: '#8a6d1b', marginTop: '3px', lineHeight: 1.4 }}>
-                    Razorpay Test Mode active — no real charge will be made.
+            {hdfcConfig.configured && (
+              <label
+                className="pg-payment-option"
+                style={{
+                  display: 'flex',
+                  alignItems: 'flex-start',
+                  gap: '12px',
+                  padding: '12px 14px',
+                  borderRadius: '10px',
+                  border: paymentMethod === 'hdfc' ? '2px solid #c9a84c' : '1px solid rgba(0,0,0,0.12)',
+                  background: '#fff',
+                  cursor: 'pointer',
+                }}
+              >
+                <input
+                  type="radio"
+                  name="paymentMethod"
+                  value="hdfc"
+                  checked={paymentMethod === 'hdfc'}
+                  onChange={() => setPaymentMethod('hdfc')}
+                  style={{ width: '18px', height: '18px', flexShrink: 0, margin: '2px 0 0' }}
+                />
+                <div style={{ minWidth: 0, flex: 1 }}>
+                  <strong>Pay Online via HDFC Bank SmartGateway (UPI / Cards / Netbanking)</strong>
+                  <div style={{ fontSize: '12px', color: '#15803d', marginTop: '3px' }}>
+                    256-bit Encrypted HDFC Checkout &bull; Instant UPI, Credit/Debit Cards &amp; Netbanking
                   </div>
-                )}
-                {!razorpayConfig.configured && (
-                  <div style={{ fontSize: '12px', color: '#8a6d1b', marginTop: '3px' }}>
-                    Online UPI &amp; Card payments launching soon — please use Cash on Delivery / WhatsApp below.
-                  </div>
-                )}
-              </div>
-            </label>
+                  {hdfcConfig.mode === 'test' && (
+                    <div style={{ fontSize: '11.5px', color: '#8a6d1b', marginTop: '3px', lineHeight: 1.4 }}>
+                      HDFC UAT / Sandbox Mode active — use HDFC test cards/UPI for validation.
+                    </div>
+                  )}
+                </div>
+              </label>
+            )}
+
+            {razorpayConfig.configured && (!hdfcConfig.configured || !hdfcConfig.primary) && (
+              <label
+                className="pg-payment-option"
+                style={{
+                  display: 'flex',
+                  alignItems: 'flex-start',
+                  gap: '12px',
+                  padding: '12px 14px',
+                  borderRadius: '10px',
+                  border: paymentMethod === 'razorpay' ? '2px solid #c9a84c' : '1px solid rgba(0,0,0,0.12)',
+                  background: '#fff',
+                  cursor: 'pointer',
+                }}
+              >
+                <input
+                  type="radio"
+                  name="paymentMethod"
+                  value="razorpay"
+                  checked={paymentMethod === 'razorpay'}
+                  onChange={() => setPaymentMethod('razorpay')}
+                  style={{ width: '18px', height: '18px', flexShrink: 0, margin: '2px 0 0' }}
+                />
+                <div style={{ minWidth: 0, flex: 1 }}>
+                  <strong>Pay Online via Razorpay (UPI / Cards / Netbanking)</strong>
+                  {razorpayConfig.mode === 'test' && (
+                    <div style={{ fontSize: '11.5px', color: '#8a6d1b', marginTop: '3px', lineHeight: 1.4 }}>
+                      Razorpay Test Mode active — no real charge will be made.
+                    </div>
+                  )}
+                </div>
+              </label>
+            )}
 
             <label
               className="pg-payment-option"
@@ -915,16 +1390,36 @@ export default function Checkout() {
                 onChange={() => setPaymentMethod('whatsapp')}
                 style={{ width: '18px', height: '18px', flexShrink: 0, margin: '2px 0 0' }}
               />
-              <div>
+              <div style={{ minWidth: 0, flex: 1 }}>
                 <strong>Cash on Delivery / WhatsApp Order</strong>
-                <div style={{ fontSize: '12px', color: '#5a6068' }}>Confirm order directly with our team</div>
+                <div style={{ fontSize: '12px', color: '#15803d', marginTop: '2px' }}>
+                  Pay at your doorstep on delivery &bull; Confirm order directly with our team
+                </div>
               </div>
             </label>
+
+            {!hdfcConfig.configured && !razorpayConfig.configured && (
+              <div
+                style={{
+                  fontSize: '12px',
+                  color: '#5a6068',
+                  background: '#f7f8f5',
+                  border: '1px solid rgba(13, 35, 24, 0.1)',
+                  borderRadius: '8px',
+                  padding: '8px 12px',
+                  lineHeight: 1.45,
+                }}
+              >
+                Online UPI &amp; Card payments via HDFC Bank launching soon — Cash on Delivery is available across all serviceable pincodes.
+              </div>
+            )}
           </div>
 
-          <button type="submit" className="btn btn-gold" disabled={loading}>
+          <button type="submit" className="btn btn-gold pg-checkout-submit-btn" disabled={loading}>
             {loading
               ? 'Processing...'
+              : paymentMethod === 'hdfc'
+              ? `Pay ₹${grandTotal.toLocaleString()} with HDFC SmartGateway`
               : paymentMethod === 'razorpay'
               ? `Pay ₹${grandTotal.toLocaleString()} with Razorpay`
               : `Place Order (₹${grandTotal.toLocaleString()})`}
@@ -940,15 +1435,15 @@ export default function Checkout() {
             </div>
           ))}
 
-          <div style={{ display: 'flex', gap: '8px', marginTop: '14px' }}>
+          <div style={{ display: 'flex', gap: '8px', marginTop: '14px', width: '100%', minWidth: 0 }}>
             <input
               type="text"
               placeholder="Coupon code (e.g. LAUNCH25)"
               value={couponInput}
               onChange={(e) => setCouponInput(e.target.value)}
-              style={{ flex: 1, padding: '8px 10px', borderRadius: '6px', border: '1px solid rgba(255,255,255,0.2)', background: 'rgba(255,255,255,0.08)', color: '#fff', fontSize: '12px' }}
+              style={{ flex: 1, minWidth: 0, width: '100%', padding: '8px 10px', borderRadius: '6px', border: '1px solid rgba(255,255,255,0.2)', background: 'rgba(255,255,255,0.08)', color: '#fff', fontSize: '12px' }}
             />
-            <button type="button" onClick={handleApplyCoupon} className="btn btn-gold" style={{ padding: '8px 12px', fontSize: '11px' }}>
+            <button type="button" onClick={handleApplyCoupon} className="btn btn-gold" style={{ padding: '8px 12px', fontSize: '11px', flexShrink: 0 }}>
               Apply
             </button>
           </div>
@@ -978,7 +1473,7 @@ export default function Checkout() {
         modal={statusModal}
         loading={loading}
         onClose={() => setStatusModal(null)}
-        onRetryPayment={() => executeCheckout('razorpay')}
+        onRetryPayment={() => executeCheckout(hdfcConfig.configured ? 'hdfc' : 'razorpay')}
         onRetryRecoverySave={handleRetryRecoverySave}
         onSwitchToCod={() => {
           setPaymentMethod('whatsapp')

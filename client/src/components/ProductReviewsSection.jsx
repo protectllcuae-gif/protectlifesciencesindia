@@ -87,26 +87,13 @@ export default function ProductReviewsSection({ product, currentUser }) {
 
   return (
     <section
-      className="container"
+      className="container pdp-reviews-section"
       aria-label="Customer Product Reviews"
-      style={{
-        marginTop: '56px',
-        borderTop: '1px solid var(--line-soft)',
-        paddingTop: '48px',
-      }}
     >
-      <div style={{ maxWidth: '880px', margin: '0 auto' }}>
+      <div className="pdp-reviews-inner">
         <p className="eyebrow" style={{ textAlign: 'center' }}>VERIFIED FEEDBACK</p>
-        <h2
-          style={{
-            fontFamily: '"Cormorant Garamond", serif',
-            fontSize: '32px',
-            color: 'var(--green-dark)',
-            textAlign: 'center',
-            marginBottom: '28px',
-          }}
-        >
-          Customer Reviews for This Product
+        <h2 className="pdp-reviews-title">
+          Customer Reviews
         </h2>
 
         {reviews.length > 0 ? (
@@ -134,8 +121,8 @@ export default function ProductReviewsSection({ product, currentUser }) {
             ))}
           </div>
         ) : (
-          <p style={{ textAlign: 'center', color: 'var(--text-muted)', fontSize: '14px', marginBottom: '28px' }}>
-            Be the first to share a verified review for this product.
+          <p className="pdp-reviews-empty">
+            Be the first to share a verified review.
           </p>
         )}
 

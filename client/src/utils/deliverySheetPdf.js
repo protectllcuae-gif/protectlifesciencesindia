@@ -10,11 +10,13 @@ const CANVAS_W = 1240
 const CANVAS_H = 1754
 
 export const COURIER_PARTNERS = [
+  'Bigship',
   'Delhivery',
   'Blue Dart',
   'DTDC',
   'India Post / Speed Post',
   'Xpressbees',
+  'Amazon Shipping',
   'Shiprocket',
   'Ecom Express',
   'Other',
@@ -45,7 +47,9 @@ export function formatOrderDeliverySheet(ord = {}, overrides = {}) {
 
   const paymentMethod = ord.paymentMethod || 'WhatsApp / COD'
   const isPrepaid =
-    ord.paymentStatus === 'paid' || String(paymentMethod).toLowerCase().includes('razorpay')
+    ord.paymentStatus === 'paid' ||
+    String(paymentMethod).toLowerCase().includes('razorpay') ||
+    String(paymentMethod).toLowerCase().includes('hdfc')
   const total = Number(ord.total || 0)
   const subtotal = Number(ord.subtotal || total)
   const discount = Number(ord.discount || 0)
@@ -129,7 +133,7 @@ function drawDeliverySheetPage(sheet, logoImg) {
   const titleX = logoImg ? 198 : 82
   ctx.fillStyle = '#e8c872'
   ctx.font = 'bold 17px "DM Sans", sans-serif'
-  ctx.fillText('PROTECT LIFE SCIENCES FZE LLC', titleX, 102)
+  ctx.fillText('PROTECT LIFE SCIENCES', titleX, 102)
   ctx.fillStyle = '#ffffff'
   ctx.font = 'bold 34px "Cormorant Garamond", Georgia, serif'
   ctx.fillText('COURIER DISPATCH & DELIVERY SHEET', titleX, 146)
@@ -247,7 +251,7 @@ function drawDeliverySheetPage(sheet, logoImg) {
   ctx.fillStyle = '#334155'
   ctx.font = '18px "DM Sans", sans-serif'
   ctx.fillText(
-    'Protect Life Sciences FZE LLC · Dispatch & Wellness Logistics Desk · Support: +91 73850 60011 · www.protectgummies.com',
+    'Protect Life Sciences · Dispatch & Wellness Logistics Desk · Support: +91 73850 60011 · www.protectgummies.com',
     80,
     senderTop + 66
   )

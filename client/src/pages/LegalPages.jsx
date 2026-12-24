@@ -15,7 +15,7 @@ function PolicyShell({ title, description, updatedAt, sections }) {
           ← Back to home
         </Link>
         <p style={{ fontSize: '12px', letterSpacing: '1.6px', textTransform: 'uppercase', color: 'var(--gold)', fontWeight: 700, marginBottom: '6px' }}>
-          Protect Life Sciences FZE LLC
+          Protect Life Sciences
         </p>
         <h1 style={{ fontFamily: '"Cormorant Garamond", serif', fontSize: '36px', color: 'var(--green-dark)', marginBottom: '6px' }}>
           {title}
@@ -82,7 +82,7 @@ export function Terms() {
       sections={[
         {
           heading: '1. General Use & Product Guidance',
-          body: 'Our nutraceutical gummies are formulated under WHO-GMP and USFDA quality standards for everyday adult wellness unless stated otherwise. Nutraceutical supplements are not intended to diagnose, treat, cure, or prevent any disease. Consult a healthcare professional if pregnant, nursing, or under medication.',
+          body: 'Our nutraceutical gummies are formulated under strict pharmaceutical and food safety quality standards for everyday adult wellness unless stated otherwise. Nutraceutical supplements are not intended to diagnose, treat, cure, or prevent any disease. Consult a healthcare professional if pregnant, nursing, or under medication.',
         },
         {
           heading: '2. Pricing, Promotions & Launch Access',

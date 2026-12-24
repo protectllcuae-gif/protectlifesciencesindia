@@ -10,7 +10,7 @@ export default function BrandsManager() {
   const [editingId, setEditingId] = useState(null)
   const [name, setName] = useState('')
   const [sub, setSub] = useState('')
-  const [emoji, setEmoji] = useState('✨')
+  const [emoji, setEmoji] = useState('🌿')
   const [accent, setAccent] = useState('#10B981')
 
   const fetchBrands = async () => {
@@ -35,7 +35,7 @@ export default function BrandsManager() {
   const clearForm = () => {
     setName('')
     setSub('')
-    setEmoji('✨')
+    setEmoji('🌿')
     setAccent('#10B981')
     setEditingId(null)
   }
@@ -44,7 +44,7 @@ export default function BrandsManager() {
     setEditingId(b.id)
     setName(b.name || '')
     setSub(b.sub || '')
-    setEmoji(b.emoji || '✨')
+    setEmoji(b.emoji || '🌿')
     setAccent(b.accent || '#10B981')
     setIsAdding(true)
   }
@@ -160,7 +160,7 @@ export default function BrandsManager() {
               <label>Subtitle / Tagline<input placeholder="Dubai Formulated Nutraceuticals" value={sub} onChange={(e) => setSub(e.target.value)} /></label>
             </div>
             <div className="admin-form-grid-2">
-              <label>Emoji<input placeholder="✨" value={emoji} onChange={(e) => setEmoji(e.target.value)} /></label>
+              <label>Emoji<input placeholder="🌿" value={emoji} onChange={(e) => setEmoji(e.target.value)} /></label>
               <label>Accent Color<input type="color" value={accent} onChange={(e) => setAccent(e.target.value)} style={{ height: '42px', padding: '4px' }} /></label>
             </div>
             <button type="submit" className="admin-btn admin-btn--gold" style={{ alignSelf: 'flex-start' }}>
@@ -180,7 +180,7 @@ export default function BrandsManager() {
             {brands.map((b, idx) => (
               <div key={b.id} style={{ background: '#09281d', borderRadius: '12px', padding: '14px 18px', border: '1px solid rgba(16,185,129,0.2)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px', flexWrap: 'wrap' }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-                  <span style={{ fontSize: '22px', padding: '6px 10px', borderRadius: '8px', background: 'rgba(232,200,114,0.12)' }}>{b.emoji || '✨'}</span>
+                  <span style={{ fontSize: '22px', padding: '6px 10px', borderRadius: '8px', background: 'rgba(232,200,114,0.12)' }}>{b.emoji || '🌿'}</span>
                   <div>
                     <strong style={{ fontSize: '14px', color: '#e8c872' }}>{b.name}</strong>
                     <div style={{ fontSize: '12px', color: '#a0beb0', marginTop: '2px' }}>{b.sub || '—'}</div>

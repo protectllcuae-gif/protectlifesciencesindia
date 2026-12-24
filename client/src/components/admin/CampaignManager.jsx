@@ -1,9 +1,8 @@
-import React, { useEffect, useState } from 'react'
-import { Link } from 'react-router-dom'
-import { Calendar, Eye, Users, Heart, CheckCircle2, Clock, Download } from 'lucide-react'
-import { collection, getDocs, query, orderBy } from 'firebase/firestore'
+import React, { useEffect, useMemo, useState } from 'react'
+import { Users, Download, Mail, Copy, Check, MessageCircle, Ticket, RefreshCw, Search } from 'lucide-react'
+import { collection, doc, getDocs, orderBy, query, serverTimestamp, setDoc } from 'firebase/firestore'
 import { db } from '../../firebase'
-import { useCampaign, getAutoPhaseByDate } from '../../context/CampaignContext'
+import { useCampaign } from '../../context/CampaignContext'
 
 function escapeCsvCell(value) {
   const str = String(value ?? '')
@@ -11,209 +10,388 @@ function escapeCsvCell(value) {
   return `"${safe.replace(/"/g, '""')}"`
 }
 
+function cleanPhoneForWa(raw) {
+  const digits = String(raw || '').replace(/\D/g, '')
+  if (!digits) return ''
+  if (digits.length === 10) return `91${digits}`
+  return digits
+}
+
 export default function CampaignManager() {
-  const { phases, mode, phaseId, setPhaseId, activePhase, registeredEmails, registeredLeads, wishlistSlugs } = useCampaign()
-  const autoPhaseId = getAutoPhaseByDate()
+  const { registeredEmails, registeredLeads } = useCampaign()
   const [waitlistLeads, setWaitlistLeads] = useState([])
-  const [leadsLoading, setLeadsLoading] = useState(false)
+  const [leadsLoading, setLeadsLoading] = useState(true)
+  const [loadError, setLoadError] = useState('')
+  const [searchTerm, setSearchTerm] = useState('')
+
+  const [discountCode, setDiscountCode] = useState('EARLY25')
+  const [discountPercent, setDiscountPercent] = useState('25')
+  const [emailSubject, setEmailSubject] = useState(
+    'Thank You for Choosing Protect Gummies! Your Exclusive Early Access Discount'
+  )
+  const [emailBody, setEmailBody] = useState(
+    'Hi {{name}},\n\nThank you so much for registering early and choosing Protect Gummies! We are officially live and thrilled to welcome you.\n\nAs a token of appreciation for being one of our Early Access members, enjoy {{discount}}% OFF your order using your exclusive code: {{code}}\n\nShop the collection here: https://www.protectgummies.com/shop\n\nWarm regards,\nTeam Protect Life Sciences'
+  )
+
+  const [creatingCoupon, setCreatingCoupon] = useState(false)
+  const [couponNotice, setCouponNotice] = useState('')
+  const [couponError, setCouponError] = useState('')
+  const [copiedState, setCopiedState] = useState('')
+
+  const loadWaitlist = async () => {
+    setLeadsLoading(true)
+    setLoadError('')
+    try {
+      let snap
+      try {
+        snap = await getDocs(query(collection(db, 'waitlist'), orderBy('createdAt', 'desc')))
+      } catch {
+        snap = await getDocs(collection(db, 'waitlist'))
+      }
+      const rows = snap.docs.map((d) => ({ id: d.id, ...d.data() }))
+      setWaitlistLeads(rows)
+    } catch (err) {
+      setLoadError(err?.message || 'Could not load Early Access records from Firestore.')
+    } finally {
+      setLeadsLoading(false)
+    }
+  }
 
   useEffect(() => {
-    let active = true
-    const loadWaitlist = async () => {
-      setLeadsLoading(true)
-      try {
-        const snap = await getDocs(query(collection(db, 'waitlist'), orderBy('createdAt', 'desc')))
-        if (!active) return
-        setWaitlistLeads(snap.docs.map((d) => ({ id: d.id, ...d.data() })))
-      } catch {
-        // fallback cleanly when offline or mocked
-      } finally {
-        if (active) setLeadsLoading(false)
-      }
-    }
     loadWaitlist()
-    return () => {
-      active = false
-    }
   }, [])
 
-  const exportWaitlistCsv = () => {
-    const rows = waitlistLeads.length > 0
-      ? waitlistLeads
-      : registeredLeads.length > 0
-        ? registeredLeads
-        : registeredEmails.map((email) => ({ name: '', whatsapp: '', email, phaseId, source: 'local_cache' }))
-    if (rows.length === 0) return
+  const allLeads = useMemo(() => {
+    if (waitlistLeads.length > 0) return waitlistLeads
+    if (registeredLeads.length > 0) return registeredLeads
+    return registeredEmails.map((email, idx) => ({
+      id: `local-${idx}`,
+      name: '',
+      whatsapp: '',
+      email,
+      source: 'local_cache',
+    }))
+  }, [waitlistLeads, registeredLeads, registeredEmails])
 
-    const headers = ['Name', 'WhatsApp', 'Email', 'Phase', 'Source', 'UTM Source', 'UTM Campaign', 'Created At']
+  const filteredLeads = useMemo(() => {
+    const q = searchTerm.trim().toLowerCase()
+    if (!q) return allLeads
+    return allLeads.filter((l) =>
+      `${l.name || ''} ${l.email || ''} ${l.whatsapp || ''} ${l.utm_source || ''} ${l.source || ''}`
+        .toLowerCase()
+        .includes(q)
+    )
+  }, [allLeads, searchTerm])
+
+  const uniqueEmails = useMemo(() => {
+    const seen = new Set()
+    const list = []
+    for (const l of allLeads) {
+      const em = String(l.email || '').trim().toLowerCase()
+      if (em && em.includes('@') && !seen.has(em)) {
+        seen.add(em)
+        list.push(em)
+      }
+    }
+    return list
+  }, [allLeads])
+
+  const whatsappCount = useMemo(
+    () => allLeads.filter((l) => cleanPhoneForWa(l.whatsapp).length >= 10).length,
+    [allLeads]
+  )
+
+  const formatMessageForLead = (leadName = 'Valued Member') => {
+    const cleanCode = discountCode.trim().toUpperCase() || 'EARLY25'
+    const pct = String(discountPercent || '25').trim()
+    return emailBody
+      .replace(/\{\{name\}\}/gi, leadName || 'Valued Member')
+      .replace(/\{\{code\}\}/gi, cleanCode)
+      .replace(/\{\{discount\}\}/gi, pct)
+  }
+
+  const copyText = async (value, label) => {
+    try {
+      await navigator.clipboard.writeText(value)
+      setCopiedState(label)
+      setTimeout(() => setCopiedState(''), 2000)
+    } catch {
+      setCopiedState('')
+    }
+  }
+
+  const handleActivateEarlyCoupon = async () => {
+    const cleanCode = discountCode.trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '')
+    const pct = Math.min(90, Math.max(1, Number(discountPercent) || 25))
+    if (!cleanCode) {
+      setCouponError('Please enter a valid coupon code (letters and numbers).')
+      return
+    }
+    setCreatingCoupon(true)
+    setCouponError('')
+    setCouponNotice('')
+    try {
+      await setDoc(
+        doc(db, 'coupons', cleanCode),
+        {
+          code: cleanCode,
+          discount: pct,
+          type: 'percentage',
+          minOrder: 0,
+          maxUses: 0,
+          usedCount: 0,
+          active: true,
+          audience: 'early_access',
+          description: `Early Access Thank-You Discount (${pct}% OFF)`,
+          updatedAt: serverTimestamp(),
+        },
+        { merge: true }
+      )
+      setDiscountCode(cleanCode)
+      setCouponNotice(`Coupon "${cleanCode}" (${pct}% OFF) is active in Firebase and ready for checkout!`)
+    } catch (err) {
+      setCouponError(err?.message || 'Failed to save coupon to Firestore.')
+    } finally {
+      setCreatingCoupon(false)
+    }
+  }
+
+  const exportWaitlistCsv = () => {
+    if (allLeads.length === 0) return
+    const headers = ['Name', 'Email', 'WhatsApp', 'Source', 'UTM Source', 'UTM Campaign', 'Registered At']
     const csvLines = [
       headers.map(escapeCsvCell).join(','),
-      ...rows.map((r) => [
-        r.name || '',
-        r.whatsapp || '',
-        r.email || '',
-        r.phaseId || '',
-        r.source || '',
-        r.utm_source || '',
-        r.utm_campaign || '',
-        r.createdAt?.toDate?.()?.toISOString?.() || r.createdAt || r.registeredAt || '',
-      ].map(escapeCsvCell).join(',')),
+      ...allLeads.map((r) =>
+        [
+          r.name || '',
+          r.email || '',
+          r.whatsapp || '',
+          r.source || '',
+          r.utm_source || '',
+          r.utm_campaign || '',
+          r.createdAt?.toDate?.()?.toISOString?.() || r.createdAt || r.registeredAt || '',
+        ]
+          .map(escapeCsvCell)
+          .join(',')
+      ),
     ]
     const blob = new Blob([csvLines.join('\n')], { type: 'text/csv;charset=utf-8;' })
     const url = URL.createObjectURL(blob)
     const link = document.createElement('a')
     link.href = url
-    link.download = `protect-gummies-waitlist-${new Date().toISOString().slice(0, 10)}.csv`
+    link.download = `protect-gummies-early-access-${new Date().toISOString().slice(0, 10)}.csv`
     link.click()
     URL.revokeObjectURL(url)
   }
 
-  const totalLeadsCount = waitlistLeads.length > 0 ? waitlistLeads.length : registeredEmails.length
+  const bulkMailtoHref =
+    uniqueEmails.length > 0
+      ? `mailto:?bcc=${encodeURIComponent(uniqueEmails.join(','))}&subject=${encodeURIComponent(
+          emailSubject
+        )}&body=${encodeURIComponent(formatMessageForLead('Early Access Member'))}`
+      : '#'
 
   return (
     <div>
       <div className="admin-stats-grid">
-        <div className="admin-stat-card">
-          <div className="admin-stat-card__label">Active Storefront Phase</div>
-          <div className="admin-stat-card__value" style={{ fontSize: '22px' }}>
-            {activePhase.label}
-          </div>
-          <div className="admin-stat-card__change positive">{activePhase.dates}</div>
-        </div>
-        <div className="admin-stat-card">
-          <div className="admin-stat-card__label">Schedule Mode</div>
-          <div className="admin-stat-card__value" style={{ fontSize: '22px' }}>
-            {mode === 'auto' ? 'Auto by Date' : 'Manual Override'}
-          </div>
-          <div className="admin-stat-card__change">
-            Calendar today: <strong>{autoPhaseId}</strong>
-          </div>
-        </div>
         <div className="admin-stat-card" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
           <div>
-            <div className="admin-stat-card__label">VIP &amp; Early Reg Leads</div>
-            <div className="admin-stat-card__value">{leadsLoading ? '...' : totalLeadsCount}</div>
+            <div className="admin-stat-card__label">Early Access Signups</div>
+            <div className="admin-stat-card__value">{leadsLoading ? '...' : allLeads.length}</div>
+            <div className="admin-stat-card__change positive">Preserved in Firebase DB</div>
           </div>
           <Users size={22} color="#10B981" />
         </div>
         <div className="admin-stat-card" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
           <div>
-            <div className="admin-stat-card__label">Wishlisted SKUs</div>
-            <div className="admin-stat-card__value">{wishlistSlugs.length}</div>
+            <div className="admin-stat-card__label">Email Addresses Ready</div>
+            <div className="admin-stat-card__value">{leadsLoading ? '...' : uniqueEmails.length}</div>
+            <div className="admin-stat-card__change">Unique verified emails</div>
           </div>
-          <Heart size={22} color="#e8c872" />
+          <Mail size={22} color="#e8c872" />
         </div>
-      </div>
-
-      <div
-        className="admin-panel"
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          flexWrap: 'wrap',
-          gap: '14px',
-          background: '#09281d',
-        }}
-      >
-        <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-          <Clock size={22} color="#e8c872" />
+        <div className="admin-stat-card" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
           <div>
-            <strong style={{ fontSize: '14px', color: '#ffffff' }}>Automatic Calendar Scheduling (Dec 5 – Jan 4)</strong>
-            <div style={{ fontSize: '12.5px', color: '#a0beb0' }}>
-              Auto-transition phases by date, or click any card below to override the live storefront immediately.
-            </div>
+            <div className="admin-stat-card__label">WhatsApp Contacts</div>
+            <div className="admin-stat-card__value">{leadsLoading ? '...' : whatsappCount}</div>
+            <div className="admin-stat-card__change">Ready for 1-click message</div>
           </div>
+          <MessageCircle size={22} color="#25D366" />
         </div>
-        <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
-          <button
-            type="button"
-            onClick={() => setPhaseId(autoPhaseId, 'auto')}
-            className={`admin-btn ${mode === 'auto' ? 'admin-btn--gold' : 'admin-btn--ghost'} admin-btn--sm`}
-          >
-            <Calendar size={14} />
-            {mode === 'auto' ? 'Auto-Schedule Active ✓' : 'Enable Auto-Schedule'}
-          </button>
-          <Link to="/" target="_blank" rel="noopener noreferrer" className="admin-btn admin-btn--gold admin-btn--sm" style={{ textDecoration: 'none' }}>
-            <Eye size={14} /> Preview Storefront
-          </Link>
+        <div className="admin-stat-card">
+          <div className="admin-stat-card__label">Storefront Mode</div>
+          <div className="admin-stat-card__value" style={{ fontSize: '20px', color: '#86efac' }}>
+            Always Live
+          </div>
+          <div className="admin-stat-card__change">Pre-launch campaign removed</div>
         </div>
       </div>
 
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 260px), 1fr))', gap: '16px' }}>
-        {phases.map((phase) => {
-          const isSelected = phase.id === phaseId
-          return (
-            <div
-              key={phase.id}
-              onClick={() => setPhaseId(phase.id, 'manual')}
-              className="admin-panel"
-              style={{
-                marginBottom: 0,
-                cursor: 'pointer',
-                border: isSelected ? '2px solid #10B981' : '1px solid rgba(16, 185, 129, 0.15)',
-                background: isSelected ? '#09281d' : '#061c14',
-                display: 'flex',
-                flexDirection: 'column',
-                justifyContent: 'space-between',
-                gap: '12px',
-              }}
-            >
-              <div>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px' }}>
-                  <span className={`admin-badge ${isSelected ? 'admin-badge--green' : 'admin-badge--yellow'}`}>
-                    {phase.dates}
-                  </span>
-                  {isSelected && (
-                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', fontSize: '11px', fontWeight: 700, color: '#10B981' }}>
-                      <CheckCircle2 size={14} /> ACTIVE
-                    </span>
-                  )}
-                </div>
-
-                <h3 style={{ margin: '0 0 6px', fontFamily: '"Cormorant Garamond", serif', fontSize: '21px', color: '#ffffff' }}>
-                  {phase.label}
-                </h3>
-                <p style={{ margin: 0, fontSize: '12.5px', color: '#a0beb0', lineHeight: 1.5 }}>{phase.goal}</p>
-              </div>
-
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', paddingTop: '10px', borderTop: '1px solid rgba(16, 185, 129, 0.12)' }}>
-                <span className={`admin-badge ${phase.hideProducts ? 'admin-badge--red' : 'admin-badge--green'}`}>
-                  {phase.hideProducts ? 'Products Hidden' : 'Products Visible'}
-                </span>
-                <span className={`admin-badge ${phase.hidePrices ? 'admin-badge--yellow' : 'admin-badge--green'}`}>
-                  {phase.hidePrices ? 'Prices Hidden' : 'Prices Visible'}
-                </span>
-                <span className={`admin-badge ${phase.allowPurchase ? 'admin-badge--blue' : 'admin-badge--yellow'}`}>
-                  {phase.allowPurchase ? 'Checkout Live' : 'Pre-Launch'}
-                </span>
-              </div>
-            </div>
-          )
-        })}
-      </div>
-
-      <div className="admin-panel" style={{ marginTop: '20px' }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', flexWrap: 'wrap', marginBottom: '12px' }}>
+      {/* Exclusive Discount + Thank-You Email Toolkit */}
+      <div className="admin-panel" style={{ marginBottom: '20px', background: '#09281d' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', flexWrap: 'wrap', marginBottom: '14px' }}>
           <div>
-            <h3 style={{ margin: 0, fontSize: '16px', color: '#ffffff' }}>Waitlist &amp; Early Access Leads ({totalLeadsCount})</h3>
+            <h3 style={{ margin: 0, fontSize: '16px', color: '#ffffff' }}>
+              Early Access Discount &amp; Thank-You Email Toolkit
+            </h3>
             <p style={{ margin: '4px 0 0', fontSize: '12.5px', color: '#a0beb0' }}>
-              Synced from Firestore waitlist signups with Meta Ads UTM attribution.
+              Activate an exclusive coupon in Firebase, then email or WhatsApp your Early Access members to thank them for choosing Protect Gummies.
             </p>
           </div>
           <button
             type="button"
-            onClick={exportWaitlistCsv}
-            disabled={totalLeadsCount === 0}
+            onClick={handleActivateEarlyCoupon}
+            disabled={creatingCoupon}
             className="admin-btn admin-btn--gold admin-btn--sm"
           >
-            <Download size={14} /> Export CSV
+            <Ticket size={14} /> {creatingCoupon ? 'Saving...' : `Activate "${discountCode.trim().toUpperCase() || 'EARLY25'}" in Firebase`}
           </button>
         </div>
 
-        {waitlistLeads.length === 0 ? (
+        {couponNotice && (
+          <div role="status" style={{ background: 'rgba(16,185,129,0.14)', border: '1px solid rgba(16,185,129,0.35)', color: '#a7f3d0', padding: '10px 14px', borderRadius: '8px', marginBottom: '14px', fontSize: '12.5px' }}>
+            {couponNotice}
+          </div>
+        )}
+        {couponError && (
+          <div role="alert" style={{ background: 'rgba(220,38,38,0.14)', border: '1px solid rgba(220,38,38,0.35)', color: '#fca5a5', padding: '10px 14px', borderRadius: '8px', marginBottom: '14px', fontSize: '12.5px' }}>
+            {couponError}
+          </div>
+        )}
+
+        <div className="admin-form" style={{ display: 'grid', gap: '12px' }}>
+          <div className="admin-form-grid-2">
+            <label>
+              Exclusive Coupon Code
+              <input
+                type="text"
+                value={discountCode}
+                onChange={(e) => setDiscountCode(e.target.value.toUpperCase())}
+                placeholder="EARLY25"
+              />
+            </label>
+            <label>
+              Discount Percentage (%)
+              <input
+                type="number"
+                min="1"
+                max="90"
+                value={discountPercent}
+                onChange={(e) => setDiscountPercent(e.target.value)}
+                placeholder="25"
+              />
+            </label>
+          </div>
+
+          <label>
+            Email Subject
+            <input
+              type="text"
+              value={emailSubject}
+              onChange={(e) => setEmailSubject(e.target.value)}
+            />
+          </label>
+
+          <label>
+            Thank-You Email / WhatsApp Message Template (uses {'{{name}}'}, {'{{code}}'}, {'{{discount}}'})
+            <textarea
+              rows={5}
+              value={emailBody}
+              onChange={(e) => setEmailBody(e.target.value)}
+            />
+          </label>
+
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px' }}>
+            <a
+              href={bulkMailtoHref}
+              onClick={(e) => {
+                if (uniqueEmails.length === 0) e.preventDefault()
+              }}
+              className="admin-btn admin-btn--gold admin-btn--sm"
+              style={{
+                textDecoration: 'none',
+                opacity: uniqueEmails.length === 0 ? 0.5 : 1,
+                pointerEvents: uniqueEmails.length === 0 ? 'none' : 'auto',
+              }}
+            >
+              <Mail size={14} /> Open Bulk Email (BCC {uniqueEmails.length})
+            </a>
+
+            <button
+              type="button"
+              onClick={() => copyText(uniqueEmails.join(', '), 'emails')}
+              disabled={uniqueEmails.length === 0}
+              className="admin-btn admin-btn--ghost admin-btn--sm"
+            >
+              {copiedState === 'emails' ? <Check size={14} /> : <Copy size={14} />}
+              {copiedState === 'emails' ? 'Emails Copied!' : `Copy All Emails (${uniqueEmails.length})`}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => copyText(`Subject: ${emailSubject}\n\n${formatMessageForLead('Early Access Member')}`, 'template')}
+              className="admin-btn admin-btn--ghost admin-btn--sm"
+            >
+              {copiedState === 'template' ? <Check size={14} /> : <Copy size={14} />}
+              {copiedState === 'template' ? 'Template Copied!' : 'Copy Email Template'}
+            </button>
+
+            <button
+              type="button"
+              onClick={exportWaitlistCsv}
+              disabled={allLeads.length === 0}
+              className="admin-btn admin-btn--ghost admin-btn--sm"
+            >
+              <Download size={14} /> Export CSV ({allLeads.length})
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* Preserved Early Access People Table */}
+      <div className="admin-panel">
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', flexWrap: 'wrap', marginBottom: '14px' }}>
+          <div>
+            <h3 style={{ margin: 0, fontSize: '16px', color: '#ffffff' }}>
+              Early Access Members ({filteredLeads.length})
+            </h3>
+            <p style={{ margin: '4px 0 0', fontSize: '12.5px', color: '#a0beb0' }}>
+              All Early Access registrations safely preserved in Firebase <code>waitlist</code> collection.
+            </p>
+          </div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+            <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
+              <Search size={14} style={{ position: 'absolute', left: '10px', color: '#9ab4a6' }} />
+              <input
+                type="text"
+                value={searchTerm}
+                onChange={(e) => setSearchTerm(e.target.value)}
+                placeholder="Search name, email, phone..."
+                style={{
+                  padding: '7px 10px 7px 30px',
+                  borderRadius: '8px',
+                  border: '1px solid rgba(16,185,129,0.25)',
+                  background: '#051710',
+                  color: '#fff',
+                  fontSize: '12.5px',
+                }}
+              />
+            </div>
+            <button type="button" onClick={loadWaitlist} disabled={leadsLoading} className="admin-btn admin-btn--ghost admin-btn--sm">
+              <RefreshCw size={13} /> Refresh
+            </button>
+          </div>
+        </div>
+
+        {loadError && (
+          <div role="alert" style={{ background: 'rgba(220,38,38,0.14)', border: '1px solid rgba(220,38,38,0.35)', color: '#fca5a5', padding: '10px 14px', borderRadius: '8px', marginBottom: '12px', fontSize: '12.5px' }}>
+            {loadError}
+          </div>
+        )}
+
+        {filteredLeads.length === 0 ? (
           <p style={{ margin: 0, fontSize: '13px', color: '#a0beb0' }}>
-            {leadsLoading ? 'Loading Firestore waitlist...' : 'No Firestore waitlist leads recorded yet.'}
+            {leadsLoading ? 'Loading Early Access members from Firebase...' : 'No Early Access members found.'}
           </p>
         ) : (
           <div style={{ overflowX: 'auto' }}>
@@ -221,29 +399,63 @@ export default function CampaignManager() {
               <thead>
                 <tr style={{ borderBottom: '1px solid rgba(16, 185, 129, 0.2)', textAlign: 'left', color: '#e8c872' }}>
                   <th style={{ padding: '8px' }}>Name</th>
-                  <th style={{ padding: '8px' }}>WhatsApp</th>
                   <th style={{ padding: '8px' }}>Email</th>
-                  <th style={{ padding: '8px' }}>Phase</th>
-                  <th style={{ padding: '8px' }}>Source / UTM</th>
+                  <th style={{ padding: '8px' }}>WhatsApp</th>
+                  <th style={{ padding: '8px' }}>Source</th>
+                  <th style={{ padding: '8px', textAlign: 'right' }}>Send Thank-You</th>
                 </tr>
               </thead>
               <tbody>
-                {waitlistLeads.slice(0, 50).map((lead) => (
-                  <tr key={lead.id} style={{ borderBottom: '1px solid rgba(16, 185, 129, 0.1)' }}>
-                    <td style={{ padding: '8px' }}>{lead.name || '-'}</td>
-                    <td style={{ padding: '8px' }}>{lead.whatsapp || '-'}</td>
-                    <td style={{ padding: '8px' }}>{lead.email}</td>
-                    <td style={{ padding: '8px' }}>{lead.phaseId || 'curiosity'}</td>
-                    <td style={{ padding: '8px' }}>{lead.utm_source || lead.source || 'direct'}</td>
-                  </tr>
-                ))}
+                {filteredLeads.map((lead) => {
+                  const waDigits = cleanPhoneForWa(lead.whatsapp)
+                  const personalBody = formatMessageForLead(lead.name || 'Valued Member')
+                  const mailHref = lead.email
+                    ? `mailto:${encodeURIComponent(lead.email)}?subject=${encodeURIComponent(
+                        emailSubject
+                      )}&body=${encodeURIComponent(personalBody)}`
+                    : null
+                  const waHref =
+                    waDigits.length >= 10
+                      ? `https://wa.me/${waDigits}?text=${encodeURIComponent(personalBody)}`
+                      : null
+
+                  return (
+                    <tr key={lead.id} style={{ borderBottom: '1px solid rgba(16, 185, 129, 0.1)' }}>
+                      <td style={{ padding: '8px', fontWeight: 600 }}>{lead.name || '—'}</td>
+                      <td style={{ padding: '8px' }}>{lead.email || '—'}</td>
+                      <td style={{ padding: '8px' }}>{lead.whatsapp || '—'}</td>
+                      <td style={{ padding: '8px', color: '#a0beb0' }}>{lead.utm_source || lead.source || 'direct'}</td>
+                      <td style={{ padding: '8px', textAlign: 'right', whiteSpace: 'nowrap' }}>
+                        <div style={{ display: 'inline-flex', gap: '6px' }}>
+                          {mailHref && (
+                            <a
+                              href={mailHref}
+                              className="admin-btn admin-btn--ghost admin-btn--sm"
+                              style={{ textDecoration: 'none' }}
+                              title={`Email ${lead.email}`}
+                            >
+                              <Mail size={12} /> Email
+                            </a>
+                          )}
+                          {waHref && (
+                            <a
+                              href={waHref}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="admin-btn admin-btn--gold admin-btn--sm"
+                              style={{ textDecoration: 'none' }}
+                              title={`WhatsApp ${lead.whatsapp}`}
+                            >
+                              <MessageCircle size={12} /> WhatsApp
+                            </a>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  )
+                })}
               </tbody>
             </table>
-            {waitlistLeads.length > 50 && (
-              <p style={{ margin: '10px 0 0', fontSize: '12px', color: '#a0beb0' }}>
-                Showing latest 50 of {waitlistLeads.length} leads — export CSV for the full list.
-              </p>
-            )}
           </div>
         )}
       </div>

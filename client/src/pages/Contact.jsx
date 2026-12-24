@@ -1,5 +1,6 @@
 import React, { useState } from 'react'
 import { Link } from 'react-router-dom'
+import { Phone, Mail, MessageCircle } from 'lucide-react'
 import { db } from '../firebase'
 import { collection, addDoc, serverTimestamp } from 'firebase/firestore'
 import SEO from '../components/SEO'
@@ -34,8 +35,8 @@ export default function Contact() {
     <div className="contact-page">
       <SEO 
         title="Contact Us | Wholesale, Retail & Export Enquiries"
-        description="Get in touch with Protect Life Sciences FZE LLC. Contact our offices in Dubai/UAE and India. Send business proposals, wholesale, and export enquiries."
-        keywords="contact protect life sciences, wholesale gummies enquiries, export health supplements, dubai office contact"
+        description="Get in touch with Protect Life Sciences. Contact our India sales team for retail, wholesale, and export enquiries."
+        keywords="contact protect life sciences, wholesale gummies enquiries, export health supplements, protect gummies contact"
       />
       <section className="pg-page-hero">
         <div className="container">
@@ -50,15 +51,9 @@ export default function Contact() {
         <div className="contact-info">
           <h2>Reach Us Directly</h2>
           <div className="contact-detail">
-            <h4>🇦🇪 UAE Office</h4>
-            <p>Protect Life Sciences FZE LLC</p>
-            <p>Sharjah, United Arab Emirates</p>
-            <p>📞 +971 567 464 623</p>
-          </div>
-          <div className="contact-detail">
-            <h4>🇮🇳 India Sales</h4>
-            <p>📞 +91 7385060011</p>
-            <p>✉️ sales@protectgummies.com</p>
+            <h4>India Sales Desk</h4>
+            <p className="contact-row-icon"><Phone size={14} aria-hidden="true" /> <span>+91 7385060011</span></p>
+            <p className="contact-row-icon"><Mail size={14} aria-hidden="true" /> <span>sales@protectgummies.com</span></p>
           </div>
           <div className="contact-detail">
             <h4>Business Hours</h4>
@@ -70,9 +65,10 @@ export default function Contact() {
             target="_blank"
             rel="noopener noreferrer"
             className="btn btn-gold"
-            style={{ marginTop: '20px', display: 'inline-flex', gap: '8px' }}
+            style={{ marginTop: '20px', display: 'inline-flex', alignItems: 'center', gap: '8px' }}
           >
-            💬 WhatsApp Us Directly
+            <MessageCircle size={15} aria-hidden="true" />
+            <span>WhatsApp Us Directly</span>
           </a>
         </div>
 

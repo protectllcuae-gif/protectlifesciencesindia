@@ -159,7 +159,7 @@ export default function ProductManager({ onOpenBrochure } = {}) {
     setError('')
     setSyncNotice('')
     try {
-      const priceBySlug = new Map(seedProducts.map((item) => [item.slug, item.price]))
+      const seedBySlug = new Map(seedProducts.map((item) => [item.slug, item]))
       let updatedCount = 0
 
       if (products.length === 0) {
@@ -169,10 +169,23 @@ export default function ProductManager({ onOpenBrochure } = {}) {
         }
       } else {
         for (const existing of products) {
-          const targetPrice = priceBySlug.get(existing.slug)
+          const seedItem = seedBySlug.get(existing.slug)
           const updates = {}
-          if (typeof targetPrice === 'number' && existing.price !== targetPrice) {
-            updates.price = targetPrice
+          if (seedItem) {
+            if (typeof seedItem.price === 'number' && existing.price !== seedItem.price) {
+              updates.price = seedItem.price
+            }
+            if (seedItem.image_url && existing.image_url !== seedItem.image_url) {
+              updates.image_url = seedItem.image_url
+            }
+            const existingGallery = Array.isArray(existing.image_urls) ? existing.image_urls : []
+            if (
+              Array.isArray(seedItem.image_urls) &&
+              seedItem.image_urls.length > 0 &&
+              existingGallery[0] !== seedItem.image_urls[0]
+            ) {
+              updates.image_urls = seedItem.image_urls
+            }
           }
           if (typeof existing.stock !== 'number' || Number.isNaN(existing.stock)) {
             updates.stock = DEFAULT_INITIAL_STOCK
@@ -190,11 +203,11 @@ export default function ProductManager({ onOpenBrochure } = {}) {
       await fetchProducts()
       setSyncNotice(
         updatedCount > 0
-          ? `Updated ${updatedCount} product prices in Firestore.`
-          : 'All Firestore product prices are already up to date.'
+          ? `Synced ${updatedCount} product(s) (MRP, images & stock) in Firestore.`
+          : 'All Firestore products (prices & images) are already up to date.'
       )
     } catch (err) {
-      setError(err?.message || 'Failed to sync MRP prices to Firestore.')
+      setError(err?.message || 'Failed to sync catalog changes to Firestore.')
     } finally {
       setSyncingPrices(false)
     }
@@ -209,7 +222,7 @@ export default function ProductManager({ onOpenBrochure } = {}) {
           onClick={handleSyncCatalogPrices}
           disabled={syncingPrices || loading}
         >
-          {syncingPrices ? 'Syncing MRP...' : '↻ Sync Updated MRP Prices'}
+          {syncingPrices ? 'Syncing Catalog...' : '↻ Sync Updated Catalog (MRP & Images)'}
         </button>
         {onOpenBrochure && (
           <button type="button" className="admin-btn admin-btn--ghost" onClick={onOpenBrochure}>
