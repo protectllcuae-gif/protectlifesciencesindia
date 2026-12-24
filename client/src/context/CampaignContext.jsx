@@ -199,6 +199,10 @@ export function getAutoPhaseByDate(now = new Date()) {
 const CampaignContext = createContext(null)
 
 const isTestEnv = Boolean(import.meta.env?.VITEST || import.meta.env?.MODE === 'test')
+const ENV_DEFAULT_GATE =
+  String(import.meta.env?.VITE_DEFAULT_LAUNCH_GATE || '').trim().toLowerCase() === 'live'
+    ? 'live'
+    : 'early_access'
 const DEFAULT_CAMPAIGN_PHASE = 'live'
 const LOCAL_PREVIEW_FLAG_KEY = 'pls_campaign_local_preview'
 const LAUNCH_GATE_CACHE_KEY = 'pls_launch_gate_mode_cache'
@@ -213,7 +217,7 @@ export function CampaignProvider({ children }) {
     } catch {
       // ignore
     }
-    return 'early_access'
+    return ENV_DEFAULT_GATE
   })
   const [isLocalPreview, setIsLocalPreview] = useState(() => {
     if (!isTestEnv) return false
@@ -225,7 +229,7 @@ export function CampaignProvider({ children }) {
   })
   const [phaseId, setPhaseIdState] = useState(() => {
     if (!isTestEnv) {
-      let cachedGate = 'early_access'
+      let cachedGate = ENV_DEFAULT_GATE
       try {
         const c = sessionStorage.getItem(LAUNCH_GATE_CACHE_KEY)
         if (c === 'early_access' || c === 'live') cachedGate = c

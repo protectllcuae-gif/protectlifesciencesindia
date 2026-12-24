@@ -139,9 +139,41 @@ export default function App() {
   }
 
   const isAdminPage = location.pathname.toLowerCase().includes('admin')
+  const isStagingEnv = String(import.meta.env?.VITE_APP_ENV || '').trim().toLowerCase() === 'staging'
+
+  useEffect(() => {
+    if (!isStagingEnv || typeof document === 'undefined') return
+    let meta = document.querySelector('meta[name="robots"]')
+    if (!meta) {
+      meta = document.createElement('meta')
+      meta.name = 'robots'
+      document.head.appendChild(meta)
+    }
+    meta.content = 'noindex, nofollow'
+  }, [isStagingEnv])
 
   return (
     <div className={`app-shell ${isHomePage ? 'home-page' : ''} ${isAdminPage ? 'admin-page-shell' : ''}`}>
+      {isStagingEnv && (
+        <div
+          role="status"
+          style={{
+            background: '#78350f',
+            color: '#fef3c7',
+            textAlign: 'center',
+            padding: '6px 12px',
+            fontSize: '11.5px',
+            fontWeight: 700,
+            letterSpacing: '0.06em',
+            textTransform: 'uppercase',
+            borderBottom: '1px solid rgba(251, 191, 36, 0.45)',
+            position: 'relative',
+            zIndex: 1200,
+          }}
+        >
+          STAGING / TESTING ENVIRONMENT &bull; Sandbox Logistics &amp; Isolated Test Database (No Real Orders)
+        </div>
+      )}
       {/* Premium Header Component */}
       {!isAdminPage && <Navbar cart={cart} currentUser={currentUser} userRole={userRole} />}
 
