@@ -13,6 +13,7 @@ import {
 } from 'lucide-react'
 import WellnessGoalsAndStories from '../components/WellnessGoalsAndStories'
 import BestSellerShowcase from '../components/BestSellerShowcase'
+import EarlyAccessSection from '../components/EarlyAccessSection'
 import { useProducts } from '../context/ProductContext'
 import { useCampaign } from '../context/CampaignContext'
 import { resolveBundleProducts, seedBundles } from '../bundles-catalog'
@@ -64,7 +65,8 @@ export default function Home() {
   const sakuraContainerRef = useRef(null)
   const { addToCart } = useOutletContext() || {}
   const { products: contextProducts, bundles: contextBundles, loading } = useProducts()
-  const { verifyAndRegisterLead } = useCampaign()
+  const { activePhase, verifyAndRegisterLead } = useCampaign()
+  const isEarlyAccessOpen = !activePhase.allowPurchase || activePhase.showEarlyRegistration
 
   useEffect(() => {
     const container = sakuraContainerRef.current
@@ -191,14 +193,29 @@ export default function Home() {
                 Thoughtfully formulated gummy supplements that fit seamlessly into your everyday routine. Great taste, convenient nutrition and a smarter way to supplement.
               </p>
               <div className="hero-d2c__actions">
-                <Link to="/shop" className="hero-d2c__btn-primary">
-                  <span>Shop the Collection</span>
-                  <ArrowRight size={16} aria-hidden="true" />
-                </Link>
-                <a href="#highValueBundles" className="hero-d2c__btn-secondary">
-                  <ShoppingBag size={15} aria-hidden="true" />
-                  <span>Shop Bundles &amp; Save</span>
-                </a>
+                {isEarlyAccessOpen ? (
+                  <>
+                    <a href="#early-access" className="hero-d2c__btn-primary">
+                      <span>Join Early Access (Dec 25)</span>
+                      <ArrowRight size={16} aria-hidden="true" />
+                    </a>
+                    <Link to="/shop" className="hero-d2c__btn-secondary">
+                      <ShoppingBag size={15} aria-hidden="true" />
+                      <span>Preview Collection</span>
+                    </Link>
+                  </>
+                ) : (
+                  <>
+                    <Link to="/shop" className="hero-d2c__btn-primary">
+                      <span>Shop the Collection</span>
+                      <ArrowRight size={16} aria-hidden="true" />
+                    </Link>
+                    <a href="#highValueBundles" className="hero-d2c__btn-secondary">
+                      <ShoppingBag size={15} aria-hidden="true" />
+                      <span>Shop Bundles &amp; Save</span>
+                    </a>
+                  </>
+                )}
               </div>
             </div>
           </div>
@@ -233,6 +250,8 @@ export default function Home() {
           </div>
         </div>
       </section>
+
+      {isEarlyAccessOpen && <EarlyAccessSection source="home_early_access" />}
 
       <WellnessGoalsAndStories />
 
@@ -348,7 +367,7 @@ export default function Home() {
                         </span>
                         <strong className="bundle-card__price">₹{displayPrice.toLocaleString('en-IN')}</strong>
                       </div>
-                      {addToCart && resolvedItems.length > 0 ? (
+                      {activePhase.allowPurchase && addToCart && resolvedItems.length > 0 ? (
                         <button
                           type="button"
                           disabled={!bundleInStock}

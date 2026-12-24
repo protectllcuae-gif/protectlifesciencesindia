@@ -2,6 +2,7 @@ import React from 'react'
 import { Link, useOutletContext } from 'react-router-dom'
 import { Trash2 } from 'lucide-react'
 import { useCampaign } from '../context/CampaignContext'
+import EarlyAccessSection from '../components/EarlyAccessSection'
 import { useProducts } from '../context/ProductContext'
 import { DEFAULT_INITIAL_STOCK, normalizeStock } from '../utils/inventory'
 
@@ -13,18 +14,18 @@ export default function Cart() {
   if (!activePhase.allowPurchase) {
     return (
       <section className="dashboard-page">
-        <div className="dashboard-card" style={{ textAlign: 'center', padding: '60px 40px', background: '#080d18', color: '#faf7f0', border: '1px solid rgba(201,168,76,0.4)' }}>
-          <div style={{ fontSize: '44px', marginBottom: '12px' }}>🔒</div>
-          <p style={{ color: '#e8c872', fontSize: '12px', fontWeight: 700, letterSpacing: '0.12em', textTransform: 'uppercase' }}>
-            {activePhase.badge}
-          </p>
-          <h1 style={{ color: '#fff', marginTop: '8px' }}>Cart Unlocks Dec 25</h1>
-          <p style={{ marginTop: '12px', color: 'rgba(250,247,240,0.8)', maxWidth: '440px', marginInline: 'auto' }}>
-            Purchasing is locked during our pre-launch campaign. Join the VIP list to get notified first when checkout goes live.
-          </p>
-          <Link to="/" className="btn btn-gold" style={{ marginTop: '24px', display: 'inline-block' }}>
-            Join VIP Early Access →
-          </Link>
+        <div className="container" style={{ paddingTop: '24px', paddingBottom: '48px' }}>
+          <EarlyAccessSection
+            compact
+            title="Shopping & Checkout Open December 25"
+            subtitle="Ordering unlocks on December 25. Register for Early Access below to receive your launch discount the moment checkout goes live."
+            source="cart_early_access"
+          />
+          <div style={{ textAlign: 'center', marginTop: '14px' }}>
+            <Link to="/shop" className="btn btn-outline-dark">
+              ← Explore Products
+            </Link>
+          </div>
         </div>
       </section>
     )

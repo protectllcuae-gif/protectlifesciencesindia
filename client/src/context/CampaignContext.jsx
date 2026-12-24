@@ -174,6 +174,18 @@ export const CAMPAIGN_PHASES = [
   },
 ]
 
+export const LAUNCH_UNLOCK_ISO = '2026-12-25T00:00:00+05:30'
+
+export function getAutoLaunchGatePhase(now = new Date()) {
+  return now.getTime() < Date.parse(LAUNCH_UNLOCK_ISO) ? 'intent' : 'live'
+}
+
+export function resolveLaunchGatePhase(gateMode = 'auto', now = new Date()) {
+  if (gateMode === 'early_access') return 'intent'
+  if (gateMode === 'live') return 'live'
+  return getAutoLaunchGatePhase(now)
+}
+
 export function getAutoPhaseByDate(now = new Date()) {
   const istMs = now.getTime() + (now.getTimezoneOffset() + 330) * 60_000
   const istDate = new Date(istMs)
@@ -196,9 +208,20 @@ const CampaignContext = createContext(null)
 const isTestEnv = Boolean(import.meta.env?.VITEST || import.meta.env?.MODE === 'test')
 const DEFAULT_CAMPAIGN_PHASE = 'live'
 const LOCAL_PREVIEW_FLAG_KEY = 'pls_campaign_local_preview'
+const LAUNCH_GATE_CACHE_KEY = 'pls_launch_gate_mode_cache'
 
 export function CampaignProvider({ children }) {
   const [mode, setMode] = useState('manual') // 'auto' | 'manual'
+  const [launchGateMode, setLaunchGateModeState] = useState(() => {
+    if (isTestEnv) return 'live'
+    try {
+      const cached = sessionStorage.getItem(LAUNCH_GATE_CACHE_KEY)
+      if (cached === 'auto' || cached === 'early_access' || cached === 'live') return cached
+    } catch {
+      // ignore
+    }
+    return 'auto'
+  })
   const [isLocalPreview, setIsLocalPreview] = useState(() => {
     if (!isTestEnv) return false
     try {
@@ -208,7 +231,16 @@ export function CampaignProvider({ children }) {
     }
   })
   const [phaseId, setPhaseIdState] = useState(() => {
-    if (!isTestEnv) return 'live'
+    if (!isTestEnv) {
+      let cachedGate = 'auto'
+      try {
+        const c = sessionStorage.getItem(LAUNCH_GATE_CACHE_KEY)
+        if (c === 'auto' || c === 'early_access' || c === 'live') cachedGate = c
+      } catch {
+        // ignore
+      }
+      return resolveLaunchGatePhase(cachedGate)
+    }
     try {
       return localStorage.getItem('pls_demo_phase') || DEFAULT_CAMPAIGN_PHASE
     } catch {
@@ -241,21 +273,75 @@ export function CampaignProvider({ children }) {
     }
   })
 
-  // Campaign mode removed for live storefront — always stay in evergreen live mode outside unit tests
+  // Sync Admin launch gate override from Firestore (defaults to 'auto': Early Access until Dec 25 00:00 IST, then Live)
   useEffect(() => {
-    if (!isTestEnv) {
+    if (isTestEnv) return undefined
+    let active = true
+    ;(async () => {
       try {
-        localStorage.removeItem('pls_demo_phase')
-        sessionStorage.removeItem(LOCAL_PREVIEW_FLAG_KEY)
-        sessionStorage.removeItem('pls_campaign_settings_cache')
+        const [{ db }, { doc, getDoc }] = await Promise.all([
+          import('../firebase'),
+          import('firebase/firestore'),
+        ])
+        const snap = await getDoc(doc(db, 'settings', 'launchGate'))
+        if (!active) return
+        if (snap?.exists?.()) {
+          const savedMode = snap.data()?.launchMode
+          if (savedMode === 'auto' || savedMode === 'early_access' || savedMode === 'live') {
+            setLaunchGateModeState(savedMode)
+            setPhaseIdState(resolveLaunchGatePhase(savedMode))
+            try {
+              sessionStorage.setItem(LAUNCH_GATE_CACHE_KEY, savedMode)
+            } catch {
+              // ignore
+            }
+          }
+        }
       } catch {
-        // ignore storage failures
+        // default 'auto' stays active if Firestore settings doc does not exist yet
       }
-      setPhaseIdState('live')
-      return undefined
+    })()
+    return () => {
+      active = false
     }
-    return undefined
   }, [])
+
+  // Auto-unlock smoothly at 2026-12-25 00:00 IST without requiring a page reload
+  useEffect(() => {
+    if (isTestEnv || launchGateMode !== 'auto') return undefined
+    const tick = () => {
+      const next = resolveLaunchGatePhase('auto')
+      setPhaseIdState((prev) => (prev === next ? prev : next))
+    }
+    tick()
+    const id = setInterval(tick, 15_000)
+    return () => clearInterval(id)
+  }, [launchGateMode])
+
+  const setLaunchGateMode = async (nextGateMode) => {
+    const valid = nextGateMode === 'early_access' || nextGateMode === 'live' ? nextGateMode : 'auto'
+    setLaunchGateModeState(valid)
+    setPhaseIdState(resolveLaunchGatePhase(valid))
+    try {
+      sessionStorage.setItem(LAUNCH_GATE_CACHE_KEY, valid)
+    } catch {
+      // ignore
+    }
+    if (isTestEnv) return
+    const [{ db }, { doc, setDoc }] = await Promise.all([
+      import('../firebase'),
+      import('firebase/firestore'),
+    ])
+    await setDoc(
+      doc(db, 'settings', 'launchGate'),
+      {
+        launchMode: valid,
+        unlockIso: LAUNCH_UNLOCK_ISO,
+        updatedAt: new Date().toISOString(),
+      },
+      { merge: true }
+    )
+  }
 
   useEffect(() => {
     try {
@@ -534,6 +620,8 @@ export function CampaignProvider({ children }) {
       value={{
         phases: CAMPAIGN_PHASES,
         mode,
+        launchGateMode,
+        setLaunchGateMode,
         phaseId,
         setPhaseId,
         previewPhaseId,
@@ -561,6 +649,8 @@ export function useCampaign() {
     return {
       phases: CAMPAIGN_PHASES,
       mode: 'manual',
+      launchGateMode: 'live',
+      setLaunchGateMode: async () => {},
       phaseId: 'live',
       setPhaseId: () => {},
       previewPhaseId: () => {},

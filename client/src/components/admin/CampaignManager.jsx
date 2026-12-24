@@ -18,8 +18,10 @@ function cleanPhoneForWa(raw) {
 }
 
 export default function CampaignManager() {
-  const { registeredEmails, registeredLeads } = useCampaign()
+  const { registeredEmails, registeredLeads, launchGateMode, setLaunchGateMode, activePhase } = useCampaign()
   const [waitlistLeads, setWaitlistLeads] = useState([])
+  const [gateSaving, setGateSaving] = useState(false)
+  const [gateNotice, setGateNotice] = useState('')
   const [leadsLoading, setLeadsLoading] = useState(true)
   const [loadError, setLoadError] = useState('')
   const [searchTerm, setSearchTerm] = useState('')
@@ -191,8 +193,69 @@ export default function CampaignManager() {
         )}&body=${encodeURIComponent(formatMessageForLead('Early Access Member'))}`
       : '#'
 
+  const handleGateChange = async (nextMode) => {
+    setGateSaving(true)
+    setGateNotice('')
+    try {
+      await setLaunchGateMode(nextMode)
+      const labelMap = {
+        auto: 'Auto Mode active — Early Access today, automatically unlocks Checkout at Dec 25 · 12:00 AM IST.',
+        early_access: 'Checkout locked — storefront is in Early Access mode (payments hidden).',
+        live: 'Store is OPEN — Checkout & payments are live immediately.',
+      }
+      setGateNotice(labelMap[nextMode] || 'Launch mode updated.')
+    } catch (err) {
+      setGateNotice(err?.message || 'Could not save launch mode.')
+    } finally {
+      setGateSaving(false)
+    }
+  }
+
   return (
     <div>
+      <div
+        className="admin-panel"
+        style={{
+          marginBottom: '20px',
+          border: '1px solid rgba(201, 168, 76, 0.35)',
+          background: 'rgba(9, 40, 29, 0.9)',
+        }}
+      >
+        <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: '12px', marginBottom: '12px' }}>
+          <div>
+            <h3 style={{ margin: 0, color: '#e8c872', fontSize: '15px' }}>Store Checkout &amp; Early Access Control</h3>
+            <p style={{ margin: '4px 0 0', fontSize: '12.5px', color: '#c8dad0' }}>
+              Current Status:{' '}
+              <strong style={{ color: activePhase?.allowPurchase ? '#6ee7b7' : '#fde68a' }}>
+                {activePhase?.allowPurchase ? 'OPEN FOR ORDERS (Checkout Live)' : 'EARLY ACCESS MODE (Payments Hidden Until Dec 25)'}
+              </strong>
+            </p>
+          </div>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
+            {[
+              { id: 'auto', label: 'Auto (Opens Dec 25 · 12 AM)' },
+              { id: 'early_access', label: 'Lock Checkout (Early Access)' },
+              { id: 'live', label: 'Open Store Now' },
+            ].map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                disabled={gateSaving}
+                onClick={() => handleGateChange(opt.id)}
+                className={`admin-btn admin-btn--sm ${launchGateMode === opt.id ? 'admin-btn--gold' : 'admin-btn--ghost'}`}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+        </div>
+        {gateNotice && (
+          <div role="status" style={{ fontSize: '12.5px', color: '#a7f3d0', marginTop: '6px' }}>
+            {gateNotice}
+          </div>
+        )}
+      </div>
+
       <div className="admin-stats-grid">
         <div className="admin-stat-card" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
           <div>
