@@ -20,7 +20,8 @@ const firebaseConfig = {
   measurementId: import.meta.env.VITE_FIREBASE_MEASUREMENT_ID,
 }
 
-const missingKeys = Object.entries(firebaseConfig).filter(([, value]) => !value).map(([key]) => key)
+const requiredKeys = ['apiKey', 'authDomain', 'projectId', 'storageBucket', 'messagingSenderId', 'appId']
+const missingKeys = requiredKeys.filter((key) => !firebaseConfig[key])
 if (missingKeys.length > 0) {
   throw new Error(
     `Missing Firebase environment variables: ${missingKeys.join(', ')}. ` +
