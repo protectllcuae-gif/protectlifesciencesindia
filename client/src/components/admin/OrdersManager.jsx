@@ -55,6 +55,16 @@ export default function OrdersManager({ orders, loading, onRefresh }) {
   const [bigshipTrackMap, setBigshipTrackMap] = useState({})
   const [bigshipBusyId, setBigshipBusyId] = useState(null)
   const [bigshipNotice, setBigshipNotice] = useState('')
+  const [orderFeedbackMap, setOrderFeedbackMap] = useState({})
+
+  const setOrderFeedback = (orderId, type, text) => {
+    setOrderFeedbackMap((prev) => ({ ...prev, [orderId]: { type, text } }))
+    if (type === 'error') {
+      setActionError(text)
+    } else {
+      setBigshipNotice(text)
+    }
+  }
 
   const getAdminAuthHeaders = async () => {
     const headers = { 'Content-Type': 'application/json' }
@@ -88,6 +98,7 @@ export default function OrdersManager({ orders, loading, onRefresh }) {
     setBigshipBusyId(ord.id)
     setActionError('')
     setBigshipNotice('')
+    setOrderFeedbackMap((prev) => ({ ...prev, [ord.id]: null }))
     try {
       const headers = await getAdminAuthHeaders()
       const res = await fetch('/api/bigship/orders/ship', {
@@ -100,7 +111,19 @@ export default function OrdersManager({ orders, loading, onRefresh }) {
       })
       const data = await res.json().catch(() => ({}))
       if (!res.ok || !data.ok) {
-        throw new Error(data.error || 'Failed to book shipment with Bigship.')
+        // If Draft succeeded but Manifest failed on courier, preserve draft & show courier selector inline
+        if (data.customGlobalOrderId) {
+          await updateDoc(doc(db, 'orders', ord.id), {
+            bigshipOrderId: data.customGlobalOrderId,
+            updatedAt: new Date().toISOString(),
+          }).catch(() => {})
+          if (Array.isArray(data.rates) && data.rates.length > 0) {
+            setBigshipRatesMap((prev) => ({ ...prev, [ord.id]: data.rates }))
+            setBigshipSelectedCourier((prev) => ({ ...prev, [ord.id]: String(data.rates[0].courierId) }))
+          }
+          if (onRefresh) await onRefresh()
+        }
+        throw new Error(data.error || `Failed to book shipment with Bigship (HTTP ${res.status}).`)
       }
       await updateAdminOrderWithInventory(
         ord,
@@ -115,12 +138,14 @@ export default function OrdersManager({ orders, loading, onRefresh }) {
         },
         catalogProducts
       )
-      setBigshipNotice(
-        `Shipped #${ord.id.slice(-8).toUpperCase()} via ${data.courierName} (AWB: ${data.awbAssigned || data.customGlobalOrderId})`
+      setOrderFeedback(
+        ord.id,
+        'success',
+        `Shipped via ${data.courierName} • Bigship ID: ${data.customGlobalOrderId} • AWB: ${data.awbAssigned || data.customGlobalOrderId}`
       )
       if (onRefresh) await onRefresh()
     } catch (err) {
-      setActionError(err?.message || 'Bigship shipment booking failed.')
+      setOrderFeedback(ord.id, 'error', err?.message || 'Bigship shipment booking failed.')
     } finally {
       setBigshipBusyId(null)
     }
@@ -130,6 +155,7 @@ export default function OrdersManager({ orders, loading, onRefresh }) {
     setBigshipBusyId(ord.id)
     setActionError('')
     setBigshipNotice('')
+    setOrderFeedbackMap((prev) => ({ ...prev, [ord.id]: null }))
     try {
       const headers = await getAdminAuthHeaders()
       const res = await fetch('/api/bigship/orders/create', {
@@ -139,7 +165,7 @@ export default function OrdersManager({ orders, loading, onRefresh }) {
       })
       const data = await res.json().catch(() => ({}))
       if (!res.ok || !data.ok) {
-        throw new Error(data.error || 'Failed to create draft order in Bigship.')
+        throw new Error(data.error || `Failed to create draft order in Bigship (HTTP ${res.status}).`)
       }
       await updateDoc(doc(db, 'orders', ord.id), {
         bigshipOrderId: data.customGlobalOrderId,
@@ -150,10 +176,14 @@ export default function OrdersManager({ orders, loading, onRefresh }) {
       if (rates[0]?.courierId) {
         setBigshipSelectedCourier((prev) => ({ ...prev, [ord.id]: String(rates[0].courierId) }))
       }
-      setBigshipNotice(`Draft created in Bigship (${data.customGlobalOrderId}). Select a courier below to assign AWB.`)
+      setOrderFeedback(
+        ord.id,
+        'success',
+        `Draft created in Bigship (${data.customGlobalOrderId}) • ${rates.length} couriers available. Select one below and tap Assign AWB Now.`
+      )
       if (onRefresh) await onRefresh()
     } catch (err) {
-      setActionError(err?.message || 'Bigship quote failed.')
+      setOrderFeedback(ord.id, 'error', err?.message || 'Bigship quote failed.')
     } finally {
       setBigshipBusyId(null)
     }
@@ -165,6 +195,7 @@ export default function OrdersManager({ orders, loading, onRefresh }) {
     if (!bId || !cid) return
     setBigshipBusyId(ord.id)
     setActionError('')
+    setOrderFeedbackMap((prev) => ({ ...prev, [ord.id]: null }))
     try {
       const headers = await getAdminAuthHeaders()
       const res = await fetch('/api/bigship/orders/manifest', {
@@ -174,7 +205,7 @@ export default function OrdersManager({ orders, loading, onRefresh }) {
       })
       const data = await res.json().catch(() => ({}))
       if (!res.ok || !data.ok) {
-        throw new Error(data.error || 'Failed to assign AWB via Bigship.')
+        throw new Error(data.error || `Failed to assign AWB via Bigship (HTTP ${res.status}).`)
       }
       const chosen = (bigshipRatesMap[ord.id] || []).find((r) => String(r.courierId) === String(cid))
       await updateAdminOrderWithInventory(
@@ -190,10 +221,10 @@ export default function OrdersManager({ orders, loading, onRefresh }) {
         },
         catalogProducts
       )
-      setBigshipNotice(`AWB assigned for #${ord.id.slice(-8).toUpperCase()}: ${data.awbAssigned || bId}`)
+      setOrderFeedback(ord.id, 'success', `AWB assigned (${chosen?.courierName || 'Bigship'}): ${data.awbAssigned || bId}`)
       if (onRefresh) await onRefresh()
     } catch (err) {
-      setActionError(err?.message || 'Manifest failed.')
+      setOrderFeedback(ord.id, 'error', err?.message || 'Manifest failed.')
     } finally {
       setBigshipBusyId(null)
     }
@@ -202,6 +233,7 @@ export default function OrdersManager({ orders, loading, onRefresh }) {
   const handleBigshipTrack = async (ord) => {
     setBigshipBusyId(ord.id)
     setActionError('')
+    setOrderFeedbackMap((prev) => ({ ...prev, [ord.id]: null }))
     try {
       const qs = new URLSearchParams()
       if (ord.bigshipOrderId) qs.set('customGlobalOrderId', ord.bigshipOrderId)
@@ -214,7 +246,7 @@ export default function OrdersManager({ orders, loading, onRefresh }) {
       }
       setBigshipTrackMap((prev) => ({ ...prev, [ord.id]: data.tracking }))
     } catch (err) {
-      setActionError(err?.message || 'Bigship tracking unavailable.')
+      setOrderFeedback(ord.id, 'error', err?.message || 'Bigship tracking unavailable.')
     } finally {
       setBigshipBusyId(null)
     }
@@ -236,7 +268,7 @@ export default function OrdersManager({ orders, loading, onRefresh }) {
       }
       window.open(data.url, '_blank', 'noopener,noreferrer')
     } catch (err) {
-      setActionError(err?.message || 'Failed to download Bigship document.')
+      setOrderFeedback(ord.id, 'error', err?.message || 'Failed to download Bigship document.')
     } finally {
       setBigshipBusyId(null)
     }
@@ -262,10 +294,10 @@ export default function OrdersManager({ orders, loading, onRefresh }) {
         bigshipCancelledAt: new Date().toISOString(),
         updatedAt: new Date().toISOString(),
       })
-      setBigshipNotice(`Cancelled Bigship order ${ord.bigshipOrderId}.`)
+      setOrderFeedback(ord.id, 'success', `Cancelled Bigship order ${ord.bigshipOrderId}.`)
       if (onRefresh) await onRefresh()
     } catch (err) {
-      setActionError(err?.message || 'Bigship cancellation failed.')
+      setOrderFeedback(ord.id, 'error', err?.message || 'Bigship cancellation failed.')
     } finally {
       setBigshipBusyId(null)
     }
@@ -449,6 +481,23 @@ export default function OrdersManager({ orders, loading, onRefresh }) {
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
             <PackageCheck size={16} color="#e8c872" />
             <strong>Bigship Direct Logistics:</strong>
+            {bigshipStatus.mode && (
+              <span
+                style={{
+                  fontSize: '10px',
+                  fontWeight: 800,
+                  letterSpacing: '0.06em',
+                  textTransform: 'uppercase',
+                  padding: '2px 7px',
+                  borderRadius: '999px',
+                  background: bigshipStatus.mode === 'sandbox' ? 'rgba(245, 158, 11, 0.2)' : 'rgba(16, 185, 129, 0.2)',
+                  color: bigshipStatus.mode === 'sandbox' ? '#fde68a' : '#86efac',
+                  border: bigshipStatus.mode === 'sandbox' ? '1px solid rgba(245, 158, 11, 0.45)' : '1px solid rgba(16, 185, 129, 0.45)',
+                }}
+              >
+                {bigshipStatus.mode}
+              </span>
+            )}
             {bigshipStatus.connected ? (
               <span style={{ color: '#86efac' }}>
                 Connected &bull; Wallet: {bigshipStatus.walletCurrency}{bigshipStatus.walletBalance ?? '0'} &bull; Pickup PIN: {bigshipStatus.sourcePincode}
@@ -689,14 +738,6 @@ export default function OrdersManager({ orders, loading, onRefresh }) {
                               <button
                                 type="button"
                                 disabled={bigshipBusyId === ord.id}
-                                onClick={() => handleBigshipDocument(ord, 'invoice')}
-                                className="admin-btn admin-btn--ghost admin-btn--sm"
-                              >
-                                <ExternalLink size={12} /> Bigship Invoice
-                              </button>
-                              <button
-                                type="button"
-                                disabled={bigshipBusyId === ord.id}
                                 onClick={() => handleBigshipCancel(ord)}
                                 className="admin-btn admin-btn--danger admin-btn--sm"
                               >
@@ -706,6 +747,30 @@ export default function OrdersManager({ orders, loading, onRefresh }) {
                           )}
                         </div>
                       </div>
+
+                      {orderFeedbackMap[ord.id] && (
+                        <div
+                          role={orderFeedbackMap[ord.id].type === 'error' ? 'alert' : 'status'}
+                          style={{
+                            marginTop: '10px',
+                            padding: '10px 12px',
+                            borderRadius: '8px',
+                            fontSize: '12.5px',
+                            lineHeight: 1.45,
+                            background:
+                              orderFeedbackMap[ord.id].type === 'error'
+                                ? 'rgba(220, 38, 38, 0.16)'
+                                : 'rgba(16, 185, 129, 0.16)',
+                            border:
+                              orderFeedbackMap[ord.id].type === 'error'
+                                ? '1px solid rgba(248, 113, 113, 0.45)'
+                                : '1px solid rgba(52, 211, 153, 0.45)',
+                            color: orderFeedbackMap[ord.id].type === 'error' ? '#fecaca' : '#a7f3d0',
+                          }}
+                        >
+                          {orderFeedbackMap[ord.id].text}
+                        </div>
+                      )}
 
                       {Array.isArray(bigshipRatesMap[ord.id]) && bigshipRatesMap[ord.id].length > 0 && (
                         <div style={{ marginTop: '10px', display: 'flex', flexWrap: 'wrap', gap: '8px', alignItems: 'center' }}>
@@ -831,6 +896,9 @@ export default function OrdersManager({ orders, loading, onRefresh }) {
                             onChange={(e) => setCourierMap({ ...courierMap, [ord.id]: e.target.value })}
                             style={{ width: 'auto' }}
                           >
+                            {ord.courierPartner && !COURIER_PARTNERS.includes(ord.courierPartner) && (
+                              <option value={ord.courierPartner}>{ord.courierPartner}</option>
+                            )}
                             {COURIER_PARTNERS.map((partner) => (
                               <option key={partner} value={partner}>{partner}</option>
                             ))}

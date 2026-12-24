@@ -19,6 +19,7 @@ function getBigshipConfig(env = process.env) {
 
   return {
     baseUrl,
+    mode: baseUrl.toLowerCase().includes('sandbox') ? 'sandbox' : 'live',
     username,
     password,
     accessKey,
@@ -75,7 +76,7 @@ function extractBigshipErrorMessage(payload, statusCode) {
  * (required by Bigship GET endpoints such as track-order, order-shipment-details,
  * get-warehouse-list, and download-shipment-documents, where Node's fetch rejects GET bodies).
  */
-function defaultHttpTransport({ url, method = 'GET', headers = {}, body = null, timeoutMs = 20000 }) {
+function defaultHttpTransport({ url, method = 'GET', headers = {}, body = null, timeoutMs = 30000 }) {
   return new Promise((resolve, reject) => {
     const parsed = new URL(url)
     const lib = parsed.protocol === 'http:' ? http : https
@@ -200,7 +201,7 @@ async function callBigship({
     const targetUrl = buildUrl()
     if (formData) {
       const controller = new AbortController()
-      const timer = setTimeout(() => controller.abort(), 20000)
+      const timer = setTimeout(() => controller.abort(), 45000)
       try {
         const res = await fetchImpl(targetUrl, {
           method,
@@ -369,9 +370,12 @@ function buildDomesticB2cOrderPayload({
     throw err
   }
 
-  const invoiceNo = String(order.invoiceNo || order.orderInvoiceNo || order.id || `PLS${Date.now()}`)
-    .replace(/[^a-zA-Z0-9_-]/g, '')
-    .slice(0, 32)
+  const rawInvoiceNo = String(order.invoiceNo || order.orderInvoiceNo || order.id || `PLS-${Date.now()}`)
+  const invoiceNo =
+    rawInvoiceNo
+      .replace(/[^a-zA-Z0-9-]+/g, '-')
+      .replace(/^-+|-+$/g, '')
+      .slice(0, 32) || `PLS-${Date.now()}`
 
   return {
     segment_type: 'domestic_b2c',
@@ -590,19 +594,45 @@ async function shipOrderOneClick({ order, warehouseId = null, courierId = null, 
     err.customGlobalOrderId = draft.customGlobalOrderId
     throw err
   }
-  const chosenRate =
-    (courierId
-      ? rates.find((r) => String(r.courierId) === String(courierId))
-      : null) || rates[0]
 
-  const placed = await placeOrder(
-    {
-      masterCustomOrderId: draft.customGlobalOrderId,
-      courierId: chosenRate.courierId,
-      riskTypeId: config.riskTypeId,
-    },
-    opts
-  )
+  const explicitChoice = courierId
+    ? rates.find((r) => String(r.courierId) === String(courierId))
+    : null
+  const candidates = explicitChoice ? [explicitChoice] : rates.slice(0, 3)
+
+  let placed = null
+  let chosenRate = candidates[0]
+  let lastError = null
+
+  for (const candidate of candidates) {
+    try {
+      chosenRate = candidate
+      placed = await placeOrder(
+        {
+          masterCustomOrderId: draft.customGlobalOrderId,
+          courierId: candidate.courierId,
+          riskTypeId: config.riskTypeId,
+        },
+        opts
+      )
+      lastError = null
+      break
+    } catch (err) {
+      lastError = err
+      const msg = String(err?.message || '').toLowerCase()
+      // If Bigship already placed the order or rejected auth, do not retry another courier
+      if (msg.includes('already placed') || err?.httpStatus === 401) {
+        break
+      }
+    }
+  }
+
+  if (!placed) {
+    const err = lastError || new Error('Failed to manifest shipment with Bigship.')
+    err.customGlobalOrderId = draft.customGlobalOrderId
+    err.rates = rates
+    throw err
+  }
 
   return {
     customGlobalOrderId: draft.customGlobalOrderId,

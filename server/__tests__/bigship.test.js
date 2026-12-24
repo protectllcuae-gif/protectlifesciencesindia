@@ -94,6 +94,8 @@ test('buildDomesticB2cOrderPayload builds spec-compliant Prepaid and COD B2C pay
 
   assert.equal(codPayload.MasterOrderPaymentMode, 2)
   assert.equal(codPayload.boxes[0].products[0].collectableAmount, 679)
+  assert.equal(codPayload.OrderInvoiceNo, 'ord-cod-456')
+  assert.equal(codPayload.OrderInvoiceNo.includes('_'), false)
 })
 
 test('shipOrderOneClick runs login -> create-order -> courier-wise-shipment-cost -> multipart place-order in order', async () => {

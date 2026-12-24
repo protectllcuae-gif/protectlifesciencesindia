@@ -54,11 +54,13 @@ async function verifyAdminRequest(req) {
 
 function sendBigshipError(res, err) {
   const status = Number(err?.httpStatus) || 500
+  console.error('Bigship API error:', status, err?.message || 'Bigship operation failed.')
   return res.status(status >= 400 && status < 600 ? status : 500).json({
     ok: false,
     error: err?.message || 'Bigship operation failed.',
     code: err?.code || null,
     customGlobalOrderId: err?.customGlobalOrderId || null,
+    rates: Array.isArray(err?.rates) ? err.rates : null,
   })
 }
 
@@ -70,6 +72,7 @@ router.get('/status', async (req, res) => {
   const config = bigship.getBigshipConfig()
   const basePayload = {
     configured: config.configured,
+    mode: config.mode,
     hasAccessKey: config.hasAccessKey,
     hasPassword: Boolean(config.password),
     username: config.username ? `${config.username.slice(0, 3)}***` : null,
