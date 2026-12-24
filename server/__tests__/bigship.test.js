@@ -11,9 +11,12 @@ const TEST_CONFIG = {
   accessKey: 'test-access-key',
   sourcePincode: '411060',
   warehouseId: 218,
-  boxLength: 16,
-  boxWidth: 12,
-  boxHeight: 12,
+  boxLength: 11,
+  boxWidth: 11,
+  boxHeight: 16,
+  bundleBoxLength: 18,
+  bundleBoxWidth: 16,
+  bundleBoxHeight: 16,
   itemWeightKg: 0.25,
   riskTypeId: 2,
   hasAccessKey: true,
@@ -70,6 +73,9 @@ test('buildDomesticB2cOrderPayload builds spec-compliant Prepaid and COD B2C pay
   assert.equal(prepaidPayload.MasterOrderShippingZipCode, '400001')
   assert.equal(prepaidPayload.totalNumOfBoxes, 1)
   assert.equal(prepaidPayload.boxes[0].dimensions[0].weight, 0.5)
+  assert.equal(prepaidPayload.boxes[0].dimensions[0].length, 18)
+  assert.equal(prepaidPayload.boxes[0].dimensions[0].breadth, 16)
+  assert.equal(prepaidPayload.boxes[0].dimensions[0].height, 16)
   assert.equal(prepaidPayload.MasterOrderInvoiceAmount, 1160)
   assert.equal(prepaidPayload.boxes[0].products[0].collectableAmount, 0)
   assert.match(prepaidPayload.MasterOrderDate, /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/)
@@ -93,6 +99,9 @@ test('buildDomesticB2cOrderPayload builds spec-compliant Prepaid and COD B2C pay
   })
 
   assert.equal(codPayload.MasterOrderPaymentMode, 2)
+  assert.equal(codPayload.boxes[0].dimensions[0].length, 11)
+  assert.equal(codPayload.boxes[0].dimensions[0].breadth, 11)
+  assert.equal(codPayload.boxes[0].dimensions[0].height, 16)
   assert.equal(codPayload.boxes[0].products[0].collectableAmount, 679)
   assert.equal(codPayload.OrderInvoiceNo, 'ord-cod-456')
   assert.equal(codPayload.OrderInvoiceNo.includes('_'), false)

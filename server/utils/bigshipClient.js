@@ -11,9 +11,12 @@ function getBigshipConfig(env = process.env) {
   const accessKey = String(env.BIGSHIP_ACCESS_KEY || '').trim()
   const sourcePincode = String(env.BIGSHIP_SOURCE_PINCODE || '411060').trim()
   const warehouseId = env.BIGSHIP_WAREHOUSE_ID ? Number(env.BIGSHIP_WAREHOUSE_ID) : null
-  const boxLength = Math.max(10, Number(env.BIGSHIP_BOX_LENGTH_CM) || 16)
-  const boxWidth = Math.max(10, Number(env.BIGSHIP_BOX_WIDTH_CM) || 12)
-  const boxHeight = Math.max(10, Number(env.BIGSHIP_BOX_HEIGHT_CM) || 12)
+  const boxLength = Math.max(10, Number(env.BIGSHIP_BOX_LENGTH_CM) || 11)
+  const boxWidth = Math.max(10, Number(env.BIGSHIP_BOX_WIDTH_CM) || 11)
+  const boxHeight = Math.max(10, Number(env.BIGSHIP_BOX_HEIGHT_CM) || 16)
+  const bundleBoxLength = Math.max(10, Number(env.BIGSHIP_BUNDLE_BOX_LENGTH_CM) || 18)
+  const bundleBoxWidth = Math.max(10, Number(env.BIGSHIP_BUNDLE_BOX_WIDTH_CM) || 16)
+  const bundleBoxHeight = Math.max(10, Number(env.BIGSHIP_BUNDLE_BOX_HEIGHT_CM) || 16)
   const itemWeightKg = Math.max(0.1, Number(env.BIGSHIP_ITEM_WEIGHT_KG) || 0.25)
   const riskTypeId = Number(env.BIGSHIP_RISK_TYPE_ID) || 2
 
@@ -28,6 +31,9 @@ function getBigshipConfig(env = process.env) {
     boxLength,
     boxWidth,
     boxHeight,
+    bundleBoxLength,
+    bundleBoxWidth,
+    bundleBoxHeight,
     itemWeightKg,
     riskTypeId,
     hasAccessKey: Boolean(accessKey),
@@ -263,9 +269,22 @@ function parseIndianMobile(val) {
 }
 
 function computeOrderPackageMetrics(items = [], config = getBigshipConfig(), boxSpec = {}) {
-  const totalQty = Array.isArray(items)
-    ? items.reduce((sum, item) => sum + Math.max(1, Number(item.quantity || item.qty || 1)), 0)
-    : 1
+  const safeItems = Array.isArray(items) ? items : []
+  const totalQty =
+    safeItems.length > 0
+      ? safeItems.reduce((sum, item) => sum + Math.max(1, Number(item.quantity || item.qty || 1)), 0)
+      : 1
+  const hasBundleItem = safeItems.some(
+    (item) =>
+      Boolean(item?.isBundle || item?.bundleId) ||
+      /\bbundle\b|\broutine\b|\bstack\b|\bcombo\b/i.test(String(item?.name || item?.slug || ''))
+  )
+  const isBundleOrMulti = totalQty >= 2 || hasBundleItem
+
+  const defaultLen = isBundleOrMulti ? (config.bundleBoxLength || 18) : (config.boxLength || 11)
+  const defaultWid = isBundleOrMulti ? (config.bundleBoxWidth || 16) : (config.boxWidth || 11)
+  const defaultHei = isBundleOrMulti ? (config.bundleBoxHeight || 16) : (config.boxHeight || 16)
+
   const weightKg = Number(
     (
       Number(boxSpec.weightKg) ||
@@ -273,11 +292,12 @@ function computeOrderPackageMetrics(items = [], config = getBigshipConfig(), box
     ).toFixed(2)
   )
   return {
-    length: Math.max(1, Math.round(Number(boxSpec.length) || config.boxLength)),
-    breadth: Math.max(1, Math.round(Number(boxSpec.breadth || boxSpec.width) || config.boxWidth)),
-    height: Math.max(1, Math.round(Number(boxSpec.height) || config.boxHeight)),
+    length: Math.max(1, Math.round(Number(boxSpec.length) || defaultLen)),
+    breadth: Math.max(1, Math.round(Number(boxSpec.breadth || boxSpec.width) || defaultWid)),
+    height: Math.max(1, Math.round(Number(boxSpec.height) || defaultHei)),
     weight: weightKg,
     totalQty,
+    boxType: isBundleOrMulti ? 'bundle' : 'single',
   }
 }
 
