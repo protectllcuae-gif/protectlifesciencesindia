@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react'
-import { Download, ChevronDown, ChevronUp, Trash2, Truck, Printer, FileText, X, RotateCcw, PackageCheck, RefreshCw, ExternalLink } from 'lucide-react'
+import { Download, ChevronDown, ChevronUp, Trash2, Truck, Printer, FileText, X, RotateCcw, PackageCheck, RefreshCw, ExternalLink, CheckCircle2, Copy, Check, Loader2, AlertCircle } from 'lucide-react'
 import { doc, updateDoc, deleteDoc } from 'firebase/firestore'
 import { auth, db } from '../../firebase'
 import { useProducts } from '../../context/ProductContext'
@@ -54,8 +54,21 @@ export default function OrdersManager({ orders, loading, onRefresh }) {
   const [bigshipSelectedCourier, setBigshipSelectedCourier] = useState({})
   const [bigshipTrackMap, setBigshipTrackMap] = useState({})
   const [bigshipBusyId, setBigshipBusyId] = useState(null)
+  const [bigshipBusyStep, setBigshipBusyStep] = useState('')
   const [bigshipNotice, setBigshipNotice] = useState('')
   const [orderFeedbackMap, setOrderFeedbackMap] = useState({})
+  const [copiedAwbId, setCopiedAwbId] = useState(null)
+
+  const handleCopyAwb = async (ordId, awb) => {
+    if (!awb) return
+    try {
+      await navigator.clipboard?.writeText?.(String(awb))
+      setCopiedAwbId(ordId)
+      setTimeout(() => setCopiedAwbId((prev) => (prev === ordId ? null : prev)), 2000)
+    } catch {
+      // ignore clipboard errors on restricted contexts
+    }
+  }
 
   const setOrderFeedback = (orderId, type, text) => {
     setOrderFeedbackMap((prev) => ({ ...prev, [orderId]: { type, text } }))
@@ -96,6 +109,7 @@ export default function OrdersManager({ orders, loading, onRefresh }) {
 
   const handleBigshipAutoShip = async (ord) => {
     setBigshipBusyId(ord.id)
+    setBigshipBusyStep('Creating order in Bigship, selecting best courier & assigning AWB...')
     setActionError('')
     setBigshipNotice('')
     setOrderFeedbackMap((prev) => ({ ...prev, [ord.id]: null }))
@@ -115,6 +129,7 @@ export default function OrdersManager({ orders, loading, onRefresh }) {
         if (data.customGlobalOrderId) {
           await updateDoc(doc(db, 'orders', ord.id), {
             bigshipOrderId: data.customGlobalOrderId,
+            bigshipCancelledAt: null,
             updatedAt: new Date().toISOString(),
           }).catch(() => {})
           if (Array.isArray(data.rates) && data.rates.length > 0) {
@@ -133,6 +148,7 @@ export default function OrdersManager({ orders, loading, onRefresh }) {
           bigshipReferenceNumber: data.referenceNumber || '',
           bigshipFreight: data.freightTotal || 0,
           bigshipCourierId: data.courierId || '',
+          bigshipCancelledAt: null,
           courierPartner: data.courierName || 'Bigship',
           trackingNumber: data.awbAssigned || data.customGlobalOrderId,
         },
@@ -141,18 +157,20 @@ export default function OrdersManager({ orders, loading, onRefresh }) {
       setOrderFeedback(
         ord.id,
         'success',
-        `Shipped via ${data.courierName} • Bigship ID: ${data.customGlobalOrderId} • AWB: ${data.awbAssigned || data.customGlobalOrderId}`
+        `Shipment booked successfully! Courier: ${data.courierName} • AWB: ${data.awbAssigned || data.customGlobalOrderId} • Bigship ID: ${data.customGlobalOrderId}`
       )
       if (onRefresh) await onRefresh()
     } catch (err) {
       setOrderFeedback(ord.id, 'error', err?.message || 'Bigship shipment booking failed.')
     } finally {
       setBigshipBusyId(null)
+      setBigshipBusyStep('')
     }
   }
 
   const handleBigshipCreateAndQuote = async (ord) => {
     setBigshipBusyId(ord.id)
+    setBigshipBusyStep('Creating Bigship draft & fetching live courier rates...')
     setActionError('')
     setBigshipNotice('')
     setOrderFeedbackMap((prev) => ({ ...prev, [ord.id]: null }))
@@ -169,6 +187,7 @@ export default function OrdersManager({ orders, loading, onRefresh }) {
       }
       await updateDoc(doc(db, 'orders', ord.id), {
         bigshipOrderId: data.customGlobalOrderId,
+        bigshipCancelledAt: null,
         updatedAt: new Date().toISOString(),
       })
       const rates = Array.isArray(data.rates) ? data.rates : []
@@ -186,6 +205,7 @@ export default function OrdersManager({ orders, loading, onRefresh }) {
       setOrderFeedback(ord.id, 'error', err?.message || 'Bigship quote failed.')
     } finally {
       setBigshipBusyId(null)
+      setBigshipBusyStep('')
     }
   }
 
@@ -194,6 +214,7 @@ export default function OrdersManager({ orders, loading, onRefresh }) {
     const bId = ord.bigshipOrderId
     if (!bId || !cid) return
     setBigshipBusyId(ord.id)
+    setBigshipBusyStep('Assigning AWB with selected courier...')
     setActionError('')
     setOrderFeedbackMap((prev) => ({ ...prev, [ord.id]: null }))
     try {
@@ -215,23 +236,26 @@ export default function OrdersManager({ orders, loading, onRefresh }) {
           bigshipOrderId: bId,
           bigshipReferenceNumber: data.referenceNumber || '',
           bigshipCourierId: String(cid),
+          bigshipCancelledAt: null,
           courierPartner: chosen?.courierName || 'Bigship',
           bigshipFreight: Number(chosen?.total ?? chosen?.total_freight ?? 0),
           trackingNumber: data.awbAssigned || bId,
         },
         catalogProducts
       )
-      setOrderFeedback(ord.id, 'success', `AWB assigned (${chosen?.courierName || 'Bigship'}): ${data.awbAssigned || bId}`)
+      setOrderFeedback(ord.id, 'success', `AWB assigned successfully (${chosen?.courierName || 'Bigship'}): ${data.awbAssigned || bId}`)
       if (onRefresh) await onRefresh()
     } catch (err) {
       setOrderFeedback(ord.id, 'error', err?.message || 'Manifest failed.')
     } finally {
       setBigshipBusyId(null)
+      setBigshipBusyStep('')
     }
   }
 
   const handleBigshipTrack = async (ord) => {
     setBigshipBusyId(ord.id)
+    setBigshipBusyStep('Fetching live courier tracking from Bigship...')
     setActionError('')
     setOrderFeedbackMap((prev) => ({ ...prev, [ord.id]: null }))
     try {
@@ -249,12 +273,14 @@ export default function OrdersManager({ orders, loading, onRefresh }) {
       setOrderFeedback(ord.id, 'error', err?.message || 'Bigship tracking unavailable.')
     } finally {
       setBigshipBusyId(null)
+      setBigshipBusyStep('')
     }
   }
 
   const handleBigshipDocument = async (ord, documentType = 'label') => {
     if (!ord.bigshipOrderId) return
     setBigshipBusyId(ord.id)
+    setBigshipBusyStep('Generating official Bigship Label PDF...')
     setActionError('')
     try {
       const headers = await getAdminAuthHeaders()
@@ -267,10 +293,12 @@ export default function OrdersManager({ orders, loading, onRefresh }) {
         throw new Error(data.error || `Bigship ${documentType} document not ready yet.`)
       }
       window.open(data.url, '_blank', 'noopener,noreferrer')
+      setOrderFeedback(ord.id, 'success', 'Bigship Label PDF opened in a new tab.')
     } catch (err) {
       setOrderFeedback(ord.id, 'error', err?.message || 'Failed to download Bigship document.')
     } finally {
       setBigshipBusyId(null)
+      setBigshipBusyStep('')
     }
   }
 
@@ -278,6 +306,7 @@ export default function OrdersManager({ orders, loading, onRefresh }) {
     if (!ord.bigshipOrderId) return
     if (!window.confirm(`Cancel Bigship shipment ${ord.bigshipOrderId}? (Only allowed before Rider-Assigned status)`)) return
     setBigshipBusyId(ord.id)
+    setBigshipBusyStep('Sending cancellation request to Bigship...')
     setActionError('')
     try {
       const headers = await getAdminAuthHeaders()
@@ -294,12 +323,13 @@ export default function OrdersManager({ orders, loading, onRefresh }) {
         bigshipCancelledAt: new Date().toISOString(),
         updatedAt: new Date().toISOString(),
       })
-      setOrderFeedback(ord.id, 'success', `Cancelled Bigship order ${ord.bigshipOrderId}.`)
+      setOrderFeedback(ord.id, 'success', `Cancelled Bigship shipment ${ord.bigshipOrderId} successfully.`)
       if (onRefresh) await onRefresh()
     } catch (err) {
       setOrderFeedback(ord.id, 'error', err?.message || 'Bigship cancellation failed.')
     } finally {
       setBigshipBusyId(null)
+      setBigshipBusyStep('')
     }
   }
 
@@ -580,6 +610,10 @@ export default function OrdersManager({ orders, loading, onRefresh }) {
             const badgeClass = STATUS_BADGE_CLASS[ord.status] || 'admin-badge--yellow'
             const customerName = ord.name || ord.customerName || 'Guest Customer'
             const customerEmail = ord.email || ord.customerEmail || '—'
+            const isBigshipCancelled = Boolean(ord.bigshipCancelledAt)
+            const isBigshipBooked = Boolean(ord.bigshipOrderId && ord.trackingNumber && !isBigshipCancelled)
+            const isBigshipDraft = Boolean(ord.bigshipOrderId && !ord.trackingNumber && !isBigshipCancelled)
+            const isBusy = bigshipBusyId === ord.id
             const dateStr = ord.createdAt?.toDate
               ? ord.createdAt.toDate().toLocaleDateString('en-IN')
               : ord.updatedAt
@@ -623,6 +657,24 @@ export default function OrdersManager({ orders, loading, onRefresh }) {
                         #{ord.id.slice(-8).toUpperCase()}
                       </strong>
                       <span className={`admin-badge ${badgeClass}`}>{ord.status || 'Pending'}</span>
+                      {isBigshipBooked && (
+                        <span
+                          style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '4px',
+                            fontSize: '10.5px',
+                            fontWeight: 800,
+                            padding: '2px 8px',
+                            borderRadius: '999px',
+                            background: 'rgba(16, 185, 129, 0.2)',
+                            color: '#6ee7b7',
+                            border: '1px solid rgba(52, 211, 153, 0.45)',
+                          }}
+                        >
+                          <CheckCircle2 size={11} /> Bigship AWB
+                        </span>
+                      )}
                       {ord.paymentMethod && (
                         <span style={{ fontSize: '11px', color: '#a0beb0', fontWeight: 600 }}>
                           {ord.paymentMethod}
@@ -693,60 +745,188 @@ export default function OrdersManager({ orders, loading, onRefresh }) {
                       </div>
                     </div>
 
-                    <div style={{ marginBottom: '14px', padding: '12px 14px', borderRadius: '10px', background: 'rgba(16, 185, 129, 0.08)', border: '1px solid rgba(16, 185, 129, 0.25)' }}>
-                      <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
-                        <strong style={{ fontSize: '12px', color: '#a7f3d0', letterSpacing: '0.04em', textTransform: 'uppercase' }}>
-                          Bigship Automated Dispatch
-                        </strong>
-                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
-                          <button
-                            type="button"
-                            disabled={bigshipBusyId === ord.id}
-                            onClick={() => handleBigshipAutoShip(ord)}
-                            className="admin-btn admin-btn--gold admin-btn--sm"
-                          >
-                            <Truck size={13} /> {bigshipBusyId === ord.id ? 'Booking...' : ord.bigshipOrderId ? 'Re-Ship via Bigship' : 'Ship via Bigship (Auto AWB)'}
-                          </button>
-                          <button
-                            type="button"
-                            disabled={bigshipBusyId === ord.id}
-                            onClick={() => handleBigshipCreateAndQuote(ord)}
-                            className="admin-btn admin-btn--ghost admin-btn--sm"
-                          >
-                            Check Bigship Couriers
-                          </button>
-                          {(ord.bigshipOrderId || ord.trackingNumber) && (
+                    <div
+                      style={{
+                        marginBottom: '14px',
+                        padding: '14px',
+                        borderRadius: '12px',
+                        background: isBigshipBooked
+                          ? 'rgba(16, 185, 129, 0.12)'
+                          : isBigshipCancelled
+                          ? 'rgba(239, 68, 68, 0.08)'
+                          : 'rgba(16, 185, 129, 0.07)',
+                        border: isBigshipBooked
+                          ? '1px solid rgba(52, 211, 153, 0.45)'
+                          : isBigshipCancelled
+                          ? '1px solid rgba(248, 113, 113, 0.35)'
+                          : '1px solid rgba(16, 185, 129, 0.25)',
+                      }}
+                    >
+                      <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: '8px', marginBottom: '10px' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                          <strong style={{ fontSize: '12px', color: '#a7f3d0', letterSpacing: '0.04em', textTransform: 'uppercase' }}>
+                            Bigship Automated Dispatch
+                          </strong>
+                          {isBigshipBooked ? (
+                            <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', fontSize: '10.5px', fontWeight: 800, padding: '3px 9px', borderRadius: '999px', background: 'rgba(16, 185, 129, 0.25)', color: '#6ee7b7', border: '1px solid rgba(52, 211, 153, 0.5)' }}>
+                              <CheckCircle2 size={12} /> BOOKED &amp; READY FOR PICKUP
+                            </span>
+                          ) : isBigshipDraft ? (
+                            <span style={{ fontSize: '10.5px', fontWeight: 800, padding: '3px 9px', borderRadius: '999px', background: 'rgba(59, 130, 246, 0.2)', color: '#93c5fd', border: '1px solid rgba(96, 165, 250, 0.45)' }}>
+                              DRAFT SAVED (#{ord.bigshipOrderId})
+                            </span>
+                          ) : isBigshipCancelled ? (
+                            <span style={{ fontSize: '10.5px', fontWeight: 800, padding: '3px 9px', borderRadius: '999px', background: 'rgba(239, 68, 68, 0.2)', color: '#fca5a5', border: '1px solid rgba(248, 113, 113, 0.45)' }}>
+                              CANCELLED IN BIGSHIP
+                            </span>
+                          ) : (
+                            <span style={{ fontSize: '10.5px', fontWeight: 800, padding: '3px 9px', borderRadius: '999px', background: 'rgba(245, 158, 11, 0.16)', color: '#fde68a', border: '1px solid rgba(251, 191, 36, 0.4)' }}>
+                              READY TO DISPATCH
+                            </span>
+                          )}
+                        </div>
+                      </div>
+
+                      {isBigshipBooked && (
+                        <div
+                          style={{
+                            marginBottom: '12px',
+                            padding: '10px 12px',
+                            borderRadius: '10px',
+                            background: 'rgba(4, 20, 14, 0.7)',
+                            border: '1px solid rgba(52, 211, 153, 0.35)',
+                            fontSize: '12.5px',
+                            color: '#e2ede8',
+                            lineHeight: 1.55,
+                          }}
+                        >
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', color: '#6ee7b7', fontWeight: 700, marginBottom: '4px' }}>
+                            <CheckCircle2 size={15} /> Order successfully booked in Bigship!
+                          </div>
+                          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '12px', alignItems: 'center' }}>
+                            <span>Courier: <strong style={{ color: '#fff' }}>{ord.courierPartner || 'Bigship'}</strong></span>
+                            <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+                              AWB: <code style={{ color: '#86efac', fontWeight: 700 }}>{ord.trackingNumber}</code>
+                              <button
+                                type="button"
+                                onClick={() => handleCopyAwb(ord.id, ord.trackingNumber)}
+                                style={{
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                  gap: '4px',
+                                  padding: '2px 7px',
+                                  fontSize: '11px',
+                                  borderRadius: '6px',
+                                  border: '1px solid rgba(134, 239, 172, 0.35)',
+                                  background: 'rgba(16, 185, 129, 0.15)',
+                                  color: '#a7f3d0',
+                                  cursor: 'pointer',
+                                }}
+                              >
+                                {copiedAwbId === ord.id ? <><Check size={11} /> Copied</> : <><Copy size={11} /> Copy AWB</>}
+                              </button>
+                            </span>
+                            <span>Bigship ID: <code style={{ color: '#fde68a' }}>{ord.bigshipOrderId}</code></span>
+                            {Number(ord.bigshipFreight) > 0 && (
+                              <span>Freight: <strong>₹{Number(ord.bigshipFreight).toLocaleString('en-IN')}</strong></span>
+                            )}
+                          </div>
+                          <div style={{ fontSize: '11.5px', color: '#9ec4b2', marginTop: '5px' }}>
+                            Next step: Download &amp; print the Bigship Label PDF below, then hand the parcel to the pickup rider.
+                          </div>
+                        </div>
+                      )}
+
+                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', alignItems: 'center' }}>
+                        {isBigshipBooked ? (
+                          <>
+                            <span
+                              style={{
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: '6px',
+                                padding: '7px 12px',
+                                borderRadius: '8px',
+                                fontSize: '12px',
+                                fontWeight: 700,
+                                background: 'rgba(16, 185, 129, 0.22)',
+                                color: '#6ee7b7',
+                                border: '1px solid rgba(52, 211, 153, 0.5)',
+                              }}
+                            >
+                              <CheckCircle2 size={14} /> Shipped via Bigship
+                            </span>
                             <button
                               type="button"
-                              disabled={bigshipBusyId === ord.id}
+                              disabled={isBusy}
+                              onClick={() => handleBigshipDocument(ord, 'label')}
+                              className="admin-btn admin-btn--gold admin-btn--sm"
+                            >
+                              <ExternalLink size={13} /> {isBusy ? 'Opening Label...' : 'Download Bigship Label PDF'}
+                            </button>
+                            <button
+                              type="button"
+                              disabled={isBusy}
                               onClick={() => handleBigshipTrack(ord)}
                               className="admin-btn admin-btn--ghost admin-btn--sm"
                             >
                               Live Track
                             </button>
-                          )}
-                          {ord.bigshipOrderId && (
-                            <>
-                              <button
-                                type="button"
-                                disabled={bigshipBusyId === ord.id}
-                                onClick={() => handleBigshipDocument(ord, 'label')}
-                                className="admin-btn admin-btn--ghost admin-btn--sm"
-                              >
-                                <ExternalLink size={12} /> Bigship Label PDF
-                              </button>
-                              <button
-                                type="button"
-                                disabled={bigshipBusyId === ord.id}
-                                onClick={() => handleBigshipCancel(ord)}
-                                className="admin-btn admin-btn--danger admin-btn--sm"
-                              >
-                                Cancel Bigship
-                              </button>
-                            </>
-                          )}
-                        </div>
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() => handleBigshipCancel(ord)}
+                              className="admin-btn admin-btn--danger admin-btn--sm"
+                            >
+                              Cancel Bigship
+                            </button>
+                          </>
+                        ) : (
+                          <>
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() => handleBigshipAutoShip(ord)}
+                              className="admin-btn admin-btn--gold admin-btn--sm"
+                            >
+                              {isBusy ? (
+                                <><Loader2 size={13} style={{ animation: 'spin 1s linear infinite' }} /> Booking in Bigship...</>
+                              ) : (
+                                <><Truck size={13} /> {isBigshipCancelled ? 'Book Again via Bigship' : 'Ship via Bigship (Auto AWB)'}</>
+                              )}
+                            </button>
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() => handleBigshipCreateAndQuote(ord)}
+                              className="admin-btn admin-btn--ghost admin-btn--sm"
+                            >
+                              Compare Couriers
+                            </button>
+                          </>
+                        )}
                       </div>
+
+                      {isBusy && bigshipBusyStep && (
+                        <div
+                          role="status"
+                          style={{
+                            marginTop: '10px',
+                            padding: '9px 12px',
+                            borderRadius: '8px',
+                            fontSize: '12px',
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: '8px',
+                            background: 'rgba(16, 185, 129, 0.14)',
+                            border: '1px solid rgba(52, 211, 153, 0.35)',
+                            color: '#a7f3d0',
+                          }}
+                        >
+                          <Loader2 size={14} style={{ flexShrink: 0, animation: 'spin 1s linear infinite' }} />
+                          <span>{bigshipBusyStep}</span>
+                        </div>
+                      )}
 
                       {orderFeedbackMap[ord.id] && (
                         <div
@@ -757,6 +937,9 @@ export default function OrdersManager({ orders, loading, onRefresh }) {
                             borderRadius: '8px',
                             fontSize: '12.5px',
                             lineHeight: 1.45,
+                            display: 'flex',
+                            alignItems: 'flex-start',
+                            gap: '8px',
                             background:
                               orderFeedbackMap[ord.id].type === 'error'
                                 ? 'rgba(220, 38, 38, 0.16)'
@@ -768,7 +951,12 @@ export default function OrdersManager({ orders, loading, onRefresh }) {
                             color: orderFeedbackMap[ord.id].type === 'error' ? '#fecaca' : '#a7f3d0',
                           }}
                         >
-                          {orderFeedbackMap[ord.id].text}
+                          {orderFeedbackMap[ord.id].type === 'error' ? (
+                            <AlertCircle size={15} style={{ flexShrink: 0, marginTop: '2px' }} />
+                          ) : (
+                            <CheckCircle2 size={15} style={{ flexShrink: 0, marginTop: '2px' }} />
+                          )}
+                          <span>{orderFeedbackMap[ord.id].text}</span>
                         </div>
                       )}
 
