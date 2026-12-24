@@ -553,11 +553,11 @@ async function getOrderCourierRates(masterCustomOrderId, opts = {}) {
   )
 }
 
-async function placeOrder({ masterCustomOrderId, courierId, riskTypeId = 2, invoiceType = 'uploaded' }, opts = {}) {
+async function placeOrder({ masterCustomOrderId, courierId, riskTypeId = 2, invoiceType = 'system' }, opts = {}) {
   const fd = new FormData()
   fd.append('MasterCustomOrderId', String(masterCustomOrderId))
   fd.append('courierId', String(courierId))
-  fd.append('invoiceType', String(invoiceType))
+  fd.append('invoiceType', String(invoiceType || 'system'))
   fd.append('riskTypeId', String(riskTypeId))
 
   const res = await callBigship({
@@ -617,15 +617,18 @@ async function shipOrderOneClick({ order, warehouseId = null, courierId = null, 
   }
 }
 
-async function trackOrder({ customGlobalOrderId, trackingNumber }, opts = {}) {
+async function trackOrder({ customGlobalOrderId, trackingNumber, courierId, trackSegment = 'domestic_b2c' }, opts = {}) {
   if (!customGlobalOrderId && !trackingNumber) {
     const err = new Error('Either CustomGlobalOrderId or TrackingNumber is required.')
     err.httpStatus = 400
     throw err
   }
-  const params = {}
+  const params = {
+    track_segment: String(trackSegment || 'domestic_b2c'),
+  }
   if (customGlobalOrderId) params.CustomGlobalOrderId = String(customGlobalOrderId)
   if (trackingNumber) params.TrackingNumber = String(trackingNumber)
+  if (courierId) params.courier_id = String(courierId)
   const res = await callBigship({
     endpoint: 'api/outbound/track-order',
     method: 'GET',
@@ -643,10 +646,11 @@ async function cancelOrder(customGlobalOrderId, opts = {}) {
     err.httpStatus = 400
     throw err
   }
+  const reason = String(opts.reason || 'Customer requested cancellation').trim() || 'Customer requested cancellation'
   return callBigship({
     endpoint: 'api/outbound/cancel-order',
     method: 'POST',
-    body: { MasterCustomOrderId: id, CustomGlobalOrderId: id },
+    body: { MasterCustomOrderId: id, CustomGlobalOrderId: id, reason },
     ...opts,
   })
 }

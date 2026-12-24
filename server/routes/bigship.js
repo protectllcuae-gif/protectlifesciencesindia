@@ -260,7 +260,7 @@ router.post('/orders/ship', async (req, res) => {
  */
 router.post('/orders/cancel', async (req, res) => {
   try {
-    const { customGlobalOrderId, isAdminAction } = req.body || {}
+    const { customGlobalOrderId, isAdminAction, reason } = req.body || {}
     if (isAdminAction) {
       const authCheck = await verifyAdminRequest(req)
       if (!authCheck.ok) return res.status(authCheck.status).json({ error: authCheck.error })
@@ -268,7 +268,9 @@ router.post('/orders/cancel', async (req, res) => {
     if (!customGlobalOrderId) {
       return res.status(400).json({ error: 'customGlobalOrderId is required.' })
     }
-    const data = await bigship.cancelOrder(customGlobalOrderId)
+    const data = await bigship.cancelOrder(customGlobalOrderId, {
+      reason: String(reason || 'Customer requested cancellation').trim(),
+    })
     return res.json({ ok: true, data })
   } catch (err) {
     return sendBigshipError(res, err)
@@ -283,7 +285,9 @@ router.get('/orders/track', async (req, res) => {
   try {
     const customGlobalOrderId = String(req.query.customGlobalOrderId || '').trim()
     const trackingNumber = String(req.query.trackingNumber || '').trim()
-    const data = await bigship.trackOrder({ customGlobalOrderId, trackingNumber })
+    const courierId = String(req.query.courierId || '').trim()
+    const trackSegment = String(req.query.trackSegment || 'domestic_b2c').trim()
+    const data = await bigship.trackOrder({ customGlobalOrderId, trackingNumber, courierId, trackSegment })
     return res.json({ ok: true, tracking: data })
   } catch (err) {
     return sendBigshipError(res, err)

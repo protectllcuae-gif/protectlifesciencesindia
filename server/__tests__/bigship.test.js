@@ -183,11 +183,45 @@ test('shipOrderOneClick runs login -> create-order -> courier-wise-shipment-cost
   assert.equal(calls[3].url, 'https://api.bigship.direct/api/outbound/place-order')
   assert.equal(placedForm instanceof FormData, true)
   assert.equal(placedForm.get('MasterCustomOrderId'), '311276742')
+  assert.equal(placedForm.get('invoiceType'), 'system')
   // Picks cheapest rate (courierId 18 @ 78.00) automatically
   assert.equal(placedForm.get('courierId'), '18')
   assert.equal(res.awbAssigned, 'AWB99887766')
   assert.equal(res.courierName, 'Delhivery Air')
   assert.equal(res.freightTotal, 78)
+})
+
+test('trackOrder includes track_segment and courier_id, and cancelOrder includes mandatory reason', async () => {
+  bigship.clearBigshipSessionCache()
+  const calls = []
+  const mockTransport = async ({ url, method, body }) => {
+    calls.push({ url, method, body: body ? JSON.parse(body) : null })
+    if (url.endsWith('api/outbound/login')) {
+      return {
+        status: 200,
+        json: {
+          status: true,
+          status_code: 200,
+          data: { token: 'tok-track', tokenExpiringAt: new Date(Date.now() + 3600_000).toISOString() },
+        },
+      }
+    }
+    return { status: 200, json: { status: true, status_code: 200, data: { ok: true } } }
+  }
+
+  await bigship.trackOrder(
+    { customGlobalOrderId: '749969249', trackingNumber: 'AWB123', courierId: '46' },
+    { config: TEST_CONFIG, transport: mockTransport }
+  )
+  await bigship.cancelOrder('749969249', { config: TEST_CONFIG, transport: mockTransport, reason: 'Changed mind' })
+
+  const trackCall = calls.find((c) => c.url.includes('api/outbound/track-order'))
+  assert.equal(trackCall.body.track_segment, 'domestic_b2c')
+  assert.equal(trackCall.body.courier_id, '46')
+
+  const cancelCall = calls.find((c) => c.url.includes('api/outbound/cancel-order'))
+  assert.equal(cancelCall.body.reason, 'Changed mind')
+  assert.equal(cancelCall.body.MasterCustomOrderId, '749969249')
 })
 
 test('HTTP /api/bigship/status reports configuration without leaking secrets', async () => {

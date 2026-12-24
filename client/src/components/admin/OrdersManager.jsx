@@ -206,6 +206,7 @@ export default function OrdersManager({ orders, loading, onRefresh }) {
       const qs = new URLSearchParams()
       if (ord.bigshipOrderId) qs.set('customGlobalOrderId', ord.bigshipOrderId)
       if (ord.trackingNumber) qs.set('trackingNumber', ord.trackingNumber)
+      if (ord.bigshipCourierId) qs.set('courierId', ord.bigshipCourierId)
       const res = await fetch(`/api/bigship/orders/track?${qs.toString()}`)
       const data = await res.json().catch(() => ({}))
       if (!res.ok || !data.ok) {

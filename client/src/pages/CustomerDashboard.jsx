@@ -47,6 +47,7 @@ export default function CustomerDashboard() {
       if (order.trackingNumber || order.trackingId) {
         qs.set('trackingNumber', order.trackingNumber || order.trackingId)
       }
+      if (order.bigshipCourierId) qs.set('courierId', order.bigshipCourierId)
       const res = await fetch(`/api/bigship/orders/track?${qs.toString()}`)
       const data = await res.json().catch(() => ({}))
       if (!res.ok || !data.ok) {
@@ -123,7 +124,10 @@ export default function CustomerDashboard() {
           fetch('/api/bigship/orders/cancel', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ customGlobalOrderId: order.bigshipOrderId }),
+            body: JSON.stringify({
+              customGlobalOrderId: order.bigshipOrderId,
+              reason: combinedReason || 'Customer requested cancellation',
+            }),
           }).catch(() => {})
         }
         setOrders((prev) =>
