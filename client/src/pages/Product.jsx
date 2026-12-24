@@ -193,7 +193,7 @@ export default function Product() {
             <div className="pdp-price-rating-row">
               {activePhase.hidePrices ? (
                 <span className="pdp-price-current" style={{ fontSize: '18px', color: '#8a6d1b' }}>
-                  Launch Price Revealing Dec 20
+                  Launch Price Coming Soon
                 </span>
               ) : (
                 <span className="pdp-price-current">₹{numericPrice}</span>
@@ -250,9 +250,9 @@ export default function Product() {
                   <span>{wishlistSlugs.includes(product.slug) ? 'Saved to Wishlist ✓' : 'Save to Wishlist +'}</span>
                 </button>
               ) : !activePhase.allowPurchase ? (
-                <Link to="/" className="pdp-btn pdp-btn--buy" style={{ textDecoration: 'none', justifyContent: 'center' }}>
-                  <span>Register Early for Dec 25 Launch →</span>
-                </Link>
+                <a href="/#early-access" className="pdp-btn pdp-btn--buy" style={{ textDecoration: 'none', justifyContent: 'center' }}>
+                  <span>Coming Soon · Join Early Access →</span>
+                </a>
               ) : (
                 <>
                   <button

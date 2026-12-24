@@ -196,7 +196,7 @@ export default function Home() {
                 {isEarlyAccessOpen ? (
                   <>
                     <a href="#early-access" className="hero-d2c__btn-primary">
-                      <span>Join Early Access (Dec 25)</span>
+                      <span>Join Early Access</span>
                       <ArrowRight size={16} aria-hidden="true" />
                     </a>
                     <Link to="/shop" className="hero-d2c__btn-secondary">

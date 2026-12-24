@@ -1139,8 +1139,8 @@ export default function Checkout() {
         <div className="container" style={{ paddingTop: '24px', paddingBottom: '48px' }}>
           <EarlyAccessSection
             compact
-            title="Checkout & Ordering Open December 25"
-            subtitle="Online ordering and payments are currently closed ahead of our December 25 launch. Register for Early Access below to get notified first with your exclusive launch discount."
+            title="Checkout & Ordering Coming Soon"
+            subtitle="Online ordering and payments are currently closed ahead of our upcoming launch. Register for Early Access below to get notified first with your exclusive launch discount."
             source="checkout_early_access"
           />
           <div style={{ textAlign: 'center', marginTop: '14px' }}>

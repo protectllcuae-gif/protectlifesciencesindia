@@ -1,38 +1,21 @@
-import React, { useEffect, useState } from 'react'
-import { Clock, CheckCircle2, ShieldCheck, ArrowRight } from 'lucide-react'
-import { useCampaign, LAUNCH_UNLOCK_ISO } from '../context/CampaignContext'
-
-function computeCountdown(targetIso) {
-  const diff = Math.max(0, Date.parse(targetIso) - Date.now())
-  const days = Math.floor(diff / 86_400_000)
-  const hours = Math.floor((diff % 86_400_000) / 3_600_000)
-  const minutes = Math.floor((diff % 3_600_000) / 60_000)
-  const seconds = Math.floor((diff % 60_000) / 1_000)
-  return { diff, days, hours, minutes, seconds }
-}
+import React, { useState } from 'react'
+import { Clock, CheckCircle2, ShieldCheck, ArrowRight, BellRing, Tag } from 'lucide-react'
+import { useCampaign } from '../context/CampaignContext'
 
 export default function EarlyAccessSection({
   compact = false,
-  eyebrow = 'DEC 25 LAUNCH · EARLY ACCESS',
-  title = 'Ordering Opens December 25',
-  subtitle = 'Explore our full nutraceutical gummy lineup today. Register for Early Access below to unlock your exclusive launch discount the moment checkout opens on Dec 25.',
+  eyebrow = 'COMING SOON · EARLY ACCESS',
+  title = 'Launching Soon — Join Early Access',
+  subtitle = 'Explore our full nutraceutical gummy lineup today. Register for Early Access below to be notified the moment ordering opens and unlock your exclusive launch discount.',
   source = 'home_early_access',
 }) {
   const { verifyAndRegisterLead } = useCampaign()
-  const [timeLeft, setTimeLeft] = useState(() => computeCountdown(LAUNCH_UNLOCK_ISO))
   const [name, setName] = useState('')
   const [email, setEmail] = useState('')
   const [whatsapp, setWhatsapp] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [registeredLead, setRegisteredLead] = useState(null)
-
-  useEffect(() => {
-    const id = setInterval(() => {
-      setTimeLeft(computeCountdown(LAUNCH_UNLOCK_ISO))
-    }, 1000)
-    return () => clearInterval(id)
-  }, [])
 
   const handleSubmit = async (e) => {
     e.preventDefault()
@@ -63,8 +46,6 @@ export default function EarlyAccessSection({
     }
   }
 
-  const pad = (n) => String(n).padStart(2, '0')
-
   return (
     <section
       id="early-access"
@@ -84,23 +65,19 @@ export default function EarlyAccessSection({
 
               <p className="ea-subtitle">{subtitle}</p>
 
-              <div className="ea-countdown" aria-label="Countdown to December 25 launch">
-                {[
-                  { label: 'Days', val: pad(timeLeft.days) },
-                  { label: 'Hours', val: pad(timeLeft.hours) },
-                  { label: 'Mins', val: pad(timeLeft.minutes) },
-                  { label: 'Secs', val: pad(timeLeft.seconds) },
-                ].map((unit) => (
-                  <div key={unit.label} className="ea-countdown__box">
-                    <div className="ea-countdown__val">{unit.val}</div>
-                    <div className="ea-countdown__label">{unit.label}</div>
-                  </div>
-                ))}
-              </div>
-
-              <div className="ea-trust-note">
-                <ShieldCheck size={15} aria-hidden="true" style={{ flexShrink: 0 }} />
-                <span>Priority launch access &amp; exclusive Early Access discount on Dec 25</span>
+              <div className="ea-perks" aria-label="Early Access Benefits">
+                <div className="ea-perk-item">
+                  <BellRing size={15} aria-hidden="true" style={{ flexShrink: 0, color: '#e8c872' }} />
+                  <span>First-to-know WhatsApp &amp; Email alert when ordering opens</span>
+                </div>
+                <div className="ea-perk-item">
+                  <Tag size={15} aria-hidden="true" style={{ flexShrink: 0, color: '#e8c872' }} />
+                  <span>Exclusive Early Access member discount at launch</span>
+                </div>
+                <div className="ea-perk-item">
+                  <ShieldCheck size={15} aria-hidden="true" style={{ flexShrink: 0, color: '#6ee7b7' }} />
+                  <span>Priority dispatch on our inaugural India batch</span>
+                </div>
               </div>
             </div>
 
@@ -110,14 +87,14 @@ export default function EarlyAccessSection({
                   <CheckCircle2 size={36} color="#34d399" style={{ marginBottom: '10px' }} />
                   <h3>You&apos;re on the Early Access List</h3>
                   <p>
-                    Thank you, <strong>{registeredLead.name || 'Member'}</strong>! We&apos;ll notify you on email &amp; WhatsApp with your exclusive discount as soon as ordering opens on <strong>December 25</strong>.
+                    Thank you, <strong>{registeredLead.name || 'Member'}</strong>! We&apos;ll notify you on email &amp; WhatsApp with your exclusive discount as soon as ordering goes live.
                   </p>
                 </div>
               ) : (
                 <form onSubmit={handleSubmit} className="ea-form">
                   <div className="ea-form__head">
                     <h3>Reserve Early Access</h3>
-                    <p>Get notified first when buying opens on Dec 25.</p>
+                    <p>Be the first to know when ordering opens.</p>
                   </div>
 
                   {error && (

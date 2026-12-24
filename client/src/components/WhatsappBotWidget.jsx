@@ -168,7 +168,7 @@ export default function WhatsappBotWidget({ cart = [], addToCart }) {
                             <div className="pg-wa-product-name">{p.name}</div>
                             <div className="pg-wa-product-price">
                               {activePhase?.hidePrices
-                                ? 'Price Reveals Dec 20'
+                                ? 'Price Coming Soon'
                                 : `₹${Number(p.price || 0).toLocaleString('en-IN')}`}
                             </div>
                             <div className="pg-wa-product-actions">

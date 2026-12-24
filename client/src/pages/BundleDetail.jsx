@@ -135,7 +135,7 @@ export default function BundleDetail() {
                     </strong>
                   ) : (
                     <strong className="bundle-detail-price" style={{ fontSize: '18px', color: '#8a6d1b' }}>
-                      Price Reveals Dec 20
+                      Price Coming Soon
                     </strong>
                   )}
                   {rawTotal > displayPrice && !activePhase.hidePrices && (
@@ -237,7 +237,7 @@ export default function BundleDetail() {
                           </strong>
                         ) : (
                           <span style={{ fontSize: '12px', color: '#8a6d1b', fontWeight: 600 }}>
-                            Price Reveals Dec 20
+                            Price Coming Soon
                           </span>
                         )}
                         <span className={`bundle-item-card__stock ${isItemOut ? 'is-out' : ''}`}>

@@ -100,7 +100,7 @@ describe('Website Smart WhatsApp Concierge Bot', () => {
     fireEvent.submit(screen.getByLabelText(/Ask Protect Wellness Assistant/i).closest('form'))
 
     await waitFor(() =>
-      expect(screen.getByText(/formulations are currently under wraps/i)).toBeInTheDocument()
+      expect(screen.getByText(/formulations are launching soon/i)).toBeInTheDocument()
     )
     expect(screen.queryByText(/Melatonin Sleep Gummies/i)).not.toBeInTheDocument()
   })

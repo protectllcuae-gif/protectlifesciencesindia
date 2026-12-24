@@ -76,7 +76,7 @@ export function buildClientBotResponse(rawMessage, { products = [], activePhase 
   if (!text || /^(hi|hello|hey|namaste|start|menu|help)$/i.test(lower)) {
     return {
       text: hideProducts
-        ? 'Welcome to Protect Life Sciences! Our Dubai-to-India wellness launch arrives Dec 25. Ask me about VIP Early Access, certifications, or connect directly on WhatsApp.'
+        ? 'Welcome to Protect Life Sciences! Our India wellness launch is coming soon. Ask me about Early Access, certifications, or connect directly on WhatsApp.'
         : 'Welcome to Protect Life Sciences! Tell me your health goal (Sleep, Weight Care, Skin & Hair, Energy, Kids) or pick a quick topic below.',
       quickReplies: hideProducts
         ? ['Early Access Info', 'Quality & Certifications', 'Talk to Team']
@@ -85,9 +85,9 @@ export function buildClientBotResponse(rawMessage, { products = [], activePhase 
     }
   }
 
-  if (/(early access|launch|dec 25|vip|waitlist)/i.test(lower)) {
+  if (/(early access|launch|coming soon|vip|waitlist)/i.test(lower)) {
     return {
-      text: 'Our India launch takes place on December 25, 2026! Register on the home page VIP Early Access form with your WhatsApp number to get priority updates.',
+      text: 'Our India launch is coming soon! Register on the home page Early Access form with your WhatsApp number to get notified first with your exclusive launch discount.',
       quickReplies: ['Quality & Certifications', 'Talk to Team'],
       matchedProducts: [],
     }
@@ -127,7 +127,7 @@ export function buildClientBotResponse(rawMessage, { products = [], activePhase 
 
   if (hideProducts) {
     return {
-      text: 'Our product formulations are currently under wraps ahead of our Dec 14–25 India launch! Join VIP Early Access on the home page or tap "Continue on WhatsApp" below.',
+      text: 'Our product formulations are launching soon! Join Early Access on the home page or tap "Continue on WhatsApp" below.',
       quickReplies: ['Early Access Info', 'Quality & Certifications', 'Talk to Team'],
       matchedProducts: [],
     }

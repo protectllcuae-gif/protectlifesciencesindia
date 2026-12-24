@@ -70,7 +70,7 @@ export default function ProductCard({ product, onQuickView }) {
         </div>
         <div className="product-card-body">
           <span className="product-card-category" style={{ color: '#e8c872' }}>
-            {activePhase.id === 'curiosity' ? 'Revealing Soon' : 'Unlocking Dec 14'}
+            Coming Soon
           </span>
           <h3 className="product-card-name" style={{ color: '#faf7f0' }}>
             {activePhase.id === 'curiosity' ? 'Mystery Wellness Drop' : 'Pharma-Grade Daily Essential'}
@@ -78,11 +78,11 @@ export default function ProductCard({ product, onQuickView }) {
           <p className="product-card-desc" style={{ color: 'rgba(250,247,240,0.7)' }}>
             {activePhase.id === 'curiosity'
               ? 'Something pure is coming. Join the VIP list to unlock the reveal first.'
-              : 'Formulated to pharmaceutical standards. Full product reveal on Dec 14.'}
+              : 'Formulated to pharmaceutical standards. Full reveal coming soon.'}
           </p>
           <div className="product-card-footer">
             <strong className="price" style={{ color: '#e8c872', fontSize: '13px' }}>
-              {activePhase.id === 'curiosity' ? 'Dec 25 Launch' : 'Reveal: Dec 14'}
+              Coming Soon
             </strong>
             <Link to="/" className="btn btn-outline-dark" style={{ fontSize: '10px', padding: '9px 14px', color: '#e8c872', borderColor: 'rgba(232,200,114,0.4)' }}>
               Get Notified
@@ -101,7 +101,7 @@ export default function ProductCard({ product, onQuickView }) {
     <article className="product-card" style={{ position: 'relative' }}>
       {activePhase.showUrgency && (
         <span className="product-card-badge product-card-badge--urgency">
-          Offer Ends Dec 31
+          Limited Launch Offer
         </span>
       )}
       {activePhase.showHeroContent && isHeroProduct && (
@@ -111,7 +111,7 @@ export default function ProductCard({ product, onQuickView }) {
       )}
       {activePhase.showEarlyRegistration && (
         <span className="product-card-badge product-card-badge--early">
-          Early Access · Dec 25
+          Coming Soon
         </span>
       )}
       {isOutOfStock ? (
@@ -175,7 +175,7 @@ export default function ProductCard({ product, onQuickView }) {
         <div className="product-card-meta-row">
           {activePhase.hidePrices ? (
             <strong className="price" style={{ fontSize: '12.5px', color: '#8a6d1b' }}>
-              Price Reveals Dec 20
+              Price Coming Soon
             </strong>
           ) : (
             <strong className="price">₹{product.price?.toLocaleString()}</strong>

@@ -17,8 +17,8 @@ export default function Cart() {
         <div className="container" style={{ paddingTop: '24px', paddingBottom: '48px' }}>
           <EarlyAccessSection
             compact
-            title="Shopping & Checkout Open December 25"
-            subtitle="Ordering unlocks on December 25. Register for Early Access below to receive your launch discount the moment checkout goes live."
+            title="Ordering Coming Soon"
+            subtitle="Online ordering is coming soon. Register for Early Access below to receive your exclusive launch discount the moment checkout goes live."
             source="cart_early_access"
           />
           <div style={{ textAlign: 'center', marginTop: '14px' }}>

@@ -122,7 +122,7 @@ describe('Product, Checkout & Admin End-to-End Logic', () => {
     )
 
     expect(screen.getByRole('heading', { level: 1, name: /Magnesium Gummies/i })).toBeInTheDocument()
-    expect(screen.getByText(/Launch Price Revealing Dec 20/i)).toBeInTheDocument()
+    expect(screen.getByText(/Launch Price Coming Soon/i)).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /Save to Wishlist/i })).toBeInTheDocument()
   })
 

@@ -199,8 +199,7 @@ export default function CampaignManager() {
     try {
       await setLaunchGateMode(nextMode)
       const labelMap = {
-        auto: 'Auto Mode active — Early Access today, automatically unlocks Checkout at Dec 25 · 12:00 AM IST.',
-        early_access: 'Checkout locked — storefront is in Early Access mode (payments hidden).',
+        early_access: 'Coming Soon / Early Access active — payments and ordering are hidden until you open the store.',
         live: 'Store is OPEN — Checkout & payments are live immediately.',
       }
       setGateNotice(labelMap[nextMode] || 'Launch mode updated.')
@@ -227,15 +226,14 @@ export default function CampaignManager() {
             <p style={{ margin: '4px 0 0', fontSize: '12.5px', color: '#c8dad0' }}>
               Current Status:{' '}
               <strong style={{ color: activePhase?.allowPurchase ? '#6ee7b7' : '#fde68a' }}>
-                {activePhase?.allowPurchase ? 'OPEN FOR ORDERS (Checkout Live)' : 'EARLY ACCESS MODE (Payments Hidden Until Dec 25)'}
+                {activePhase?.allowPurchase ? 'OPEN FOR ORDERS (Checkout Live)' : 'COMING SOON · EARLY ACCESS (Payments Hidden)'}
               </strong>
             </p>
           </div>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
             {[
-              { id: 'auto', label: 'Auto (Opens Dec 25 · 12 AM)' },
-              { id: 'early_access', label: 'Lock Checkout (Early Access)' },
-              { id: 'live', label: 'Open Store Now' },
+              { id: 'early_access', label: 'Coming Soon · Early Access (Hide Payment)' },
+              { id: 'live', label: 'Open Store Now (Live Checkout)' },
             ].map((opt) => (
               <button
                 key={opt.id}

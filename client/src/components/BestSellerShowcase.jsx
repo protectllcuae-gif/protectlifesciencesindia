@@ -276,7 +276,7 @@ export default function BestSellerShowcase({ products = [], loading = false }) {
                   </div>
                 ) : (
                   <p style={{ color: '#8a6d1b', fontWeight: 700, fontSize: '14px' }}>
-                    Launch Price Reveals Dec 20
+                    Launch Price Coming Soon
                   </p>
                 )}
 

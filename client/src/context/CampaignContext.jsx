@@ -91,11 +91,11 @@ export const CAMPAIGN_PHASES = [
   },
   {
     id: 'intent',
-    label: 'Phase 4: Purchase Intent',
-    dates: 'Dec 20 – Dec 24',
-    shortTitle: 'Offers & Early Reg',
-    badge: 'DEC 20 – 24 · EARLY ACCESS & OFFERS',
-    goal: 'Early launch pricing and 24-hour VIP access are now open ahead of our December 25 India debut.',
+    label: 'Coming Soon · Early Access',
+    dates: 'Coming Soon',
+    shortTitle: 'Coming Soon & Early Access',
+    badge: 'COMING SOON · EARLY ACCESS',
+    goal: 'Explore our full lineup today and register for Early Access ahead of our upcoming India launch.',
     hideProducts: false,
     hideBrandIntro: false,
     hidePrices: false,
@@ -107,8 +107,8 @@ export const CAMPAIGN_PHASES = [
     showLaunchLive: false,
     showUrgency: false,
     showHeroContent: false,
-    targetDate: '2026-12-25T00:00:00+05:30',
-    countdownLabel: 'Grand Launch Countdown',
+    targetDate: null,
+    countdownLabel: 'Coming Soon',
   },
   {
     id: 'launch',
@@ -174,16 +174,9 @@ export const CAMPAIGN_PHASES = [
   },
 ]
 
-export const LAUNCH_UNLOCK_ISO = '2026-12-25T00:00:00+05:30'
-
-export function getAutoLaunchGatePhase(now = new Date()) {
-  return now.getTime() < Date.parse(LAUNCH_UNLOCK_ISO) ? 'intent' : 'live'
-}
-
-export function resolveLaunchGatePhase(gateMode = 'auto', now = new Date()) {
-  if (gateMode === 'early_access') return 'intent'
+export function resolveLaunchGatePhase(gateMode = 'early_access') {
   if (gateMode === 'live') return 'live'
-  return getAutoLaunchGatePhase(now)
+  return 'intent'
 }
 
 export function getAutoPhaseByDate(now = new Date()) {
@@ -216,11 +209,11 @@ export function CampaignProvider({ children }) {
     if (isTestEnv) return 'live'
     try {
       const cached = sessionStorage.getItem(LAUNCH_GATE_CACHE_KEY)
-      if (cached === 'auto' || cached === 'early_access' || cached === 'live') return cached
+      if (cached === 'early_access' || cached === 'live') return cached
     } catch {
       // ignore
     }
-    return 'auto'
+    return 'early_access'
   })
   const [isLocalPreview, setIsLocalPreview] = useState(() => {
     if (!isTestEnv) return false
@@ -232,10 +225,10 @@ export function CampaignProvider({ children }) {
   })
   const [phaseId, setPhaseIdState] = useState(() => {
     if (!isTestEnv) {
-      let cachedGate = 'auto'
+      let cachedGate = 'early_access'
       try {
         const c = sessionStorage.getItem(LAUNCH_GATE_CACHE_KEY)
-        if (c === 'auto' || c === 'early_access' || c === 'live') cachedGate = c
+        if (c === 'early_access' || c === 'live') cachedGate = c
       } catch {
         // ignore
       }
@@ -273,7 +266,7 @@ export function CampaignProvider({ children }) {
     }
   })
 
-  // Sync Admin launch gate override from Firestore (defaults to 'auto': Early Access until Dec 25 00:00 IST, then Live)
+  // Sync Admin launch gate override from Firestore (defaults to 'early_access' Coming Soon until Admin opens live checkout)
   useEffect(() => {
     if (isTestEnv) return undefined
     let active = true
@@ -287,18 +280,17 @@ export function CampaignProvider({ children }) {
         if (!active) return
         if (snap?.exists?.()) {
           const savedMode = snap.data()?.launchMode
-          if (savedMode === 'auto' || savedMode === 'early_access' || savedMode === 'live') {
-            setLaunchGateModeState(savedMode)
-            setPhaseIdState(resolveLaunchGatePhase(savedMode))
-            try {
-              sessionStorage.setItem(LAUNCH_GATE_CACHE_KEY, savedMode)
-            } catch {
-              // ignore
-            }
+          const normalized = savedMode === 'live' ? 'live' : 'early_access'
+          setLaunchGateModeState(normalized)
+          setPhaseIdState(resolveLaunchGatePhase(normalized))
+          try {
+            sessionStorage.setItem(LAUNCH_GATE_CACHE_KEY, normalized)
+          } catch {
+            // ignore
           }
         }
       } catch {
-        // default 'auto' stays active if Firestore settings doc does not exist yet
+        // default 'early_access' stays active if Firestore settings doc does not exist yet
       }
     })()
     return () => {
@@ -306,20 +298,8 @@ export function CampaignProvider({ children }) {
     }
   }, [])
 
-  // Auto-unlock smoothly at 2026-12-25 00:00 IST without requiring a page reload
-  useEffect(() => {
-    if (isTestEnv || launchGateMode !== 'auto') return undefined
-    const tick = () => {
-      const next = resolveLaunchGatePhase('auto')
-      setPhaseIdState((prev) => (prev === next ? prev : next))
-    }
-    tick()
-    const id = setInterval(tick, 15_000)
-    return () => clearInterval(id)
-  }, [launchGateMode])
-
   const setLaunchGateMode = async (nextGateMode) => {
-    const valid = nextGateMode === 'early_access' || nextGateMode === 'live' ? nextGateMode : 'auto'
+    const valid = nextGateMode === 'live' ? 'live' : 'early_access'
     setLaunchGateModeState(valid)
     setPhaseIdState(resolveLaunchGatePhase(valid))
     try {
@@ -336,7 +316,6 @@ export function CampaignProvider({ children }) {
       doc(db, 'settings', 'launchGate'),
       {
         launchMode: valid,
-        unlockIso: LAUNCH_UNLOCK_ISO,
         updatedAt: new Date().toISOString(),
       },
       { merge: true }
