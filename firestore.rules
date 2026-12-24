@@ -3,38 +3,74 @@ service cloud.firestore {
   match /databases/{database}/documents {
 
     // ===============================================================
-    // Assumed Data Model (Orders & Customer Lifecycle)
+    // Assumed Data Model
     // ===============================================================
     //
     // Collection: orders/{orderId}
-    //   Required on create:
-    //     - userId: string (must equal request.auth.uid)
-    //     - items: list (1..50 items)
-    //     - subtotal: number (> 0, <= 1000000)
-    //     - total: number (> 0, <= 1000000)
-    //     - customerName: string (1..200)
-    //     - customerEmail: string (5..254)
-    //     - customerPhone: string (10..30)
-    //     - paymentStatus: 'cod_pending' | 'paid'
-    //     - paymentMethod: 'WhatsApp / COD' | 'Razorpay' | 'HDFC SmartGateway' | 'HDFC SmartGateway (<method>)'
-    //     - status: 'Pending' (COD) | 'Processing' (paid)
-    //   Optional on create (bounded & typed):
-    //     - name, email, phone, address, city, pincode, state (strings)
-    //     - shipping, discount (numbers >= 0), couponCode (string | null)
-    //     - utm_source, utm_medium, utm_campaign, utm_content, utm_term, fbclid (strings <= 120)
-    //     - stockDeducted (bool), stockRestored (false on create), createdAt (timestamp)
-    //   Payment-specific on create:
-    //     - Razorpay: paymentId (^pay_...), razorpayOrderId (^order_...), verificationToken (64 hex chars)
-    //     - HDFC SmartGateway: paymentId (4..100), hdfcOrderId (4..64), verificationToken (64 hex chars)
+    //   Customer create (COD-only while online gateways are disabled):
+    //     Required fields:
+    //       - userId: string (must equal request.auth.uid, immutable)
+    //       - items: list (1..50 items; first element must be a map)
+    //       - subtotal: number (100..1000000)
+    //       - total: number (100..1000000, must equal subtotal + shipping - discount)
+    //       - customerName: string (1..200)
+    //       - customerEmail: string (5..254)
+    //       - customerPhone: string (10..30)
+    //       - paymentStatus: 'cod_pending'
+    //       - paymentMethod: 'WhatsApp / COD'
+    //       - status: 'Pending'
+    //     Optional fields (bounded & typed):
+    //       - name, email, phone, address, city, pincode, state (strings)
+    //       - shipping: number (0 only when subtotal >= 999; otherwise 99..10000;
+    //         omission allowed only when subtotal >= 999)
+    //       - discount: number (0..50% of subtotal)
+    //       - couponCode: string (<= 64) | null
+    //       - utm_source, utm_medium, utm_campaign, utm_content, utm_term, fbclid (strings <= 120)
+    //       - stockDeducted: bool
+    //       - stockRestored: false (on create)
+    //       - createdAt: timestamp
+    //     Forbidden on customer create:
+    //       - paymentId, razorpayOrderId, hdfcOrderId, verificationToken (admin-only)
     //   Customer owner updates:
-    //     - Cancel (Pending/Processing -> Cancelled): status, cancelReason, cancelledBy ('customer'),
-    //       cancelledAt, stockRestored, updatedAt
-    //     - Return request (Delivered -> Return Requested): status, returnReason,
+    //     - Cancel (Pending/Processing -> Cancelled): status, cancelReason (1..500),
+    //       cancelledBy ('customer'), cancelledAt, stockRestored, updatedAt
+    //     - Return request (Delivered -> Return Requested): status, returnReason (1..500),
     //       returnRequestedAt, updatedAt
+    //   Admin: full create/read/update/delete access.
+    //
+    // Collection: products/{productId}
+    //   Public storefront read; Admin create/update/delete.
+    //   Authenticated customer update restricted strictly to ['stock', 'updatedAt']
+    //   with bounded per-transaction delta (<= +/-10 units; legacy missing stock: 90..100).
+    //
+    // Collection: coupons/{couponId}
+    //   Single-document get allowed for code lookup; list & write restricted to Admin.
+    //
+    // Collection: team/{memberId}
+    //   Single-document get allowed for Admin or authenticated member matching email;
+    //   list & write restricted to Admin.
+    //
+    // Collection: waitlist/{entryId}, enquiries/{enquiryId}
+    //   Validated public create (strict schema & size limits); Admin-only read/update/delete.
+    //
+    // Collections: users/{userId}, customers/{customerId}, clients/{clientId}
+    //   Owner get + validated create/update (non-privileged role only, immutable createdAt);
+    //   Admin full read/list/write/delete.
+    //
+    // Collection: admins/{adminId}
+    //   Authenticated self-get or Admin get/list/write.
+    // ===============================================================
+
+    // ===============================================================
+    // Helper Functions
     // ===============================================================
 
     function isAuthenticated() {
       return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
     }
 
     function isAdmin() {
@@ -48,13 +84,36 @@ service cloud.firestore {
       );
     }
 
-    function isValidOptionalOrderString(data, field, minLen, maxLen) {
+    function isValidOptionalString(data, field, minLen, maxLen) {
       return !(field in data) || (
         data[field] is string &&
         data[field].size() >= minLen &&
         data[field].size() <= maxLen
       );
     }
+
+    function orderShipping(data) {
+      return ('shipping' in data) ? data.shipping : 0;
+    }
+
+    function orderDiscount(data) {
+      return ('discount' in data) ? data.discount : 0;
+    }
+
+    function isValidOrderShipping(data) {
+      return ('shipping' in data)
+        ? (
+            data.shipping is number && (
+              (data.shipping == 0 && data.subtotal >= 999) ||
+              (data.shipping >= 99 && data.shipping <= 10000)
+            )
+          )
+        : data.subtotal >= 999;
+    }
+
+    // ===============================================================
+    // Domain Validators
+    // ===============================================================
 
     function isValidOrderCreate(data) {
       return isAuthenticated()
@@ -98,10 +157,6 @@ service cloud.firestore {
           'status',
           'paymentStatus',
           'paymentMethod',
-          'paymentId',
-          'razorpayOrderId',
-          'hdfcOrderId',
-          'verificationToken',
           'stockDeducted',
           'stockRestored',
           'createdAt'
@@ -109,14 +164,20 @@ service cloud.firestore {
         && data.items is list
         && data.items.size() > 0
         && data.items.size() <= 50
-        && data.total is number
-        && data.total > 0
-        && data.total <= 1000000
+        && data.items[0] is map
         && data.subtotal is number
-        && data.subtotal > 0
+        && data.subtotal >= 100
         && data.subtotal <= 1000000
-        && (!('shipping' in data) || (data.shipping is number && data.shipping >= 0 && data.shipping <= 100000))
-        && (!('discount' in data) || (data.discount is number && data.discount >= 0 && data.discount <= 1000000))
+        && data.total is number
+        && data.total >= 100
+        && data.total <= 1000000
+        && isValidOrderShipping(data)
+        && (!('discount' in data) || (
+          data.discount is number &&
+          data.discount >= 0 &&
+          data.discount * 2 <= data.subtotal
+        ))
+        && data.total == data.subtotal + orderShipping(data) - orderDiscount(data)
         && (!('couponCode' in data) || data.couponCode == null || (data.couponCode is string && data.couponCode.size() <= 64))
         && data.customerEmail is string
         && data.customerEmail.size() >= 5
@@ -127,72 +188,43 @@ service cloud.firestore {
         && data.customerName is string
         && data.customerName.size() >= 1
         && data.customerName.size() <= 200
-        && isValidOptionalOrderString(data, 'name', 1, 200)
-        && isValidOptionalOrderString(data, 'email', 5, 254)
-        && isValidOptionalOrderString(data, 'phone', 10, 30)
-        && isValidOptionalOrderString(data, 'address', 1, 500)
-        && isValidOptionalOrderString(data, 'city', 1, 120)
-        && isValidOptionalOrderString(data, 'pincode', 4, 20)
-        && isValidOptionalOrderString(data, 'state', 1, 120)
-        && isValidOptionalOrderString(data, 'utm_source', 0, 120)
-        && isValidOptionalOrderString(data, 'utm_medium', 0, 120)
-        && isValidOptionalOrderString(data, 'utm_campaign', 0, 120)
-        && isValidOptionalOrderString(data, 'utm_content', 0, 120)
-        && isValidOptionalOrderString(data, 'utm_term', 0, 120)
-        && isValidOptionalOrderString(data, 'fbclid', 0, 120)
+        && isValidOptionalString(data, 'name', 1, 200)
+        && isValidOptionalString(data, 'email', 5, 254)
+        && isValidOptionalString(data, 'phone', 10, 30)
+        && isValidOptionalString(data, 'address', 1, 500)
+        && isValidOptionalString(data, 'city', 1, 120)
+        && isValidOptionalString(data, 'pincode', 4, 20)
+        && isValidOptionalString(data, 'state', 1, 120)
+        && isValidOptionalString(data, 'utm_source', 0, 120)
+        && isValidOptionalString(data, 'utm_medium', 0, 120)
+        && isValidOptionalString(data, 'utm_campaign', 0, 120)
+        && isValidOptionalString(data, 'utm_content', 0, 120)
+        && isValidOptionalString(data, 'utm_term', 0, 120)
+        && isValidOptionalString(data, 'fbclid', 0, 120)
         && (!('stockDeducted' in data) || data.stockDeducted is bool)
         && (!('stockRestored' in data) || data.stockRestored == false)
         && (!('createdAt' in data) || data.createdAt is timestamp)
-        && (
-          (
-            data.paymentStatus == 'cod_pending' &&
-            data.paymentMethod == 'WhatsApp / COD' &&
-            data.status == 'Pending' &&
-            !('paymentId' in data) &&
-            !('razorpayOrderId' in data) &&
-            !('hdfcOrderId' in data) &&
-            !('verificationToken' in data)
-          ) ||
-          (
-            data.paymentStatus == 'paid' &&
-            data.paymentMethod == 'Razorpay' &&
-            data.status == 'Processing' &&
-            !('hdfcOrderId' in data) &&
-            data.paymentId is string &&
-            data.paymentId.matches('^pay_[A-Za-z0-9]+$') &&
-            data.paymentId.size() <= 64 &&
-            data.razorpayOrderId is string &&
-            data.razorpayOrderId.matches('^order_[A-Za-z0-9]+$') &&
-            data.razorpayOrderId.size() <= 64 &&
-            data.verificationToken is string &&
-            data.verificationToken.size() == 64 &&
-            data.verificationToken.matches('^[0-9a-fA-F]{64}$')
-          ) ||
-          (
-            data.paymentStatus == 'paid' &&
-            (
-              data.paymentMethod == 'HDFC SmartGateway' ||
-              (
-                data.paymentMethod is string &&
-                data.paymentMethod.size() <= 80 &&
-                data.paymentMethod.matches('^HDFC SmartGateway \\([^()\\r\\n]{1,50}\\)$')
-              )
-            ) &&
-            data.status == 'Processing' &&
-            !('razorpayOrderId' in data) &&
-            data.paymentId is string &&
-            data.paymentId.size() >= 4 &&
-            data.paymentId.size() <= 100 &&
-            data.paymentId.matches('^[A-Za-z0-9._:-]+$') &&
-            data.hdfcOrderId is string &&
-            data.hdfcOrderId.size() >= 4 &&
-            data.hdfcOrderId.size() <= 64 &&
-            data.hdfcOrderId.matches('^[A-Za-z0-9_-]+$') &&
-            data.verificationToken is string &&
-            data.verificationToken.size() == 64 &&
-            data.verificationToken.matches('^[0-9a-fA-F]{64}$')
+        // Strictly COD-only for non-admin client creates while online gateways are disabled
+        && data.paymentStatus == 'cod_pending'
+        && data.paymentMethod == 'WhatsApp / COD'
+        && data.status == 'Pending'
+        && !('paymentId' in data)
+        && !('razorpayOrderId' in data)
+        && !('hdfcOrderId' in data)
+        && !('verificationToken' in data);
+    }
+
+    function isValidProductStockDelta() {
+      return ('stock' in resource.data && resource.data.stock is number)
+        ? (
+            request.resource.data.stock >= resource.data.stock - 10 &&
+            request.resource.data.stock <= resource.data.stock + 10
           )
-        );
+        : (
+            !('stock' in resource.data) &&
+            request.resource.data.stock >= 90 &&
+            request.resource.data.stock <= 100
+          );
     }
 
     function isValidProductStockUpdate() {
@@ -203,6 +235,7 @@ service cloud.firestore {
         && request.resource.data.stock is number
         && request.resource.data.stock >= 0
         && request.resource.data.stock <= 1000000
+        && isValidProductStockDelta()
         && (!changedKeys.hasAny(['updatedAt']) || ('updatedAt' in request.resource.data && request.resource.data.updatedAt is timestamp));
     }
 
@@ -258,7 +291,22 @@ service cloud.firestore {
 
     function isValidWaitlistCreate(data) {
       return data.keys().hasAll(['email', 'name', 'whatsapp'])
-        && data.keys().size() <= 20
+        && data.keys().hasOnly([
+          'email',
+          'name',
+          'whatsapp',
+          'authProvider',
+          'emailVerified',
+          'phaseId',
+          'source',
+          'utm_source',
+          'utm_medium',
+          'utm_campaign',
+          'utm_content',
+          'utm_term',
+          'fbclid',
+          'createdAt'
+        ])
         && data.email is string
         && data.email.size() >= 5
         && data.email.size() <= 254
@@ -268,6 +316,16 @@ service cloud.firestore {
         && data.whatsapp is string
         && data.whatsapp.size() >= 8
         && data.whatsapp.size() <= 30
+        && isValidOptionalString(data, 'authProvider', 0, 50)
+        && (!('emailVerified' in data) || data.emailVerified is bool)
+        && isValidOptionalString(data, 'phaseId', 0, 60)
+        && isValidOptionalString(data, 'source', 0, 100)
+        && isValidOptionalString(data, 'utm_source', 0, 120)
+        && isValidOptionalString(data, 'utm_medium', 0, 120)
+        && isValidOptionalString(data, 'utm_campaign', 0, 120)
+        && isValidOptionalString(data, 'utm_content', 0, 120)
+        && isValidOptionalString(data, 'utm_term', 0, 120)
+        && isValidOptionalString(data, 'fbclid', 0, 120)
         && (!('createdAt' in data) || data.createdAt is timestamp);
     }
 
@@ -288,11 +346,44 @@ service cloud.firestore {
         && (!('createdAt' in data) || data.createdAt is timestamp);
     }
 
-    // Products & catalog metadata: public read, admin-only create/delete, authenticated stock-only update
+    function isValidUserProfile(data) {
+      return data.keys().hasOnly([
+          'name',
+          'displayName',
+          'email',
+          'phone',
+          'role',
+          'address',
+          'city',
+          'pincode',
+          'state',
+          'photoURL',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidOptionalString(data, 'name', 0, 200)
+        && isValidOptionalString(data, 'displayName', 0, 200)
+        && isValidOptionalString(data, 'email', 0, 254)
+        && isValidOptionalString(data, 'phone', 0, 30)
+        && isValidOptionalString(data, 'address', 0, 500)
+        && isValidOptionalString(data, 'city', 0, 120)
+        && isValidOptionalString(data, 'pincode', 0, 20)
+        && isValidOptionalString(data, 'state', 0, 120)
+        && isValidOptionalString(data, 'photoURL', 0, 500)
+        && (!('role' in data) || data.role in ['customer', 'client', 'user'])
+        && (!('createdAt' in data) || data.createdAt is timestamp)
+        && (!('updatedAt' in data) || data.updatedAt is timestamp);
+    }
+
+    // ===============================================================
+    // Collection Rules
+    // ===============================================================
+
+    // Products & catalog metadata: public read, admin-only create/delete, bounded authenticated stock-only update
     match /products/{productId} {
       allow read: if true;
       allow create, delete: if isAdmin();
-      allow update: if isValidProductStockUpdate() || isAdmin();
+      allow update: if isAdmin() || isValidProductStockUpdate();
     }
 
     match /metadata/{docId} {
@@ -300,10 +391,11 @@ service cloud.firestore {
       allow write: if isAdmin();
     }
 
-    // Orders: authenticated owner create with strict payment schema; customer reads own (plus null-doc idempotency get) & narrow cancel/return; admin manages all
+    // Orders: customer COD-only create with strict arithmetic & pricing integrity;
+    // customer reads own (plus null-doc idempotency get) & narrow cancel/return; admin manages all
     match /orders/{orderId} {
-      allow create: if isValidOrderCreate(request.resource.data);
-      allow get: if (isAuthenticated() && (resource == null || ('userId' in resource.data && resource.data.userId == request.auth.uid))) || isAdmin();
+      allow create: if isAdmin() || isValidOrderCreate(request.resource.data);
+      allow get: if isAdmin() || (isAuthenticated() && (resource == null || ('userId' in resource.data && resource.data.userId == request.auth.uid)));
       allow list: if isAdmin() || (isAuthenticated() && resource.data.userId == request.auth.uid);
       allow update: if isAdmin() || isValidOrderOwnerUpdate();
       allow delete: if isAdmin();
@@ -320,17 +412,27 @@ service cloud.firestore {
       allow read, update, delete: if isAdmin();
     }
 
-    // Storefront marketing & config collections
+    // Coupons: single-code lookup allowed, collection listing/scraping blocked for non-admins
     match /coupons/{couponId} {
-      allow read: if true;
+      allow get: if true;
+      allow list: if isAdmin();
       allow write: if isAdmin();
     }
 
+    // Team: self-get by authenticated email allowed, collection listing blocked for non-admins
     match /team/{memberId} {
-      allow read: if isAdmin() || (isAuthenticated() && resource.data.email == request.auth.token.email);
+      allow get: if isAdmin() || (
+        isAuthenticated() &&
+        'email' in request.auth.token &&
+        resource != null &&
+        'email' in resource.data &&
+        resource.data.email == request.auth.token.email
+      );
+      allow list: if isAdmin();
       allow write: if isAdmin();
     }
 
+    // Public storefront marketing & config collections (admin-only writes)
     match /reviews/{reviewId} {
       allow read: if true;
       allow write: if isAdmin();
@@ -376,23 +478,53 @@ service cloud.firestore {
       allow write: if isAdmin();
     }
 
-    // User / customer profiles: owner or admin only
+    // User / customer / client profiles: owner get + validated non-privileged create/update; admin manages all
     match /users/{userId} {
-      allow read, write: if isAdmin() || (isAuthenticated() && request.auth.uid == userId);
+      allow get: if isAdmin() || isOwner(userId);
+      allow list: if isAdmin();
+      allow create: if isAdmin() || (isOwner(userId) && isValidUserProfile(request.resource.data));
+      allow update: if isAdmin() || (
+        isOwner(userId) &&
+        isValidUserProfile(request.resource.data) &&
+        (!('createdAt' in resource.data) || request.resource.data.createdAt == resource.data.createdAt)
+      );
+      allow delete: if isAdmin();
     }
 
     match /customers/{customerId} {
-      allow read, write: if isAdmin() || (isAuthenticated() && request.auth.uid == customerId);
+      allow get: if isAdmin() || isOwner(customerId);
+      allow list: if isAdmin();
+      allow create: if isAdmin() || (isOwner(customerId) && isValidUserProfile(request.resource.data));
+      allow update: if isAdmin() || (
+        isOwner(customerId) &&
+        isValidUserProfile(request.resource.data) &&
+        (!('createdAt' in resource.data) || request.resource.data.createdAt == resource.data.createdAt)
+      );
+      allow delete: if isAdmin();
     }
 
     match /clients/{clientId} {
-      allow read, write: if isAdmin() || (isAuthenticated() && request.auth.uid == clientId);
+      allow get: if isAdmin() || isOwner(clientId);
+      allow list: if isAdmin();
+      allow create: if isAdmin() || (isOwner(clientId) && isValidUserProfile(request.resource.data));
+      allow update: if isAdmin() || (
+        isOwner(clientId) &&
+        isValidUserProfile(request.resource.data) &&
+        (!('createdAt' in resource.data) || request.resource.data.createdAt == resource.data.createdAt)
+      );
+      allow delete: if isAdmin();
     }
 
-    // Admins registry: self-read check allowed, admin-only write
+    // Admins registry: authenticated self-get check allowed, admin-only list/write
     match /admins/{adminId} {
-      allow read: if isAuthenticated() && (request.auth.uid == adminId || isAdmin());
+      allow get: if isAuthenticated() && (request.auth.uid == adminId || isAdmin());
+      allow list: if isAdmin();
       allow write: if isAdmin();
+    }
+
+    // Default deny for all unmatched paths
+    match /{document=**} {
+      allow read, write: if false;
     }
   }
 }

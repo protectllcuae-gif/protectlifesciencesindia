@@ -119,28 +119,16 @@ async function lookupFirestoreCoupon(code) {
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), 3500)
   try {
-    const endpoint = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(projectId)}/databases/(default)/documents:runQuery`
-    const res = await fetch(endpoint, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+    const cleanCode = String(code).trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '')
+    if (!cleanCode) return null
+    const docEndpoint = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(projectId)}/databases/(default)/documents/coupons/${encodeURIComponent(cleanCode)}`
+    const res = await fetch(docEndpoint, {
+      method: 'GET',
+      headers: { Accept: 'application/json' },
       signal: controller.signal,
-      body: JSON.stringify({
-        structuredQuery: {
-          from: [{ collectionId: 'coupons' }],
-          where: {
-            fieldFilter: {
-              field: { fieldPath: 'code' },
-              op: 'EQUAL',
-              value: { stringValue: code },
-            },
-          },
-          limit: 1,
-        },
-      }),
     })
     if (!res.ok) return null
-    const rows = await res.json()
-    const docData = Array.isArray(rows) ? rows.find((r) => r.document)?.document : null
+    const docData = await res.json()
     let result = null
     if (docData && docData.fields) {
       const f = docData.fields
@@ -151,7 +139,7 @@ async function lookupFirestoreCoupon(code) {
         result = { disabled: true }
       } else {
         result = {
-          code,
+          code: cleanCode,
           type: f.type?.stringValue || 'percentage',
           discount: Math.max(0, Number(f.discount?.integerValue ?? f.discount?.doubleValue ?? 0)),
           minOrder: Math.max(0, Number(f.minOrder?.integerValue ?? f.minOrder?.doubleValue ?? 0)),
@@ -332,41 +320,54 @@ router.post('/checkout/razorpay', async (req, res) => {
 })
 
 /**
- * POST /api/create-order
- * Standard Razorpay Web Checkout order endpoint accepting paise amount directly.
+ * POST /api/coupons/validate
+ * Validates a single submitted coupon code server-side without exposing all coupons.
  */
-router.post('/create-order', async (req, res) => {
+router.post('/coupons/validate', async (req, res) => {
   try {
     const rawIp = req.headers['x-forwarded-for'] || req.ip || 'unknown'
     const ip = String(rawIp).split(',')[0].trim() || 'unknown'
-    if (!checkRateLimit(ip).allowed) {
-      return res.status(429).json({ error: 'Too many requests. Please try again in a moment.' })
+    if (!checkRateLimit(ip, 15, 60_000).allowed) {
+      return res.status(429).json({ valid: false, error: 'Too many coupon attempts. Please wait a minute.' })
     }
-
-    const { amount, currency = 'INR', receipt } = req.body || {}
-    const parsedAmount = Number(amount)
-    if (!Number.isFinite(parsedAmount) || parsedAmount < 100) {
-      return res.status(400).json({ error: 'Amount must be at least 100 paise.' })
+    const cleanCode = String(req.body?.code || '').trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '')
+    const subtotal = Math.max(0, Number(req.body?.subtotal) || 0)
+    if (!cleanCode) {
+      return res.status(400).json({ valid: false, error: 'Please enter a valid coupon code.' })
     }
-
-    const order = await createRazorpayOrderRecord({
-      amountPaise: parsedAmount,
-      currency,
-      receipt: receipt || `rcpt_${Date.now()}`,
-    })
-
-    return res.json({
-      order_id: order.id,
-      id: order.id,
-      amount: order.amount,
-      currency: order.currency,
-    })
-  } catch (error) {
-    console.error('Razorpay create-order error:', error)
-    return res.status(error?.httpStatus || 500).json({
-      error: error.message || 'Failed to create Razorpay order.',
-    })
+    const found = await lookupFirestoreCoupon(cleanCode)
+    if (found?.disabled) {
+      return res.status(400).json({ valid: false, error: 'This coupon is currently inactive or expired.' })
+    }
+    if (found) {
+      if (found.minOrder && subtotal < found.minOrder) {
+        return res.status(400).json({
+          valid: false,
+          error: `Minimum order of ₹${found.minOrder} required for ${cleanCode}.`,
+        })
+      }
+      return res.json({ valid: true, coupon: found })
+    }
+    if (cleanCode === 'LAUNCH25') {
+      return res.json({ valid: true, coupon: { code: 'LAUNCH25', type: 'percentage', discount: 25, minOrder: 0 } })
+    }
+    if (cleanCode === 'PROTECT10') {
+      return res.json({ valid: true, coupon: { code: 'PROTECT10', type: 'percentage', discount: 10, minOrder: 0 } })
+    }
+    return res.status(404).json({ valid: false, error: 'Invalid coupon code.' })
+  } catch {
+    return res.status(500).json({ valid: false, error: 'Could not validate coupon right now.' })
   }
+})
+
+/**
+ * POST /api/create-order
+ * Retired legacy raw-amount endpoint — blocked to prevent client-controlled amount tampering.
+ */
+router.post('/create-order', (_req, res) => {
+  return res.status(410).json({
+    error: 'Direct amount order creation is disabled. Use server-verified /api/hdfc/session or /api/checkout/razorpay.',
+  })
 })
 
 async function verifyGatewayPaymentStatus({

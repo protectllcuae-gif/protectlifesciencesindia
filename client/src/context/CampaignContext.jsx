@@ -202,30 +202,9 @@ const isTestEnv = Boolean(import.meta.env?.VITEST || import.meta.env?.MODE === '
 const DEFAULT_CAMPAIGN_PHASE = 'live'
 const LOCAL_PREVIEW_FLAG_KEY = 'pls_campaign_local_preview'
 const LAUNCH_GATE_CACHE_KEY = 'pls_launch_gate_mode_cache'
-const PRIVATE_CHECKOUT_TEST_KEY = 'pls_private_checkout_test'
-
-function readPrivateCheckoutPreviewFlag() {
-  if (typeof window === 'undefined') return false
-  try {
-    const params = new URLSearchParams(window.location.search)
-    const param = params.get('preview_checkout')
-    if (param === '1' || param === 'true') {
-      sessionStorage.setItem(PRIVATE_CHECKOUT_TEST_KEY, '1')
-      return true
-    }
-    if (param === '0' || param === 'false') {
-      sessionStorage.removeItem(PRIVATE_CHECKOUT_TEST_KEY)
-      return false
-    }
-    return sessionStorage.getItem(PRIVATE_CHECKOUT_TEST_KEY) === '1'
-  } catch {
-    return false
-  }
-}
 
 export function CampaignProvider({ children }) {
   const [mode, setMode] = useState('manual') // 'auto' | 'manual'
-  const [isPrivateCheckoutTest] = useState(() => (isTestEnv ? false : readPrivateCheckoutPreviewFlag()))
   const [launchGateMode, setLaunchGateModeState] = useState(() => {
     if (isTestEnv) return 'live'
     try {
@@ -246,7 +225,6 @@ export function CampaignProvider({ children }) {
   })
   const [phaseId, setPhaseIdState] = useState(() => {
     if (!isTestEnv) {
-      if (readPrivateCheckoutPreviewFlag()) return 'live'
       let cachedGate = 'early_access'
       try {
         const c = sessionStorage.getItem(LAUNCH_GATE_CACHE_KEY)
@@ -304,9 +282,7 @@ export function CampaignProvider({ children }) {
           const savedMode = snap.data()?.launchMode
           const normalized = savedMode === 'live' ? 'live' : 'early_access'
           setLaunchGateModeState(normalized)
-          if (!isPrivateCheckoutTest) {
-            setPhaseIdState(resolveLaunchGatePhase(normalized))
-          }
+          setPhaseIdState(resolveLaunchGatePhase(normalized))
           try {
             sessionStorage.setItem(LAUNCH_GATE_CACHE_KEY, normalized)
           } catch {

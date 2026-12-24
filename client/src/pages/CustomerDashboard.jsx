@@ -48,7 +48,14 @@ export default function CustomerDashboard() {
         qs.set('trackingNumber', order.trackingNumber || order.trackingId)
       }
       if (order.bigshipCourierId) qs.set('courierId', order.bigshipCourierId)
-      const res = await fetch(`/api/bigship/orders/track?${qs.toString()}`)
+      const headers = {}
+      try {
+        const token = await currentUser?.getIdToken?.()
+        if (token) headers.Authorization = `Bearer ${token}`
+      } catch {
+        // ignore in mock test envs
+      }
+      const res = await fetch(`/api/bigship/orders/track?${qs.toString()}`, { headers })
       const data = await res.json().catch(() => ({}))
       if (!res.ok || !data.ok) {
         throw new Error(data.error || 'Live courier tracking not available yet.')
@@ -121,9 +128,16 @@ export default function CustomerDashboard() {
       if (activeAction.type === 'cancel') {
         const res = await submitCustomerOrderCancellation(order, combinedReason, products)
         if (order.bigshipOrderId) {
+          const cancelHeaders = { 'Content-Type': 'application/json' }
+          try {
+            const token = await currentUser?.getIdToken?.()
+            if (token) cancelHeaders.Authorization = `Bearer ${token}`
+          } catch {
+            // ignore
+          }
           fetch('/api/bigship/orders/cancel', {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: cancelHeaders,
             body: JSON.stringify({
               customGlobalOrderId: order.bigshipOrderId,
               reason: combinedReason || 'Customer requested cancellation',

@@ -5,29 +5,33 @@ const checkoutRouter = require('./checkout')
 
 const router = express.Router()
 
+const ALLOWED_PUBLIC_ORIGINS = new Set([
+  'https://www.protectgummies.com',
+  'https://protectgummies.com',
+  'http://localhost:5173',
+  'http://localhost:3000',
+  'http://127.0.0.1:5173',
+  'http://127.0.0.1:3000',
+])
+
 function resolvePublicBaseUrl(req) {
   const configured = String(process.env.PUBLIC_SITE_URL || '').trim().replace(/\/+$/, '')
   if (configured) return configured
 
-  // Preserve the browser's exact origin (important when Vite dev server on :5173 proxies /api to :3000)
+  // Only allow explicitly allowlisted origins to prevent Host/Origin header injection into return_url
   const originHeader = String(req.headers.origin || '').trim().replace(/\/+$/, '')
-  if (originHeader) {
-    try {
-      const parsed = new URL(originHeader)
-      if ((parsed.protocol === 'http:' || parsed.protocol === 'https:') && parsed.host) {
-        return `${parsed.protocol}//${parsed.host}`
-      }
-    } catch {
-      // fall through to forwarded host headers
-    }
+  if (originHeader && ALLOWED_PUBLIC_ORIGINS.has(originHeader)) {
+    return originHeader
   }
 
-  const protoHeader = String(req.headers['x-forwarded-proto'] || req.protocol || 'http').split(',')[0].trim()
-  const host = String(req.headers['x-forwarded-host'] || req.headers.host || 'localhost:3000').split(',')[0].trim()
-  // Sanitize host header to prevent host-header injection
-  const safeHost = /^[a-z0-9.-]+(:\d+)?$/i.test(host) ? host : 'localhost:3000'
-  const safeProto = protoHeader === 'https' ? 'https' : 'http'
-  return `${safeProto}://${safeHost}`
+  const protoHeader = String(req.headers['x-forwarded-proto'] || req.protocol || 'https').split(',')[0].trim()
+  const host = String(req.headers['x-forwarded-host'] || req.headers.host || '').split(',')[0].trim()
+  const candidate = `${protoHeader === 'http' ? 'http' : 'https'}://${host}`
+  if (ALLOWED_PUBLIC_ORIGINS.has(candidate)) {
+    return candidate
+  }
+
+  return 'https://www.protectgummies.com'
 }
 
 /**

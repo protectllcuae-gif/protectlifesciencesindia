@@ -257,11 +257,12 @@ export default function OrdersManager({ orders, loading, onRefresh }) {
     setActionError('')
     setOrderFeedbackMap((prev) => ({ ...prev, [ord.id]: null }))
     try {
+      const headers = await getAdminAuthHeaders()
       const qs = new URLSearchParams()
       if (ord.bigshipOrderId) qs.set('customGlobalOrderId', ord.bigshipOrderId)
       if (ord.trackingNumber) qs.set('trackingNumber', ord.trackingNumber)
       if (ord.bigshipCourierId) qs.set('courierId', ord.bigshipCourierId)
-      const res = await fetch(`/api/bigship/orders/track?${qs.toString()}`)
+      const res = await fetch(`/api/bigship/orders/track?${qs.toString()}`, { headers })
       const data = await res.json().catch(() => ({}))
       if (!res.ok || !data.ok) {
         throw new Error(data.error || 'Could not fetch Bigship tracking.')

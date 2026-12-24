@@ -6,10 +6,12 @@ const bigshipRoutes = require('../server/routes/bigship')
 const hdfcRoutes = require('../server/routes/hdfc')
 
 const app = express()
+app.disable('x-powered-by')
 
-app.use(express.urlencoded({ extended: true }))
+app.use(express.urlencoded({ extended: true, limit: '100kb' }))
 app.use(
   express.json({
+    limit: '100kb',
     verify: (req, _res, buf) => {
       req.rawBody = buf
     },

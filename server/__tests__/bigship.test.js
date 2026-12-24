@@ -295,7 +295,19 @@ test('HTTP /api/bigship/status reports configuration without leaking secrets', a
     assert.equal(body.hasAccessKey, true)
     assert.equal(body.hasPassword, false)
     assert.equal(body.configured, false)
+    assert.equal(body.warehouseId, undefined)
     assert.equal(JSON.stringify(body).includes('secret-access-key-value'), false)
+
+    // Security regression: unauthenticated cancel and track must be rejected (401/503)
+    const cancelResp = await fetch(`http://127.0.0.1:${port}/api/bigship/orders/cancel`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ customGlobalOrderId: '999999999', isAdminAction: false }),
+    })
+    assert.equal(cancelResp.status === 401 || cancelResp.status === 503, true)
+
+    const trackResp = await fetch(`http://127.0.0.1:${port}/api/bigship/orders/track?customGlobalOrderId=999999999`)
+    assert.equal(trackResp.status === 401 || trackResp.status === 503, true)
   } finally {
     server.close()
     process.env.BIGSHIP_ACCESS_KEY = prevKey

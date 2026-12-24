@@ -3,9 +3,11 @@ service firebase.storage {
   match /b/{bucket}/o {
     function isAdmin() {
       return request.auth != null && (
-        request.auth.token.email == 'admin@protectgummies.com' ||
-        request.auth.token.email == 'protectlifesciences@gmail.com' ||
-        request.auth.token.email == 'protectllcuae@gmail.com' ||
+        ('email' in request.auth.token && (
+          request.auth.token.email == 'admin@protectgummies.com' ||
+          request.auth.token.email == 'protectlifesciences@gmail.com' ||
+          request.auth.token.email == 'protectllcuae@gmail.com'
+        )) ||
         firestore.exists(/databases/(default)/documents/admins/$(request.auth.uid))
       );
     }

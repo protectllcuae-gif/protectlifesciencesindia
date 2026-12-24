@@ -50,7 +50,10 @@ function timingSafeStringMatch(a, b) {
 
 function verifyMetaWebhookSignature(req) {
   const appSecret = (process.env.WHATSAPP_APP_SECRET || '').trim()
-  if (!appSecret) return true
+  if (!appSecret) {
+    const isProd = process.env.NODE_ENV === 'production' || process.env.VERCEL === '1'
+    return !isProd
+  }
   const signatureHeader = String(req.get('x-hub-signature-256') || '')
   if (!signatureHeader.startsWith('sha256=')) return false
   const rawBody = req.rawBody || Buffer.from(JSON.stringify(req.body || {}), 'utf8')
@@ -167,13 +170,14 @@ router.get('/whatsapp/status', (_req, res) => {
 /**
  * Website Smart Concierge endpoint returning structured product recommendations & bot replies.
  */
-router.post('/whatsapp/bot-reply', (req, res) => {
+router.post('/whatsapp/bot-reply', async (req, res) => {
   const clientIp = req.ip || req.socket?.remoteAddress || 'unknown'
   if (!checkBotRateLimit(clientIp)) {
     return res.status(429).json({ error: 'Too many messages. Please wait a moment.' })
   }
   const message = String(req.body?.message || '').slice(0, 500)
-  const catalog = Array.isArray(req.body?.catalog) ? req.body.catalog : undefined
+  // Always use authoritative server catalog rather than trusting client-supplied product prices/links
+  const catalog = await loadCatalogProducts().catch(() => undefined)
   const result = generateBotReply(message, { catalog })
   return res.json(result)
 })

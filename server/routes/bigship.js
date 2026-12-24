@@ -17,16 +17,36 @@ function getAllowedAdminEmails() {
   return new Set([...defaults, ...extra])
 }
 
-async function verifyAdminRequest(req) {
-  const apiKey = process.env.VITE_FIREBASE_API_KEY
+const bigshipRateBuckets = new Map()
+function checkBigshipRateLimit(req, limit = 20, windowMs = 60_000) {
+  const rawIp = req.headers['x-forwarded-for'] || req.ip || 'unknown'
+  const ip = String(rawIp).split(',')[0].trim() || 'unknown'
+  const now = Date.now()
+  if (bigshipRateBuckets.size > 5000) {
+    for (const [k, v] of bigshipRateBuckets.entries()) {
+      if (now > v.resetAt) bigshipRateBuckets.delete(k)
+    }
+  }
+  const entry = bigshipRateBuckets.get(ip) || { count: 0, resetAt: now + windowMs }
+  if (now > entry.resetAt) {
+    entry.count = 0
+    entry.resetAt = now + windowMs
+  }
+  entry.count += 1
+  bigshipRateBuckets.set(ip, entry)
+  return entry.count <= limit
+}
+
+async function verifyFirebaseUser(req) {
+  const apiKey = String(process.env.VITE_FIREBASE_API_KEY || process.env.FIREBASE_API_KEY || '').trim()
   if (!apiKey) {
-    return { ok: true, bypassed: true }
+    return { ok: false, status: 503, error: 'Authentication service is not configured.' }
   }
 
   const authHeader = String(req.headers.authorization || '')
   const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : ''
   if (!token) {
-    return { ok: false, status: 401, error: 'Admin sign-in token required.' }
+    return { ok: false, status: 401, error: 'Sign-in authentication token required.' }
   }
 
   try {
@@ -39,16 +59,74 @@ async function verifyAdminRequest(req) {
       }
     )
     const data = await res.json().catch(() => ({}))
-    const email = String(data?.users?.[0]?.email || '').trim().toLowerCase()
-    if (!res.ok || !email) {
-      return { ok: false, status: 401, error: 'Invalid or expired admin session.' }
+    const user = data?.users?.[0]
+    const uid = String(user?.localId || '').trim()
+    const email = String(user?.email || '').trim().toLowerCase()
+    if (!res.ok || !uid || user?.disabled === true) {
+      return { ok: false, status: 401, error: 'Invalid or expired authentication session.' }
     }
-    if (!getAllowedAdminEmails().has(email)) {
-      return { ok: false, status: 403, error: 'Account is not authorized for shipping admin actions.' }
-    }
-    return { ok: true, email }
+    return { ok: true, uid, email, token, isAdmin: Boolean(email && getAllowedAdminEmails().has(email)) }
   } catch {
-    return { ok: false, status: 401, error: 'Could not verify admin session.' }
+    return { ok: false, status: 401, error: 'Could not verify authentication session.' }
+  }
+}
+
+async function verifyAdminRequest(req) {
+  const auth = await verifyFirebaseUser(req)
+  if (!auth.ok) return auth
+  if (!auth.isAdmin) {
+    return { ok: false, status: 403, error: 'Account is not authorized for shipping admin actions.' }
+  }
+  return auth
+}
+
+async function verifyCustomerOwnsBigshipShipment({ uid, token, customGlobalOrderId, trackingNumber }) {
+  const projectId = String(process.env.FIREBASE_PROJECT_ID || process.env.VITE_FIREBASE_PROJECT_ID || '').trim()
+  if (!projectId || !uid || !token) return false
+
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), 5000)
+  try {
+    const endpoint = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(projectId)}/databases/(default)/documents:runQuery`
+    const res = await fetch(endpoint, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      signal: controller.signal,
+      body: JSON.stringify({
+        structuredQuery: {
+          from: [{ collectionId: 'orders' }],
+          where: {
+            fieldFilter: {
+              field: { fieldPath: 'userId' },
+              op: 'EQUAL',
+              value: { stringValue: uid },
+            },
+          },
+          limit: 50,
+        },
+      }),
+    })
+    if (!res.ok) return false
+    const rows = await res.json().catch(() => [])
+    if (!Array.isArray(rows)) return false
+    const targetOrderId = String(customGlobalOrderId || '').trim()
+    const targetTracking = String(trackingNumber || '').trim()
+    return rows.some((row) => {
+      const f = row?.document?.fields
+      if (!f) return false
+      const bId = String(f.bigshipOrderId?.stringValue || '').trim()
+      const tNum = String(f.trackingNumber?.stringValue || f.trackingId?.stringValue || '').trim()
+      if (targetOrderId && bId && bId === targetOrderId) return true
+      if (targetTracking && tNum && tNum === targetTracking) return true
+      return false
+    })
+  } catch {
+    return false
+  } finally {
+    clearTimeout(timer)
   }
 }
 
@@ -70,18 +148,14 @@ function sendBigshipError(res, err) {
  */
 router.get('/status', async (req, res) => {
   const config = bigship.getBigshipConfig()
-  const basePayload = {
+  const publicPayload = {
     configured: config.configured,
-    mode: config.mode,
     hasAccessKey: config.hasAccessKey,
     hasPassword: Boolean(config.password),
-    username: config.username ? `${config.username.slice(0, 3)}***` : null,
-    sourcePincode: config.sourcePincode,
-    warehouseId: config.warehouseId,
   }
 
-  if (!config.configured || req.query.live !== '1') {
-    return res.json(basePayload)
+  if (req.query.live !== '1') {
+    return res.json(publicPayload)
   }
 
   const authCheck = await verifyAdminRequest(req)
@@ -89,10 +163,22 @@ router.get('/status', async (req, res) => {
     return res.status(authCheck.status).json({ error: authCheck.error })
   }
 
+  const adminPayload = {
+    ...publicPayload,
+    mode: config.mode,
+    username: config.username ? `${config.username.slice(0, 3)}***` : null,
+    sourcePincode: config.sourcePincode,
+    warehouseId: config.warehouseId,
+  }
+
+  if (!config.configured) {
+    return res.json(adminPayload)
+  }
+
   try {
     const profile = await bigship.getProfile()
     return res.json({
-      ...basePayload,
+      ...adminPayload,
       connected: true,
       outboundEnabled: profile.is_outbound_service_enabled === '1' || profile.is_outbound_service_enabled === true,
       walletBalance: profile.userWallet?.Balance ?? null,
@@ -100,7 +186,7 @@ router.get('/status', async (req, res) => {
     })
   } catch (err) {
     return res.json({
-      ...basePayload,
+      ...adminPayload,
       connected: false,
       connectionError: err?.message || 'Bigship login failed',
     })
@@ -112,6 +198,9 @@ router.get('/status', async (req, res) => {
  * Checks pincode serviceability & courier shipping quotes for Checkout or Admin.
  */
 router.post('/rates', async (req, res) => {
+  if (!checkBigshipRateLimit(req, 20, 60_000)) {
+    return res.status(429).json({ ok: false, error: 'Too many rate checks. Please wait a minute.' })
+  }
   try {
     const config = bigship.getBigshipConfig()
     if (!config.configured) {
@@ -262,17 +351,33 @@ router.post('/orders/ship', async (req, res) => {
  * Cancels a Bigship shipment before Rider-Assigned status.
  */
 router.post('/orders/cancel', async (req, res) => {
+  if (!checkBigshipRateLimit(req, 10, 60_000)) {
+    return res.status(429).json({ ok: false, error: 'Too many cancellation requests. Please wait a minute.' })
+  }
   try {
     const { customGlobalOrderId, isAdminAction, reason } = req.body || {}
-    if (isAdminAction) {
-      const authCheck = await verifyAdminRequest(req)
-      if (!authCheck.ok) return res.status(authCheck.status).json({ error: authCheck.error })
-    }
     if (!customGlobalOrderId) {
       return res.status(400).json({ error: 'customGlobalOrderId is required.' })
     }
+
+    const authCheck = isAdminAction ? await verifyAdminRequest(req) : await verifyFirebaseUser(req)
+    if (!authCheck.ok) {
+      return res.status(authCheck.status).json({ error: authCheck.error })
+    }
+
+    if (!authCheck.isAdmin) {
+      const ownsOrder = await verifyCustomerOwnsBigshipShipment({
+        uid: authCheck.uid,
+        token: authCheck.token,
+        customGlobalOrderId,
+      })
+      if (!ownsOrder) {
+        return res.status(403).json({ error: 'You are not authorized to cancel this shipment.' })
+      }
+    }
+
     const data = await bigship.cancelOrder(customGlobalOrderId, {
-      reason: String(reason || 'Customer requested cancellation').trim(),
+      reason: String(reason || 'Customer requested cancellation').trim().slice(0, 200),
     })
     return res.json({ ok: true, data })
   } catch (err) {
@@ -282,14 +387,35 @@ router.post('/orders/cancel', async (req, res) => {
 
 /**
  * GET /api/bigship/orders/track
- * Fetches live shipment tracking checkpoints by ?customGlobalOrderId=... or ?trackingNumber=...
+ * Fetches live shipment tracking checkpoints (requires verified Admin or owning customer token).
  */
 router.get('/orders/track', async (req, res) => {
+  if (!checkBigshipRateLimit(req, 20, 60_000)) {
+    return res.status(429).json({ ok: false, error: 'Too many tracking requests. Please wait a minute.' })
+  }
   try {
     const customGlobalOrderId = String(req.query.customGlobalOrderId || '').trim()
     const trackingNumber = String(req.query.trackingNumber || '').trim()
     const courierId = String(req.query.courierId || '').trim()
     const trackSegment = String(req.query.trackSegment || 'domestic_b2c').trim()
+
+    const authCheck = await verifyFirebaseUser(req)
+    if (!authCheck.ok) {
+      return res.status(authCheck.status).json({ error: authCheck.error })
+    }
+
+    if (!authCheck.isAdmin) {
+      const ownsOrder = await verifyCustomerOwnsBigshipShipment({
+        uid: authCheck.uid,
+        token: authCheck.token,
+        customGlobalOrderId,
+        trackingNumber,
+      })
+      if (!ownsOrder) {
+        return res.status(403).json({ error: 'You are not authorized to track this shipment.' })
+      }
+    }
+
     const data = await bigship.trackOrder({ customGlobalOrderId, trackingNumber, courierId, trackSegment })
     return res.json({ ok: true, tracking: data })
   } catch (err) {

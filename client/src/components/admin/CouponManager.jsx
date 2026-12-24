@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react'
 import { db } from '../../firebase'
 import {
-  collection, getDocs, addDoc, updateDoc, deleteDoc, doc, serverTimestamp
+  collection, getDocs, setDoc, updateDoc, deleteDoc, doc, serverTimestamp
 } from 'firebase/firestore'
 
 const EMPTY = { code: '', discount: '', type: 'percentage', minOrder: '', maxUses: '', active: true }
@@ -62,7 +62,7 @@ export default function CouponManager() {
       if (editId) {
         await updateDoc(doc(db, 'coupons', editId), { ...data, updatedAt: serverTimestamp() })
       } else {
-        await addDoc(collection(db, 'coupons'), { ...data, usedCount: 0, createdAt: serverTimestamp() })
+        await setDoc(doc(db, 'coupons', cleanCode), { ...data, usedCount: 0, createdAt: serverTimestamp() }, { merge: true })
       }
       setForm(EMPTY); setEditId(null); setShowForm(false); fetchCoupons()
     } catch (err) {

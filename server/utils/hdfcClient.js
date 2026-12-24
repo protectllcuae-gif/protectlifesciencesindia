@@ -163,7 +163,9 @@ function verifyHdfcCallbackSignature(params = {}, responseKey = '') {
 
 function verifyHdfcWebhookBasicAuth(authHeader, config = getHdfcConfig()) {
   if (!config.webhookUsername || !config.webhookPassword) {
-    return { ok: true, checked: false }
+    // Fail closed in production so missing webhook credentials never bypass authentication
+    const isProd = process.env.NODE_ENV === 'production' || process.env.VERCEL === '1'
+    return { ok: !isProd, checked: isProd }
   }
   const raw = String(authHeader || '')
   if (!raw.startsWith('Basic ')) {

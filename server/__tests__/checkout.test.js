@@ -267,12 +267,12 @@ test('HTTP checkout endpoints verify payment signatures, webhooks, and config mo
     })
     assert.equal(whBadRes.status, 400)
 
-    const minAmountRes = await fetch(`${base}/api/create-order`, {
+    const retiredDirectOrderRes = await fetch(`${base}/api/create-order`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ amount: 50, currency: 'INR', receipt: 'rcpt_min' }),
     })
-    assert.equal(minAmountRes.status, 400)
+    assert.equal(retiredDirectOrderRes.status, 410)
 
     const verifyMissingRes = await fetch(`${base}/api/verify-payment`, {
       method: 'POST',

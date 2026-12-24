@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react'
 import { Link, useOutletContext } from 'react-router-dom'
 import { db } from '../firebase'
-import { collection, addDoc, getDocs, query, where, serverTimestamp } from 'firebase/firestore'
+import { collection, addDoc, doc, getDoc, serverTimestamp } from 'firebase/firestore'
 
 function loadRazorpayScript() {
   return new Promise((resolve) => {
@@ -232,10 +232,9 @@ export default function Checkout() {
     const code = couponInput.trim().toUpperCase()
     if (!code) return
     try {
-      const q = query(collection(db, 'coupons'), where('code', '==', code))
-      const snap = await getDocs(q)
-      if (!snap.empty && snap.docs?.length > 0) {
-        const couponDoc = snap.docs[0].data()
+      const snap = await getDoc(doc(db, 'coupons', code))
+      if (snap?.exists?.()) {
+        const couponDoc = snap.data()
         if (couponDoc.active === false) {
           setAppliedCoupon('')
           setAppliedCouponData(null)
