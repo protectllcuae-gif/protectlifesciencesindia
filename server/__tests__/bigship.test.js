@@ -226,6 +226,45 @@ test('trackOrder includes track_segment and courier_id, and cancelOrder includes
   assert.equal(cancelCall.body.MasterCustomOrderId, '749969249')
 })
 
+test('createDraftOrder auto-retries with unique suffix when Bigship reports duplicate OrderInvoiceNo', async () => {
+  bigship.clearBigshipSessionCache()
+  const invoiceNos = []
+  const mockTransport = async ({ url, body }) => {
+    const parsed = body ? JSON.parse(body) : null
+    if (url.endsWith('api/outbound/login')) {
+      return {
+        status: 200,
+        json: {
+          status: true,
+          status_code: 200,
+          data: { token: 'tok-dup', tokenExpiringAt: new Date(Date.now() + 3600_000).toISOString() },
+        },
+      }
+    }
+    if (url.endsWith('api/outbound/create-order')) {
+      invoiceNos.push(parsed.OrderInvoiceNo)
+      if (invoiceNos.length === 1) {
+        return {
+          status: 422,
+          json: { status: false, message: 'The order invoice number must be unique for your account.', status_code: 422 },
+        }
+      }
+      return {
+        status: 200,
+        json: { status: true, status_code: 200, data: { CustomGlobalOrderId: '99887766' } },
+      }
+    }
+    throw new Error(`Unexpected URL: ${url}`)
+  }
+
+  const out = await bigship.createDraftOrder({ OrderInvoiceNo: 'cod-123-dup' }, { config: TEST_CONFIG, transport: mockTransport })
+  assert.equal(out.customGlobalOrderId, '99887766')
+  assert.equal(invoiceNos.length, 2)
+  assert.equal(invoiceNos[0], 'cod-123-dup')
+  assert.notEqual(invoiceNos[1], 'cod-123-dup')
+  assert.match(invoiceNos[1], /^cod-123-dup-[A-Z0-9]+$/)
+})
+
 test('HTTP /api/bigship/status reports configuration without leaking secrets', async () => {
   const prevKey = process.env.BIGSHIP_ACCESS_KEY
   const prevPass = process.env.BIGSHIP_PASSWORD

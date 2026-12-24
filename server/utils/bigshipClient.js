@@ -530,15 +530,41 @@ async function calculateRates(
 }
 
 async function createDraftOrder(orderPayload, opts = {}) {
-  const res = await callBigship({
-    endpoint: 'api/outbound/create-order',
-    method: 'POST',
-    body: orderPayload,
-    ...opts,
-  })
-  return {
-    customGlobalOrderId: String(res.data?.CustomGlobalOrderId || ''),
-    raw: res,
+  try {
+    const res = await callBigship({
+      endpoint: 'api/outbound/create-order',
+      method: 'POST',
+      body: orderPayload,
+      ...opts,
+    })
+    return {
+      customGlobalOrderId: String(res.data?.CustomGlobalOrderId || ''),
+      raw: res,
+    }
+  } catch (err) {
+    const msg = String(err?.message || '').toLowerCase()
+    if (msg.includes('invoice number') && msg.includes('unique')) {
+      const suffix = Date.now().toString(36).slice(-5).toUpperCase()
+      const baseInv = String(orderPayload?.OrderInvoiceNo || 'PLS')
+        .replace(/[^a-zA-Z0-9-]+/g, '-')
+        .replace(/^-+|-+$/g, '')
+        .slice(0, 26)
+      const retryPayload = {
+        ...orderPayload,
+        OrderInvoiceNo: `${baseInv}-${suffix}`,
+      }
+      const res = await callBigship({
+        endpoint: 'api/outbound/create-order',
+        method: 'POST',
+        body: retryPayload,
+        ...opts,
+      })
+      return {
+        customGlobalOrderId: String(res.data?.CustomGlobalOrderId || ''),
+        raw: res,
+      }
+    }
+    throw err
   }
 }
 
@@ -577,28 +603,65 @@ async function placeOrder({ masterCustomOrderId, courierId, riskTypeId = 2, invo
   }
 }
 
+function selectDiverseCourierCandidates(rates = [], maxCount = 5) {
+  const seenBrands = new Set()
+  const primary = []
+  const secondary = []
+  for (const r of rates) {
+    const brand = String(r.courierName || '').trim().split(/\s+/)[0].toLowerCase()
+    if (brand && !seenBrands.has(brand)) {
+      seenBrands.add(brand)
+      primary.push(r)
+    } else {
+      secondary.push(r)
+    }
+  }
+  return [...primary, ...secondary].slice(0, maxCount)
+}
+
 async function shipOrderOneClick({ order, warehouseId = null, courierId = null, boxSpec = {} }, opts = {}) {
   const config = opts.config || getBigshipConfig()
   const resolvedWarehouse = warehouseId || (await resolvePickupWarehouseId(opts))
-  const orderPayload = buildDomesticB2cOrderPayload({
-    order,
-    warehouseId: resolvedWarehouse,
-    boxSpec,
-    config,
-  })
-  const draft = await createDraftOrder(orderPayload, opts)
-  const rates = await getOrderCourierRates(draft.customGlobalOrderId, opts)
+
+  let customGlobalOrderId = null
+  let rates = null
+
+  // Reuse an existing active draft on this order instead of triggering duplicate OrderInvoiceNo 422
+  if (order?.bigshipOrderId && !order?.bigshipCancelledAt && !order?.trackingNumber) {
+    try {
+      const existingRates = await getOrderCourierRates(String(order.bigshipOrderId), opts)
+      if (Array.isArray(existingRates) && existingRates.length > 0) {
+        customGlobalOrderId = String(order.bigshipOrderId)
+        rates = existingRates
+      }
+    } catch {
+      // fall through to create a fresh draft
+    }
+  }
+
+  if (!customGlobalOrderId) {
+    const orderPayload = buildDomesticB2cOrderPayload({
+      order,
+      warehouseId: resolvedWarehouse,
+      boxSpec,
+      config,
+    })
+    const draft = await createDraftOrder(orderPayload, opts)
+    customGlobalOrderId = draft.customGlobalOrderId
+    rates = await getOrderCourierRates(customGlobalOrderId, opts)
+  }
+
   if (!rates || rates.length === 0) {
     const err = new Error('No serviceable couriers found by Bigship for this delivery pincode.')
     err.httpStatus = 422
-    err.customGlobalOrderId = draft.customGlobalOrderId
+    err.customGlobalOrderId = customGlobalOrderId
     throw err
   }
 
   const explicitChoice = courierId
     ? rates.find((r) => String(r.courierId) === String(courierId))
     : null
-  const candidates = explicitChoice ? [explicitChoice] : rates.slice(0, 3)
+  const candidates = explicitChoice ? [explicitChoice] : selectDiverseCourierCandidates(rates, 5)
 
   let placed = null
   let chosenRate = candidates[0]
@@ -609,7 +672,7 @@ async function shipOrderOneClick({ order, warehouseId = null, courierId = null, 
       chosenRate = candidate
       placed = await placeOrder(
         {
-          masterCustomOrderId: draft.customGlobalOrderId,
+          masterCustomOrderId: customGlobalOrderId,
           courierId: candidate.courierId,
           riskTypeId: config.riskTypeId,
         },
@@ -629,13 +692,13 @@ async function shipOrderOneClick({ order, warehouseId = null, courierId = null, 
 
   if (!placed) {
     const err = lastError || new Error('Failed to manifest shipment with Bigship.')
-    err.customGlobalOrderId = draft.customGlobalOrderId
+    err.customGlobalOrderId = customGlobalOrderId
     err.rates = rates
     throw err
   }
 
   return {
-    customGlobalOrderId: draft.customGlobalOrderId,
+    customGlobalOrderId,
     referenceNumber: placed.referenceNumber,
     awbAssigned: placed.awbAssigned,
     courierId: String(chosenRate.courierId),
@@ -659,14 +722,27 @@ async function trackOrder({ customGlobalOrderId, trackingNumber, courierId, trac
   if (customGlobalOrderId) params.CustomGlobalOrderId = String(customGlobalOrderId)
   if (trackingNumber) params.TrackingNumber = String(trackingNumber)
   if (courierId) params.courier_id = String(courierId)
-  const res = await callBigship({
-    endpoint: 'api/outbound/track-order',
-    method: 'GET',
-    query: params,
-    body: params,
-    ...opts,
-  })
-  return res.data || {}
+  try {
+    const res = await callBigship({
+      endpoint: 'api/outbound/track-order',
+      method: 'GET',
+      query: params,
+      body: params,
+      ...opts,
+    })
+    return res.data || {}
+  } catch (err) {
+    const msg = String(err?.message || '').toLowerCase()
+    if (msg.includes('error fetching tracking information') || msg.includes('tracking not found')) {
+      return {
+        order_status: 'AWB Assigned — Awaiting Pickup Scan',
+        tracking_number: trackingNumber || customGlobalOrderId,
+        pendingScan: true,
+        checkpoints: [],
+      }
+    }
+    throw err
+  }
 }
 
 async function cancelOrder(customGlobalOrderId, opts = {}) {

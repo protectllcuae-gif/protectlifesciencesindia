@@ -384,15 +384,14 @@ describe('Product, Checkout & Admin End-to-End Logic', () => {
     render(<OrdersManager orders={[sampleOrder]} loading={false} onRefresh={vi.fn()} />)
 
     fireEvent.click(screen.getByText('#9SIDU5H6'))
-    fireEvent.change(screen.getByLabelText('Courier Partner'), { target: { value: 'Blue Dart' } })
-    fireEvent.change(screen.getByPlaceholderText(/Enter tracking ID/i), { target: { value: 'BD99887766IN' } })
+    fireEvent.change(screen.getByPlaceholderText(/Enter tracking ID/i), { target: { value: 'BGSC99887766' } })
     fireEvent.click(screen.getByRole('button', { name: /Print Delivery Sheet/i }))
 
     const dialog = await screen.findByRole('dialog', { name: /Printable Courier Delivery Sheet/i })
     expect(dialog).toHaveTextContent('DELIVER TO (RECIPIENT)')
     expect(dialog).toHaveTextContent('COURIER & FULFILLMENT DETAILS')
-    expect(dialog).toHaveTextContent('Blue Dart')
-    expect(dialog).toHaveTextContent('BD99887766IN')
+    expect(dialog).toHaveTextContent('Bigship')
+    expect(dialog).toHaveTextContent('BGSC99887766')
     expect(dialog).toHaveTextContent('PREPAID ONLINE (DO NOT COLLECT CASH)')
     expect(dialog).toHaveTextContent('PIN: 411014')
     expect(screen.getByRole('button', { name: /Print Sheet/i })).toBeInTheDocument()

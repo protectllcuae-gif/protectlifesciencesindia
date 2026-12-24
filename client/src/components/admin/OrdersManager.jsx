@@ -4,7 +4,6 @@ import { doc, updateDoc, deleteDoc } from 'firebase/firestore'
 import { auth, db } from '../../firebase'
 import { useProducts } from '../../context/ProductContext'
 import {
-  COURIER_PARTNERS,
   formatOrderDeliverySheet,
   generateDeliverySheetsPdf,
 } from '../../utils/deliverySheetPdf'
@@ -42,7 +41,6 @@ export default function OrdersManager({ orders, loading, onRefresh }) {
   const [filter, setFilter] = useState('All')
   const [expandedId, setExpandedId] = useState(null)
   const [trackingMap, setTrackingMap] = useState({})
-  const [courierMap, setCourierMap] = useState({})
   const [notesMap, setNotesMap] = useState({})
   const [savingId, setSavingId] = useState(null)
   const [printOrders, setPrintOrders] = useState(null)
@@ -365,21 +363,22 @@ export default function OrdersManager({ orders, loading, onRefresh }) {
   const handleSaveTracking = async (ord) => {
     const orderId = ord.id
     const tn = (trackingMap[orderId] ?? ord.trackingNumber ?? '').trim()
-    const courierPartner = (courierMap[orderId] ?? ord.courierPartner ?? 'Delhivery').trim()
+    const courierPartner = (ord.courierPartner || 'Bigship').trim()
     const dispatchNotes = (notesMap[orderId] ?? ord.dispatchNotes ?? '').trim()
-    if (!tn && !courierPartner && !dispatchNotes) return
+    if (!tn && !dispatchNotes) return
     setSavingId(orderId)
     setActionError('')
     try {
       await updateDoc(doc(db, 'orders', orderId), {
         trackingNumber: tn,
-        courierPartner: courierPartner || 'Delhivery',
+        courierPartner: courierPartner || 'Bigship',
         dispatchNotes,
         updatedAt: new Date().toISOString(),
       })
+      setOrderFeedback(orderId, 'success', 'Order shipping notes / AWB saved.')
       if (onRefresh) await onRefresh()
     } catch (err) {
-      setActionError(err?.message || 'Failed to save courier & tracking details.')
+      setOrderFeedback(orderId, 'error', err?.message || 'Failed to save shipping details.')
     } finally {
       setSavingId(null)
     }
@@ -421,7 +420,7 @@ export default function OrdersManager({ orders, loading, onRefresh }) {
     const map = {}
     for (const o of orders) {
       map[o.id] = {
-        courierPartner: courierMap[o.id] ?? o.courierPartner,
+        courierPartner: o.courierPartner || 'Bigship',
         trackingNumber: trackingMap[o.id] ?? o.trackingNumber,
         dispatchNotes: notesMap[o.id] ?? o.dispatchNotes,
       }
@@ -680,9 +679,9 @@ export default function OrdersManager({ orders, loading, onRefresh }) {
                           {ord.paymentMethod}
                         </span>
                       )}
-                      {ord.courierPartner && (
+                      {isBigshipBooked && ord.courierPartner && (
                         <span style={{ fontSize: '11px', color: '#86efac', fontWeight: 600 }}>
-                          &bull; {ord.courierPartner}
+                          &bull; Bigship ({ord.courierPartner})
                         </span>
                       )}
                     </div>
@@ -1075,23 +1074,13 @@ export default function OrdersManager({ orders, loading, onRefresh }) {
                           </select>
                         </label>
 
-                        <label style={{ width: 'auto', flexDirection: 'row', alignItems: 'center', gap: '8px' }}>
-                          Courier:
-                          <select
-                            aria-label="Courier Partner"
-                            value={courierMap[ord.id] ?? ord.courierPartner ?? 'Delhivery'}
-                            disabled={savingId === ord.id}
-                            onChange={(e) => setCourierMap({ ...courierMap, [ord.id]: e.target.value })}
-                            style={{ width: 'auto' }}
-                          >
-                            {ord.courierPartner && !COURIER_PARTNERS.includes(ord.courierPartner) && (
-                              <option value={ord.courierPartner}>{ord.courierPartner}</option>
-                            )}
-                            {COURIER_PARTNERS.map((partner) => (
-                              <option key={partner} value={partner}>{partner}</option>
-                            ))}
-                          </select>
-                        </label>
+                        <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', padding: '6px 10px', borderRadius: '8px', background: 'rgba(16, 185, 129, 0.1)', border: '1px solid rgba(16, 185, 129, 0.25)', fontSize: '12px', color: '#a7f3d0' }}>
+                          <Truck size={14} color="#10B981" />
+                          <span>
+                            Shipping Provider: <strong style={{ color: '#fff' }}>Bigship</strong>
+                            {isBigshipBooked && ord.courierPartner && ord.courierPartner !== 'Bigship' ? ` (${ord.courierPartner})` : ''}
+                          </span>
+                        </div>
                       </div>
 
                       <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px' }}>

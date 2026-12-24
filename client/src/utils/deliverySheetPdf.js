@@ -9,18 +9,7 @@ import {
 const CANVAS_W = 1240
 const CANVAS_H = 1754
 
-export const COURIER_PARTNERS = [
-  'Bigship',
-  'Delhivery',
-  'Blue Dart',
-  'DTDC',
-  'India Post / Speed Post',
-  'Xpressbees',
-  'Amazon Shipping',
-  'Shiprocket',
-  'Ecom Express',
-  'Other',
-]
+export const COURIER_PARTNERS = ['Bigship']
 
 export function formatOrderDeliverySheet(ord = {}, overrides = {}) {
   const orderId = String(ord.id || 'ORDER')
@@ -58,7 +47,7 @@ export function formatOrderDeliverySheet(ord = {}, overrides = {}) {
   const courierPartner =
     overrides.courierPartner !== undefined
       ? overrides.courierPartner
-      : ord.courierPartner || 'Standard Courier'
+      : ord.courierPartner || 'Bigship'
   const trackingNumber =
     overrides.trackingNumber !== undefined
       ? overrides.trackingNumber
@@ -83,7 +72,7 @@ export function formatOrderDeliverySheet(ord = {}, overrides = {}) {
     state,
     pincode,
     cityStatePin,
-    courierPartner: courierPartner || 'Standard Courier',
+    courierPartner: courierPartner || 'Bigship',
     trackingNumber: trackingNumber || 'Pending AWB Assignment',
     dispatchNotes: dispatchNotes || 'Handle With Care',
     paymentMethod,
