@@ -6,6 +6,7 @@ import { useProducts } from '../context/ProductContext'
 import { useCampaign } from '../context/CampaignContext'
 import { resolveBundleProducts, seedBundles } from '../bundles-catalog'
 import SEO from '../components/SEO'
+import { trackSearch, trackViewItemList } from '../utils/tracking'
 
 const GOAL_FILTER_OPTIONS = [
   { id: 'All', label: 'All Products', match: () => true },
@@ -203,6 +204,21 @@ export default function Shop() {
 
     return result
   }, [searchQuery, selectedGoal, selectedFlavours, maxPrice, sortBy, contextProducts])
+
+  useEffect(() => {
+    if (loading || activeCatalogTab !== 'products' || filteredProducts.length === 0) return
+    const listLabel = selectedGoal !== 'All' ? `Shop - ${selectedGoal}` : 'Shop - All Products'
+    trackViewItemList(filteredProducts, listLabel)
+  }, [loading, activeCatalogTab, selectedGoal, filteredProducts.length])
+
+  useEffect(() => {
+    const clean = searchQuery.trim()
+    if (clean.length < 2) return undefined
+    const timer = setTimeout(() => {
+      trackSearch(clean, filteredProducts.length)
+    }, 650)
+    return () => clearTimeout(timer)
+  }, [searchQuery, filteredProducts.length])
 
   useEffect(() => {
     if (loading) return

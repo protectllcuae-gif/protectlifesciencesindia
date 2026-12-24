@@ -1,10 +1,11 @@
-import React from 'react'
+import React, { useEffect } from 'react'
 import { Link, useOutletContext } from 'react-router-dom'
 import { Trash2 } from 'lucide-react'
 import { useCampaign } from '../context/CampaignContext'
 import EarlyAccessSection from '../components/EarlyAccessSection'
 import { useProducts } from '../context/ProductContext'
 import { DEFAULT_INITIAL_STOCK, normalizeStock } from '../utils/inventory'
+import { trackViewCart } from '../utils/tracking'
 
 export default function Cart() {
   const { cart, addToCart, removeFromCart, updateQuantity, currentUser } = useOutletContext() || { cart: [] }
@@ -34,6 +35,12 @@ export default function Cart() {
   const total = cart ? cart.reduce((sum, item) => sum + item.price * item.quantity, 0) : 0
   const shipping = total >= 999 ? 0 : 99
   const grandTotal = total + shipping
+
+  useEffect(() => {
+    if (activePhase.allowPurchase && cart && cart.length > 0) {
+      trackViewCart(cart, grandTotal)
+    }
+  }, [activePhase.allowPurchase, cart?.length])
   const cartSlugs = new Set((cart || []).map((c) => c.slug || c.id))
   const recommendedUpsells = (products || [])
     .filter((p) => !cartSlugs.has(p.slug) && !cartSlugs.has(p.id) && normalizeStock(p.stock, DEFAULT_INITIAL_STOCK) > 0)

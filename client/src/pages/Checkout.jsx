@@ -18,7 +18,18 @@ function loadRazorpayScript() {
   })
 }
 
-import { getAttribution, trackInitiateCheckout, trackPurchase } from '../utils/tracking'
+import {
+  getAttribution,
+  getVisitorSessionContext,
+  trackAddPaymentInfo,
+  trackAddShippingInfo,
+  trackCheckoutFormStart,
+  trackCheckoutValidationError,
+  trackInitiateCheckout,
+  trackPaymentFailed,
+  trackPurchase,
+} from '../utils/tracking'
+import { syncCartSessionToFirestore } from '../utils/sessionSync'
 import { useCampaign } from '../context/CampaignContext'
 import EarlyAccessSection from '../components/EarlyAccessSection'
 import { useProducts } from '../context/ProductContext'
@@ -65,6 +76,9 @@ export default function Checkout() {
   const [pendingPaidOrder, setPendingPaidOrder] = useState(null)
   const submitLockRef = useRef(false)
   const codAttemptIdRef = useRef(`cod_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`)
+  const checkoutStartTrackedRef = useRef(false)
+  const formStartTrackedRef = useRef(false)
+  const deliveryCompletedTrackedRef = useRef(false)
 
   useEffect(() => {
     if (currentUser) {
@@ -166,7 +180,43 @@ export default function Checkout() {
   const shipping = total >= 999 ? 0 : 99
   const grandTotal = Math.max(0, total + shipping - discount)
 
-  const handleChange = (e) => setForm({ ...form, [e.target.name]: e.target.value })
+  const handleChange = (e) => {
+    if (!formStartTrackedRef.current) {
+      formStartTrackedRef.current = true
+      trackCheckoutFormStart()
+    }
+    const nextForm = { ...form, [e.target.name]: e.target.value }
+    setForm(nextForm)
+    if (!deliveryCompletedTrackedRef.current && validateCheckoutForm(nextForm).valid) {
+      deliveryCompletedTrackedRef.current = true
+      trackAddShippingInfo({ items: cart, total: grandTotal, coupon: appliedCoupon || null })
+      syncCartSessionToFirestore({
+        items: cart,
+        stage: 'delivery_completed',
+        status: 'active_cart',
+        user: currentUser,
+        email: nextForm.email,
+        phone: nextForm.phone,
+        marketingConsent: whatsappOptIn,
+      })
+    }
+  }
+
+  useEffect(() => {
+    if (activePhase.allowPurchase && cart && cart.length > 0 && !checkoutStartTrackedRef.current) {
+      checkoutStartTrackedRef.current = true
+      trackInitiateCheckout({ items: cart, total: grandTotal, coupon: appliedCoupon || null })
+      syncCartSessionToFirestore({
+        items: cart,
+        stage: 'checkout_started',
+        status: 'active_cart',
+        user: currentUser,
+        email: form.email,
+        phone: form.phone,
+        marketingConsent: whatsappOptIn,
+      })
+    }
+  }, [activePhase.allowPurchase, cart?.length])
 
   useEffect(() => {
     const cleanPin = String(form.pincode || '').trim()
@@ -296,6 +346,9 @@ export default function Checkout() {
     total: grandTotal,
     userId: currentUser?.uid || null,
     whatsappOptIn: Boolean(whatsappOptIn),
+    sessionId: getVisitorSessionContext().session_id,
+    deliveryStatus: 'unshipped',
+    codRemittanceStatus: extraFields.paymentStatus === 'paid' ? 'not_applicable' : 'pending_delivery',
     ...getAttribution(),
     ...extraFields,
   })
@@ -626,7 +679,26 @@ export default function Checkout() {
         const itemsList = finalPayload.items || cart || []
         const purchasedProduct = itemsList[0]?.name || 'Protect Gummies Order'
         const purchasedProducts = itemsList.map((i) => i.name).filter(Boolean)
-        trackPurchase({ orderId: firestoreId, total: paidTotal, items: itemsList })
+        trackPurchase({
+          orderId: firestoreId,
+          total: paidTotal,
+          shipping: finalPayload.shipping || 0,
+          discount: finalPayload.discount || 0,
+          coupon: finalPayload.couponCode || null,
+          paymentMethod: finalPayload.paymentMethod || 'HDFC SmartGateway',
+          paymentType: 'prepaid',
+          items: itemsList,
+          user: { userId: currentUser?.uid, email: finalPayload.email, phone: finalPayload.phone, name: finalPayload.name },
+        })
+        syncCartSessionToFirestore({
+          items: itemsList,
+          stage: 'order_placed',
+          status: 'order_placed',
+          user: currentUser,
+          email: finalPayload.email,
+          phone: finalPayload.phone,
+          orderId: firestoreId,
+        })
 
         const paidInfo = {
           orderId: firestoreId,
@@ -897,6 +969,7 @@ export default function Checkout() {
 
     const validation = validateCheckoutForm(form)
     if (!validation.valid) {
+      trackCheckoutValidationError(validation.code)
       setError(validation.message)
       setStatusModal({
         severity: 'warning',
@@ -937,7 +1010,16 @@ export default function Checkout() {
     submitLockRef.current = true
     setLoading(true)
     try {
-      trackInitiateCheckout({ items: cart, total: grandTotal })
+      if (!deliveryCompletedTrackedRef.current) {
+        deliveryCompletedTrackedRef.current = true
+        trackAddShippingInfo({ items: cart, total: grandTotal, coupon: appliedCoupon || null })
+      }
+      trackAddPaymentInfo({
+        items: cart,
+        total: grandTotal,
+        paymentType: activeMethod === 'whatsapp' ? 'cod' : activeMethod,
+        coupon: appliedCoupon || null,
+      })
       if (activeMethod === 'hdfc') {
         await handleHdfcCheckout()
         return
@@ -945,7 +1027,26 @@ export default function Checkout() {
       if (activeMethod === 'razorpay') {
         const result = await handleRazorpayCheckout()
         const finalTotal = typeof result.verifiedTotal === 'number' ? result.verifiedTotal : grandTotal
-        trackPurchase({ orderId: result.orderId, total: finalTotal, items: cart })
+        trackPurchase({
+          orderId: result.orderId,
+          total: finalTotal,
+          shipping,
+          discount,
+          coupon: appliedCoupon || null,
+          paymentMethod: 'Razorpay',
+          paymentType: 'prepaid',
+          items: cart,
+          user: { userId: currentUser?.uid, email: form.email, phone: form.phone, name: form.name },
+        })
+        syncCartSessionToFirestore({
+          items: cart,
+          stage: 'order_placed',
+          status: 'order_placed',
+          user: currentUser,
+          email: form.email,
+          phone: form.phone,
+          orderId: result.orderId,
+        })
         setPendingPaidOrder(null)
         try {
           localStorage.removeItem('pls_pending_paid_order')
@@ -996,8 +1097,29 @@ export default function Checkout() {
           status: 'Pending',
           paymentStatus: 'cod_pending',
           paymentMethod: 'WhatsApp / COD',
+          deliveryStatus: 'unshipped',
+          codRemittanceStatus: 'pending_delivery',
         })
-        trackPurchase({ orderId: firestoreId, total: grandTotal, items: cart })
+        trackPurchase({
+          orderId: firestoreId,
+          total: grandTotal,
+          shipping,
+          discount,
+          coupon: appliedCoupon || null,
+          paymentMethod: 'WhatsApp / COD',
+          paymentType: 'cod',
+          items: cart,
+          user: { userId: currentUser?.uid, email: form.email, phone: form.phone, name: form.name },
+        })
+        syncCartSessionToFirestore({
+          items: cart,
+          stage: 'order_placed',
+          status: 'order_placed',
+          user: currentUser,
+          email: form.email,
+          phone: form.phone,
+          orderId: firestoreId,
+        })
         const codInfo = {
           orderId: firestoreId,
           method: 'WhatsApp / COD',
@@ -1038,6 +1160,21 @@ export default function Checkout() {
       }
     } catch (err) {
       console.error(err)
+      trackPaymentFailed({
+        gateway: activeMethod,
+        errorCode: err?.code || 'checkout_error',
+        total: grandTotal,
+      })
+      syncCartSessionToFirestore({
+        items: cart,
+        stage: 'payment_failed',
+        status: 'active_cart',
+        user: currentUser,
+        email: form.email,
+        phone: form.phone,
+        marketingConsent: whatsappOptIn,
+        paymentErrorCode: err?.code || 'checkout_error',
+      })
       setError(err.message || 'Failed to place order. Please try again.')
       setStatusModal(
         mapPaymentFailureToPopup(err, {

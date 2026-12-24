@@ -3,6 +3,7 @@ import { Link, useOutletContext } from 'react-router-dom'
 import { Eye, Heart, Minus, Plus, Trash2 } from 'lucide-react'
 import { useCampaign } from '../context/CampaignContext'
 import { getStockStatus } from '../utils/inventory'
+import { trackAddToWishlist, trackSelectItem } from '../utils/tracking'
 
 const HERO_SLUGS = ['garcinia-cambogia', 'magnesium', 'melatonin', 'kids-multivitamin']
 
@@ -130,6 +131,7 @@ export default function ProductCard({ product, onQuickView }) {
           onClick={(e) => {
             e.preventDefault()
             e.stopPropagation()
+            if (!isWishlisted) trackAddToWishlist(product)
             toggleWishlist(product.slug)
           }}
           aria-label={isWishlisted ? `Remove ${displayTitle} from wishlist` : `Save ${displayTitle} to wishlist`}
@@ -159,6 +161,7 @@ export default function ProductCard({ product, onQuickView }) {
           className="product-card-image-link"
           aria-label={`View ${product.name}`}
           tabIndex={-1}
+          onClick={() => trackSelectItem(product, 'Product Grid')}
         >
           <div className="product-card-image">
             <img src={product.image_url} alt={product.name} loading="lazy" />
@@ -167,7 +170,11 @@ export default function ProductCard({ product, onQuickView }) {
       </div>
 
       <div className="product-card-body">
-        <Link to={`/product/${product.slug}`} className="product-card-title-link">
+        <Link
+          to={`/product/${product.slug}`}
+          className="product-card-title-link"
+          onClick={() => trackSelectItem(product, 'Product Grid')}
+        >
           <h3 className="product-card-name" title={product.name}>{displayTitle}</h3>
           {displaySubtitle && <span className="product-card-sub">{displaySubtitle}</span>}
         </Link>

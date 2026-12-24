@@ -123,11 +123,15 @@ vi.mock('../context/ProductContext', () => ({
   }),
 }))
 
-vi.mock('../utils/tracking', () => ({
-  getAttribution: () => ({}),
-  trackInitiateCheckout: vi.fn(),
-  trackPurchase: vi.fn(),
-}))
+vi.mock('../utils/tracking', async (importOriginal) => {
+  const actual = await importOriginal()
+  return {
+    ...actual,
+    getAttribution: () => ({}),
+    trackInitiateCheckout: vi.fn(),
+    trackPurchase: vi.fn(),
+  }
+})
 
 import Checkout from '../pages/Checkout'
 import { createOrderAtomic, submitCustomerOrderCancellation } from '../utils/inventory'

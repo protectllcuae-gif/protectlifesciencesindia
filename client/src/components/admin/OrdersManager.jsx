@@ -8,6 +8,7 @@ import {
   generateDeliverySheetsPdf,
 } from '../../utils/deliverySheetPdf'
 import { ORDER_STATUS_OPTIONS, updateAdminOrderWithInventory } from '../../utils/inventory'
+import { trackOrderCancelled, trackRefund } from '../../utils/tracking'
 
 const sanitizeCsvCell = (val) => {
   const s = String(val ?? '')
@@ -192,6 +193,7 @@ export default function OrdersManager({ orders, loading, onRefresh, permissions 
           bigshipCancelledAt: null,
           courierPartner: data.courierName || 'Bigship',
           trackingNumber: data.awbAssigned || data.customGlobalOrderId,
+          deliveryStatus: 'pickup_scheduled',
         },
         catalogProducts
       )
@@ -395,7 +397,40 @@ export default function OrdersManager({ orders, loading, onRefresh, permissions 
     setSavingId(ord.id)
     setActionError('')
     try {
-      await updateAdminOrderWithInventory(ord, newStatus, extraFields, catalogProducts)
+      const normalized = String(newStatus || '').toLowerCase()
+      const isCod = /cod|whatsapp/i.test(String(ord.paymentMethod || '')) || ord.paymentStatus === 'cod_pending'
+      const lifecycleFields = { ...extraFields }
+      if (normalized === 'delivered') {
+        lifecycleFields.deliveryStatus = 'delivered'
+        if (isCod) {
+          lifecycleFields.paymentStatus = 'cod_collected'
+          lifecycleFields.codRemittanceStatus = ord.codRemittanceStatus === 'remitted' ? 'remitted' : 'collected_pending_remittance'
+        }
+      } else if (normalized === 'cancelled') {
+        lifecycleFields.deliveryStatus = 'cancelled'
+        if (isCod) {
+          lifecycleFields.paymentStatus = 'cod_not_collected'
+          lifecycleFields.codRemittanceStatus = 'not_collected_cancelled_rto'
+        }
+      } else if (normalized === 'returned') {
+        lifecycleFields.deliveryStatus = 'rto_completed'
+        if (isCod) {
+          lifecycleFields.paymentStatus = 'cod_not_collected'
+          lifecycleFields.codRemittanceStatus = 'not_collected_cancelled_rto'
+        } else {
+          lifecycleFields.paymentStatus = 'refunded'
+          lifecycleFields.refundIssuedAt = new Date().toISOString()
+        }
+      } else if (normalized === 'shipped') {
+        lifecycleFields.deliveryStatus = ord.deliveryStatus && ord.deliveryStatus !== 'unshipped' ? ord.deliveryStatus : 'dispatched'
+      }
+
+      await updateAdminOrderWithInventory(ord, newStatus, lifecycleFields, catalogProducts)
+      if (normalized === 'cancelled') {
+        trackOrderCancelled({ orderId: ord.id, total: ord.total || 0, reason: 'admin_cancelled', cancelledBy: 'admin' })
+      } else if (normalized === 'returned') {
+        trackRefund({ orderId: ord.id, total: ord.total || 0, items: ord.items || [] })
+      }
       if (onRefresh) await onRefresh()
     } catch (err) {
       setActionError(err?.message || 'Failed to update order status.')

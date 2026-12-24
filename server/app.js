@@ -14,6 +14,7 @@ const waitlistRoutes = require('./routes/waitlist')
 const whatsappRoutes = require('./routes/whatsapp')
 const bigshipRoutes = require('./routes/bigship')
 const hdfcRoutes = require('./routes/hdfc')
+const analyticsRoutes = require('./routes/analytics')
 
 const app = express()
 app.disable('x-powered-by')
@@ -36,6 +37,7 @@ app.use((req, res, next) => {
 app.use('/api', checkoutRoutes)
 app.use('/api', waitlistRoutes)
 app.use('/api', whatsappRoutes)
+app.use('/api', analyticsRoutes)
 app.use('/api/bigship', bigshipRoutes)
 app.use('/api/hdfc', hdfcRoutes)
 app.get('/api/health', (req, res) => {

@@ -10,6 +10,18 @@ import {
 import { doc, setDoc, serverTimestamp } from 'firebase/firestore'
 import { auth, db, signInWithGoogle } from '../firebase'
 import { checkIsAdminUser } from '../utils/adminConfig'
+import {
+  getAttribution,
+  trackLoginClick,
+  trackLoginError,
+  trackLoginSuccess,
+  trackPasswordResetRequest,
+  trackSignUpCtaClick,
+  trackSignUpError,
+  trackSignUpStart,
+  trackSignUpSuccess,
+  trackSignUpView,
+} from '../utils/tracking'
 
 function getSafeRedirect(searchParams) {
   const raw = searchParams.get('redirect') || ''
@@ -73,6 +85,21 @@ function CustomerPanel({ navigate, redirectTo = '', profilePendingRef }) {
   const [error, setError]       = useState('')
   const [busy, setBusy]         = useState(false)
   const [success, setSuccess]   = useState('')
+  const signupStartedRef = useRef(false)
+
+  useEffect(() => {
+    if (mode === 'signup') {
+      signupStartedRef.current = false
+      trackSignUpView()
+    }
+  }, [mode])
+
+  const markSignUpStarted = () => {
+    if (mode === 'signup' && !signupStartedRef.current) {
+      signupStartedRef.current = true
+      trackSignUpStart()
+    }
+  }
 
   const reset = () => { setError(''); setSuccess('') }
 
@@ -81,7 +108,9 @@ function CustomerPanel({ navigate, redirectTo = '', profilePendingRef }) {
     setBusy(true); reset()
     try {
       if (mode === 'login') {
-        await signInWithEmailAndPassword(auth, email.trim(), password)
+        trackLoginClick('email')
+        const cred = await signInWithEmailAndPassword(auth, email.trim(), password)
+        trackLoginSuccess({ userId: cred?.user?.uid, method: 'email' })
         navigate(targetRoute, { replace: true })
       } else if (mode === 'signup') {
         if (profilePendingRef) profilePendingRef.current = true
@@ -94,8 +123,15 @@ function CustomerPanel({ navigate, redirectTo = '', profilePendingRef }) {
             name: name.trim(),
             email: email.trim().toLowerCase(),
             role: 'customer',
+            ...getAttribution(),
             createdAt: serverTimestamp(),
           }, { merge: true })
+          trackSignUpSuccess({
+            userId: cred.user.uid,
+            method: 'email',
+            email: email.trim().toLowerCase(),
+            name: name.trim(),
+          })
           setSuccess(redirectTo ? 'Account created! Taking you to checkout…' : 'Account created! Taking you to your dashboard…')
           setTimeout(() => navigate(targetRoute, { replace: true }), 800)
         } finally {
@@ -108,9 +144,12 @@ function CustomerPanel({ navigate, redirectTo = '', profilePendingRef }) {
           return
         }
         await sendPasswordResetEmail(auth, email.trim())
+        trackPasswordResetRequest()
         setSuccess('Password reset link sent! Please check your email inbox.')
       }
     } catch (err) {
+      if (mode === 'signup') trackSignUpError(err?.code || 'signup_failed', 'email')
+      else if (mode === 'login') trackLoginError(err?.code || 'login_failed', 'email')
       setError(authError(err.code))
     } finally {
       setBusy(false)
@@ -119,6 +158,7 @@ function CustomerPanel({ navigate, redirectTo = '', profilePendingRef }) {
 
   const handleGoogle = async () => {
     setBusy(true); reset()
+    trackLoginClick('google')
     if (profilePendingRef) profilePendingRef.current = true
     try {
       const signedUser = await signInWithGoogle()
@@ -127,11 +167,24 @@ function CustomerPanel({ navigate, redirectTo = '', profilePendingRef }) {
           name: signedUser.displayName || '',
           email: (signedUser.email || '').toLowerCase(),
           role: 'customer',
+          ...getAttribution(),
           updatedAt: serverTimestamp(),
         }, { merge: true }).catch(() => {})
+        if (mode === 'signup') {
+          trackSignUpSuccess({
+            userId: signedUser.uid,
+            method: 'google',
+            email: (signedUser.email || '').toLowerCase(),
+            name: signedUser.displayName || '',
+          })
+        } else {
+          trackLoginSuccess({ userId: signedUser.uid, method: 'google' })
+        }
       }
       navigate(targetRoute, { replace: true })
     } catch (err) {
+      if (mode === 'signup') trackSignUpError(err?.code || 'google_signup_failed', 'google')
+      else trackLoginError(err?.code || 'google_login_failed', 'google')
       setError(authError(err.code))
     } finally {
       if (profilePendingRef) profilePendingRef.current = false
@@ -151,7 +204,11 @@ function CustomerPanel({ navigate, redirectTo = '', profilePendingRef }) {
         <button
           type="button"
           className={`auth2-mode-btn ${mode === 'signup' ? 'auth2-mode-btn--active' : ''}`}
-          onClick={() => { setMode('signup'); reset() }}
+          onClick={() => {
+            trackSignUpCtaClick('auth_mode_switch')
+            setMode('signup')
+            reset()
+          }}
         >Create Account</button>
       </div>
 
@@ -174,14 +231,14 @@ function CustomerPanel({ navigate, redirectTo = '', profilePendingRef }) {
           <form className="auth2-form" onSubmit={handleSubmit}>
             {mode === 'signup' && (
               <Field id="custName" label="Full Name" value={name} autoComplete="name"
-                onChange={e => setName(e.target.value)} placeholder="Your full name" />
+                onChange={e => { markSignUpStarted(); setName(e.target.value) }} placeholder="Your full name" />
             )}
             <Field id="custEmail" label="Email Address" type="email" value={email} autoComplete="email"
-              onChange={e => setEmail(e.target.value)} placeholder="you@example.com" />
+              onChange={e => { markSignUpStarted(); setEmail(e.target.value) }} placeholder="you@example.com" />
             
             {mode !== 'forgot' && (
               <Field id="custPassword" label="Password" type="password" value={password}
-                onChange={e => setPassword(e.target.value)}
+                onChange={e => { markSignUpStarted(); setPassword(e.target.value) }}
                 autoComplete={mode === 'signup' ? 'new-password' : 'current-password'}
                 placeholder={mode === 'signup' ? 'Min. 6 characters' : 'Your password'} />
             )}

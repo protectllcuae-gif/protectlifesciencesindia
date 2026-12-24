@@ -4,7 +4,16 @@ import { auth } from './firebase'
 import Navbar from './components/Navbar'
 import Footer from './components/Footer'
 import WhatsappBotWidget from './components/WhatsappBotWidget'
-import { captureUtmParams, initMetaPixel, trackAddToCart, trackPageView } from './utils/tracking'
+import {
+  initAnalytics,
+  setAnalyticsUser,
+  setupScrollDepthTracking,
+  trackAddToCart,
+  trackPageView,
+  trackRemoveFromCart,
+  trackSessionExit,
+} from './utils/tracking'
+import { syncCartSessionToFirestore } from './utils/sessionSync'
 import { isAdminEmail } from './utils/adminConfig'
 import { DEFAULT_INITIAL_STOCK, normalizeStock } from './utils/inventory'
 
@@ -16,25 +25,25 @@ export default function App() {
   const [userRole, setUserRole] = useState(null)
   const [authReady, setAuthReady] = useState(false)
 
-  const isInitialRouteRef = useRef(true)
+  const pathnameRef = useRef(location.pathname)
+  pathnameRef.current = location.pathname
 
   useEffect(() => {
-    captureUtmParams()
-    initMetaPixel()
+    initAnalytics()
+    const onPageHide = () => trackSessionExit(pathnameRef.current)
+    window.addEventListener('pagehide', onPageHide)
+    return () => window.removeEventListener('pagehide', onPageHide)
   }, [])
 
   useEffect(() => {
-    // Avoid firing a duplicate PageView on initial load since index.html tracks the landing PageView.
-    if (isInitialRouteRef.current) {
-      isInitialRouteRef.current = false
-      if (typeof window !== 'undefined' && typeof window.fbq === 'function') return
-    }
-    trackPageView()
+    trackPageView(location.pathname)
+    return setupScrollDepthTracking(location.pathname)
   }, [location.pathname])
 
   useEffect(() => {
     const unsubscribe = auth.onAuthStateChanged(async (user) => {
       setCurrentUser(user)
+      setAnalyticsUser(user)
       if (user) {
         let resolvedRole = 'customer'
         if (isAdminEmail(user.email)) {
@@ -72,7 +81,15 @@ export default function App() {
 
   useEffect(() => {
     localStorage.setItem('pls_cart', JSON.stringify(cart))
-  }, [cart])
+    if (cart.length > 0) {
+      syncCartSessionToFirestore({
+        items: cart,
+        stage: location.pathname === '/checkout' ? 'checkout_started' : 'cart',
+        status: 'active_cart',
+        user: currentUser,
+      })
+    }
+  }, [cart, currentUser])
 
   const addToCart = (product, quantityToAdd = 1) => {
     const maxStock = normalizeStock(product?.stock, DEFAULT_INITIAL_STOCK)
@@ -81,7 +98,7 @@ export default function App() {
     const currentItem = cart.find((item) => item.slug === product.slug || item.id === product.id)
     if (currentItem && currentItem.quantity >= maxStock) return false
 
-    trackAddToCart(product)
+    trackAddToCart(product, safeAdd)
     setCart((prev) => {
       const existing = prev.find((item) => item.slug === product.slug || item.id === product.id)
       if (existing) {
@@ -96,6 +113,10 @@ export default function App() {
   }
 
   const removeFromCart = (slug) => {
+    const removed = cart.find((item) => item.slug === slug || item.id === slug)
+    if (removed) {
+      trackRemoveFromCart(removed, removed.quantity || 1)
+    }
     setCart((prev) => prev.filter((item) => item.slug !== slug))
   }
 

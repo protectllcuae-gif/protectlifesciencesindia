@@ -39,7 +39,10 @@ service cloud.firestore {
     //         omission allowed only when subtotal >= 999)
     //       - discount: number (0..50% of subtotal)
     //       - couponCode: string (<= 64) | null
-    //       - utm_source, utm_medium, utm_campaign, utm_content, utm_term, fbclid (strings <= 120)
+    //       - utm_source, utm_medium, utm_campaign, utm_content, utm_term, fbclid, gclid (strings <= 120)
+    //       - sessionId: string (<= 120)
+    //       - deliveryStatus: 'unshipped' (on customer create; staff updates lifecycle)
+    //       - codRemittanceStatus: 'pending_delivery' (on customer create; staff updates lifecycle)
     //       - whatsappOptIn: bool
     //       - stockDeducted: bool
     //       - stockRestored: false (on create)
@@ -94,8 +97,30 @@ service cloud.firestore {
     //   list & write restricted to super_admin ONLY.
     //
     // Collections: users/{userId}, customers/{customerId}, clients/{clientId}
-    //   Owner get + validated create/update (non-privileged role only, immutable createdAt);
-    //   super_admin full read/list/write/delete.
+    //   Owner get + validated create/update (non-privileged role only, optional UTM/click-ID
+    //   attribution strings <= 120, immutable createdAt); super_admin full read/list/write/delete.
+    //
+    // Collection: cartSessions/{sessionId}
+    //   Document ID: high-entropy visitor sessionId (8..120 chars, must equal data.sessionId)
+    //   Fields:
+    //     - sessionId: string (required, == sessionId)
+    //     - visitorId: string (required, 4..120)
+    //     - userId: null | string (optional; must equal request.auth.uid for non-super_admin)
+    //     - stage: enum ('cart'|'checkout_started'|'delivery_completed'|'payment_selected'|'payment_failed'|'order_placed')
+    //     - status: enum ('active_cart'|'abandoned_cart'|'abandoned_checkout'|'order_placed'|'order_cancelled')
+    //     - items: list (<= 25 items; if non-empty, items[0] must be a map with <= 10 keys)
+    //     - cartValue: number (0..1000000)
+    //     - itemCount: number (0..200)
+    //     - marketingConsent: bool (required)
+    //     - updatedAt: timestamp | string (10..64 chars, required)
+    //     - createdAt: timestamp | string (10..64 chars, optional, immutable once set)
+    //     - email (<= 254), phone (<= 30), paymentErrorCode (<= 60), orderId (<= 120) (optional strings)
+    //     - utm_source, utm_medium, utm_campaign, utm_content, utm_term, fbclid, gclid (optional strings <= 120)
+    //   Access:
+    //     - read: staff roles ['super_admin', 'operations', 'marketing', 'viewer'] ONLY (ZERO public/customer read)
+    //     - create: validated cart session
+    //     - update: validated cart session + anti-hijack ownership check (super_admin, unbound session, or owning userId)
+    //     - delete: super_admin ONLY
     //
     // Collection: admins/{adminId}
     //   Authenticated self-get or super_admin get/list/write.
@@ -171,11 +196,13 @@ service cloud.firestore {
       );
     }
 
+    function isValidTimestampOrDateString(value) {
+      return value is timestamp ||
+        (value is string && value.size() >= 10 && value.size() <= 64);
+    }
+
     function isValidOptionalTimestampOrDateString(data, field) {
-      return !(field in data) || (
-        data[field] is timestamp ||
-        (data[field] is string && data[field].size() >= 10 && data[field].size() <= 64)
-      );
+      return !(field in data) || isValidTimestampOrDateString(data[field]);
     }
 
     function orderShipping(data) {
@@ -306,6 +333,10 @@ service cloud.firestore {
           'utm_content',
           'utm_term',
           'fbclid',
+          'gclid',
+          'sessionId',
+          'deliveryStatus',
+          'codRemittanceStatus',
           'whatsappOptIn',
           'status',
           'paymentStatus',
@@ -354,6 +385,10 @@ service cloud.firestore {
         && isValidOptionalString(data, 'utm_content', 0, 120)
         && isValidOptionalString(data, 'utm_term', 0, 120)
         && isValidOptionalString(data, 'fbclid', 0, 120)
+        && isValidOptionalString(data, 'gclid', 0, 120)
+        && isValidOptionalString(data, 'sessionId', 0, 120)
+        && (!('deliveryStatus' in data) || data.deliveryStatus == 'unshipped')
+        && (!('codRemittanceStatus' in data) || data.codRemittanceStatus == 'pending_delivery')
         && (!('whatsappOptIn' in data) || data.whatsappOptIn is bool)
         && (!('stockDeducted' in data) || data.stockDeducted is bool)
         && (!('stockRestored' in data) || data.stockRestored == false)
@@ -484,6 +519,7 @@ service cloud.firestore {
           'utm_content',
           'utm_term',
           'fbclid',
+          'gclid',
           'createdAt'
         ])
         && data.email is string
@@ -505,6 +541,7 @@ service cloud.firestore {
         && isValidOptionalString(data, 'utm_content', 0, 120)
         && isValidOptionalString(data, 'utm_term', 0, 120)
         && isValidOptionalString(data, 'fbclid', 0, 120)
+        && isValidOptionalString(data, 'gclid', 0, 120)
         && (!('createdAt' in data) || data.createdAt is timestamp);
     }
 
@@ -537,6 +574,13 @@ service cloud.firestore {
           'pincode',
           'state',
           'photoURL',
+          'utm_source',
+          'utm_medium',
+          'utm_campaign',
+          'utm_content',
+          'utm_term',
+          'fbclid',
+          'gclid',
           'createdAt',
           'updatedAt'
         ])
@@ -549,9 +593,104 @@ service cloud.firestore {
         && isValidOptionalString(data, 'pincode', 0, 20)
         && isValidOptionalString(data, 'state', 0, 120)
         && isValidOptionalString(data, 'photoURL', 0, 500)
+        && isValidOptionalString(data, 'utm_source', 0, 120)
+        && isValidOptionalString(data, 'utm_medium', 0, 120)
+        && isValidOptionalString(data, 'utm_campaign', 0, 120)
+        && isValidOptionalString(data, 'utm_content', 0, 120)
+        && isValidOptionalString(data, 'utm_term', 0, 120)
+        && isValidOptionalString(data, 'fbclid', 0, 120)
+        && isValidOptionalString(data, 'gclid', 0, 120)
         && (!('role' in data) || data.role in ['customer', 'client', 'user'])
         && (!('createdAt' in data) || data.createdAt is timestamp)
         && (!('updatedAt' in data) || data.updatedAt is timestamp);
+    }
+
+    function isValidCartSession(data, sessionId) {
+      return sessionId.size() >= 8
+        && sessionId.size() <= 120
+        && data.keys().hasAll([
+          'sessionId',
+          'visitorId',
+          'stage',
+          'status',
+          'items',
+          'cartValue',
+          'itemCount',
+          'marketingConsent',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'sessionId',
+          'visitorId',
+          'userId',
+          'stage',
+          'status',
+          'items',
+          'cartValue',
+          'itemCount',
+          'marketingConsent',
+          'updatedAt',
+          'createdAt',
+          'email',
+          'phone',
+          'paymentErrorCode',
+          'orderId',
+          'utm_source',
+          'utm_medium',
+          'utm_campaign',
+          'utm_content',
+          'utm_term',
+          'fbclid',
+          'gclid'
+        ])
+        && data.sessionId == sessionId
+        && data.visitorId is string
+        && data.visitorId.size() >= 4
+        && data.visitorId.size() <= 120
+        && (
+          !('userId' in data) ||
+          data.userId == null ||
+          (isAuthenticated() && data.userId == request.auth.uid) ||
+          (isSuperAdmin() && data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128)
+        )
+        && data.stage in [
+          'cart',
+          'checkout_started',
+          'delivery_completed',
+          'payment_selected',
+          'payment_failed',
+          'order_placed'
+        ]
+        && data.status in [
+          'active_cart',
+          'abandoned_cart',
+          'abandoned_checkout',
+          'order_placed',
+          'order_cancelled'
+        ]
+        && data.items is list
+        && data.items.size() <= 25
+        && (data.items.size() == 0 || (data.items[0] is map && data.items[0].keys().size() <= 10))
+        && data.cartValue is number
+        && data.cartValue >= 0
+        && data.cartValue <= 1000000
+        && data.itemCount is number
+        && data.itemCount >= 0
+        && data.itemCount <= 200
+        && data.marketingConsent is bool
+        && isValidOptionalString(data, 'email', 0, 254)
+        && isValidOptionalString(data, 'phone', 0, 30)
+        && isValidOptionalString(data, 'paymentErrorCode', 0, 60)
+        && isValidOptionalString(data, 'orderId', 0, 120)
+        && isValidOptionalString(data, 'utm_source', 0, 120)
+        && isValidOptionalString(data, 'utm_medium', 0, 120)
+        && isValidOptionalString(data, 'utm_campaign', 0, 120)
+        && isValidOptionalString(data, 'utm_content', 0, 120)
+        && isValidOptionalString(data, 'utm_term', 0, 120)
+        && isValidOptionalString(data, 'fbclid', 0, 120)
+        && isValidOptionalString(data, 'gclid', 0, 120)
+        && isValidTimestampOrDateString(data.updatedAt)
+        && isValidOptionalTimestampOrDateString(data, 'createdAt');
     }
 
     // ===============================================================
@@ -727,6 +866,28 @@ service cloud.firestore {
         isOwner(clientId) &&
         isValidUserProfile(request.resource.data) &&
         (!('createdAt' in resource.data) || ('createdAt' in request.resource.data && request.resource.data.createdAt == resource.data.createdAt))
+      );
+      allow delete: if isSuperAdmin();
+    }
+
+    // Cart & checkout sessions: ZERO public or customer read (prevents PII & session enumeration);
+    // staff analytics read (super_admin, operations, marketing, viewer); validated create & anti-hijack update;
+    // super_admin ONLY delete
+    match /cartSessions/{sessionId} {
+      allow read: if hasStaffRole(['super_admin', 'operations', 'marketing', 'viewer']);
+      allow create: if isValidCartSession(request.resource.data, sessionId);
+      allow update: if isValidCartSession(request.resource.data, sessionId) && (
+        isSuperAdmin() || (
+          (
+            !('userId' in resource.data) ||
+            resource.data.userId == null ||
+            (isAuthenticated() && resource.data.userId == request.auth.uid)
+          ) &&
+          (
+            !('createdAt' in resource.data) ||
+            ('createdAt' in request.resource.data && request.resource.data.createdAt == resource.data.createdAt)
+          )
+        )
       );
       allow delete: if isSuperAdmin();
     }

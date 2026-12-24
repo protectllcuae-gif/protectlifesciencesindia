@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useMemo } from 'react'
+import React, { useEffect, useState, useMemo, useRef } from 'react'
 import { Link, useParams, useOutletContext, useNavigate } from 'react-router-dom'
 import { useProducts } from '../context/ProductContext'
 import { useCampaign } from '../context/CampaignContext'
@@ -7,6 +7,14 @@ import ProductReviewsSection from '../components/ProductReviewsSection'
 import { Check, ShoppingCart, CreditCard, Star, ShieldCheck, Truck, Award, Sun, Zap, Heart, Trash2 } from 'lucide-react'
 import SEO from '../components/SEO'
 import { getStockStatus } from '../utils/inventory'
+import {
+  trackAddToWishlist,
+  trackProductImageClick,
+  trackProductQuantitySelect,
+  trackProductReviewsView,
+  trackProductSectionExpand,
+  trackViewItem,
+} from '../utils/tracking'
 
 export default function Product() {
   const { slug } = useParams()
@@ -43,11 +51,33 @@ export default function Product() {
       .slice(0, 4)
   }, [slug, product, contextProducts])
 
+  const reviewsAnchorRef = useRef(null)
+  const reviewsTrackedSlugRef = useRef('')
+
   useEffect(() => {
     if (product) {
       setActiveImage(product.image_url || (product.image_urls && product.image_urls[0]) || '')
+      trackViewItem(product)
     }
-  }, [product])
+  }, [product?.slug])
+
+  useEffect(() => {
+    if (!product || typeof IntersectionObserver === 'undefined') return undefined
+    const el = reviewsAnchorRef.current
+    if (!el) return undefined
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting) && reviewsTrackedSlugRef.current !== product.slug) {
+          reviewsTrackedSlugRef.current = product.slug
+          trackProductReviewsView(product)
+          observer.disconnect()
+        }
+      },
+      { threshold: 0.4 }
+    )
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [product?.slug])
 
   if (loading) return <div className="message" style={{ padding: '80px 0', textAlign: 'center' }}>Loading product...</div>
   if (activePhase.hideProducts) {
@@ -174,14 +204,17 @@ export default function Product() {
                   key={`${url}-${i}`}
                   type="button"
                   className={`product-thumbnail-btn ${activeImage === url ? 'active' : ''}`}
-                  onClick={() => setActiveImage(url)}
+                  onClick={() => {
+                    setActiveImage(url)
+                    trackProductImageClick(product, i)
+                  }}
                   aria-label={`View image ${i + 1}`}
                 >
                   <img src={url} alt={`${product.name} thumbnail ${i + 1}`} />
                 </button>
               ))}
             </div>
-            <div className="main-image-wrapper">
+            <div className="main-image-wrapper" onClick={() => trackProductImageClick(product, 0)}>
               <img src={activeImage} alt={product.name} />
             </div>
           </div>
@@ -218,7 +251,13 @@ export default function Product() {
                 <div className="pdp-qty-stepper" aria-label="Select quantity">
                   <button
                     type="button"
-                    onClick={() => setQuantity((q) => Math.max(1, q - 1))}
+                    onClick={() =>
+                      setQuantity((q) => {
+                        const next = Math.max(1, q - 1)
+                        if (next !== q) trackProductQuantitySelect(product, next)
+                        return next
+                      })
+                    }
                     aria-label="Decrease quantity"
                   >
                     −
@@ -226,7 +265,13 @@ export default function Product() {
                   <span>{quantity}</span>
                   <button
                     type="button"
-                    onClick={() => setQuantity((q) => Math.min(Math.max(1, remainingAddable), q + 1))}
+                    onClick={() =>
+                      setQuantity((q) => {
+                        const next = Math.min(Math.max(1, remainingAddable), q + 1)
+                        if (next !== q) trackProductQuantitySelect(product, next)
+                        return next
+                      })
+                    }
                     aria-label="Increase quantity"
                   >
                     +
@@ -292,7 +337,10 @@ export default function Product() {
                   <button
                     type="button"
                     className={`pdp-btn pdp-btn--wish ${wishlistSlugs.includes(product.slug) ? 'is-saved' : ''}`}
-                    onClick={() => toggleWishlist(product.slug)}
+                    onClick={() => {
+                      if (!wishlistSlugs.includes(product.slug)) trackAddToWishlist(product)
+                      toggleWishlist(product.slug)
+                    }}
                   >
                     <Heart size={15} fill={wishlistSlugs.includes(product.slug) ? 'currentColor' : 'none'} />
                     <span>{wishlistSlugs.includes(product.slug) ? 'Saved in Wishlist' : 'Add to Wishlist'}</span>
@@ -348,7 +396,10 @@ export default function Product() {
                 role="tab"
                 aria-selected={activeTab === tab.id}
                 className={`pdp-tab-btn ${activeTab === tab.id ? 'is-active' : ''}`}
-                onClick={() => setActiveTab(tab.id)}
+                onClick={() => {
+                  setActiveTab(tab.id)
+                  trackProductSectionExpand(product, tab.id)
+                }}
               >
                 {tab.label}
               </button>
@@ -457,7 +508,7 @@ export default function Product() {
         )}
       </article>
 
-      <div id="productReviewsAnchor">
+      <div id="productReviewsAnchor" ref={reviewsAnchorRef}>
         <ProductReviewsSection product={product} currentUser={currentUser} />
       </div>
 

@@ -19,6 +19,14 @@ import { useProducts } from '../context/ProductContext'
 import { useCampaign } from '../context/CampaignContext'
 import { resolveVideoPlaybackSource, seedVideos } from '../videos-catalog'
 import { getStockStatus } from '../utils/inventory'
+import {
+  trackVideoComplete,
+  trackVideoImpression,
+  trackVideoMuteToggle,
+  trackVideoPause,
+  trackVideoProgress,
+  trackVideoStart,
+} from '../utils/tracking'
 
 function formatSec(totalSec) {
   const sec = Math.max(0, Math.floor(totalSec || 0))
@@ -34,6 +42,9 @@ export default function VideoShowcase() {
 
   const trackRef = useRef(null)
   const videoRef = useRef(null)
+  const cardRefsMap = useRef(new Map())
+  const impressedIdsRef = useRef(new Set())
+  const watchSessionRef = useRef({ videoId: null, started: false, milestones: new Set() })
 
   const [activeVideoIndex, setActiveVideoIndex] = useState(null)
   const [isPlaying, setIsPlaying] = useState(false)
@@ -73,6 +84,14 @@ export default function VideoShowcase() {
   }, [activeVideo, contextProducts])
 
   const playback = resolveVideoPlaybackSource(activeVideo?.videoUrl)
+  const resolvedPlayerType =
+    playback.kind === 'video'
+      ? 'html5'
+      : playback.kind === 'iframe'
+        ? /vimeo/i.test(playback.src || '')
+          ? 'vimeo'
+          : 'youtube'
+        : 'interactive_reel'
   const durationSec = Number(activeVideo?.durationSec) || 24
   const scenes =
     Array.isArray(activeVideo?.scenes) && activeVideo.scenes.length > 0
@@ -85,9 +104,70 @@ export default function VideoShowcase() {
   )
   const activeScene = scenes[activeSceneIndex] || scenes[0]
 
+  // Meaningful video impression tracking (>= 50% visible in viewport, never on simple page load)
+  useEffect(() => {
+    if (typeof IntersectionObserver === 'undefined' || allVideos.length === 0) return undefined
+    const observer = new IntersectionObserver(
+      (entries) => {
+        entries.forEach((entry) => {
+          if (!entry.isIntersecting) return
+          const vidId = entry.target.getAttribute('data-video-id')
+          if (!vidId || impressedIdsRef.current.has(vidId)) return
+          const matched = allVideos.find((v) => String(v.id) === String(vidId))
+          if (!matched) return
+          impressedIdsRef.current.add(vidId)
+          const srcInfo = resolveVideoPlaybackSource(matched.videoUrl)
+          const pType = srcInfo.kind === 'video' ? 'html5' : srcInfo.kind === 'iframe' ? 'youtube_or_vimeo' : 'interactive_reel'
+          trackVideoImpression(matched, { playerType: pType, playMode: 'manual' })
+        })
+      },
+      { threshold: 0.5 }
+    )
+    cardRefsMap.current.forEach((node) => {
+      if (node) observer.observe(node)
+    })
+    return () => observer.disconnect()
+  }, [allVideos])
+
   useEffect(() => {
     setProgressSec(0)
+    watchSessionRef.current = {
+      videoId: activeVideo?.id || null,
+      started: false,
+      milestones: new Set(),
+    }
   }, [activeVideo?.id])
+
+  // Track video_start and 25%, 50%, 75%, 100% milestones without duplicates
+  useEffect(() => {
+    if (!activeVideo || !isPlaying) return
+    const sess = watchSessionRef.current
+    if (sess.videoId !== activeVideo.id) {
+      sess.videoId = activeVideo.id
+      sess.started = false
+      sess.milestones = new Set()
+    }
+    const effectiveDuration =
+      playback.kind === 'video' && videoRef.current?.duration > 0
+        ? videoRef.current.duration
+        : durationSec
+    const pct = Math.min(100, Math.round((progressSec / Math.max(1, effectiveDuration)) * 100))
+
+    if (!sess.started) {
+      sess.started = true
+      trackVideoStart(activeVideo, { playerType: resolvedPlayerType, playMode: 'manual' })
+    }
+    for (const m of [25, 50, 75]) {
+      if (pct >= m && !sess.milestones.has(m)) {
+        sess.milestones.add(m)
+        trackVideoProgress(activeVideo, m, { playerType: resolvedPlayerType, playMode: 'manual' })
+      }
+    }
+    if (pct >= 98 && !sess.milestones.has(100)) {
+      sess.milestones.add(100)
+      trackVideoComplete(activeVideo, { playerType: resolvedPlayerType, playMode: 'manual' })
+    }
+  }, [activeVideo, isPlaying, progressSec, durationSec, playback.kind, resolvedPlayerType])
 
   // Interactive motion-reel timer when no external mp4/iframe URL is attached
   useEffect(() => {
@@ -222,7 +302,12 @@ export default function VideoShowcase() {
             loop
             onTimeUpdate={(e) => setProgressSec(e.currentTarget.currentTime || 0)}
             onPlay={() => setIsPlaying(true)}
-            onPause={() => setIsPlaying(false)}
+            onPause={() => {
+              setIsPlaying(false)
+              const dur = videoRef.current?.duration || durationSec
+              const pct = Math.min(100, Math.round(((videoRef.current?.currentTime || progressSec) / Math.max(1, dur)) * 100))
+              trackVideoPause(activeVideo, pct, { playerType: resolvedPlayerType, playMode: 'manual' })
+            }}
             onClick={() => setIsPlaying((p) => !p)}
           />
           {!isPlaying && (
@@ -318,6 +403,11 @@ export default function VideoShowcase() {
             return (
               <button
                 key={vid.id}
+                ref={(node) => {
+                  if (node) cardRefsMap.current.set(String(vid.id), node)
+                  else cardRefsMap.current.delete(String(vid.id))
+                }}
+                data-video-id={vid.id}
                 type="button"
                 onClick={() => openAndPlayVideo(idx)}
                 className={`vs-video-card ${isVertical ? 'vs-video-card--vertical' : 'vs-video-card--horizontal'}`}
@@ -385,7 +475,13 @@ export default function VideoShowcase() {
                 <button
                   type="button"
                   className="vs-ctrl-btn vs-ctrl-btn--primary"
-                  onClick={() => setIsPlaying((p) => !p)}
+                  onClick={() => {
+                    if (isPlaying && activeVideo) {
+                      const pct = Math.min(100, Math.round((progressSec / Math.max(1, durationSec)) * 100))
+                      trackVideoPause(activeVideo, pct, { playerType: resolvedPlayerType, playMode: 'manual' })
+                    }
+                    setIsPlaying((p) => !p)
+                  }}
                   aria-label={isPlaying ? 'Pause video' : 'Play video'}
                 >
                   {isPlaying ? <Pause size={14} /> : <Play size={14} fill="currentColor" />}
@@ -396,7 +492,14 @@ export default function VideoShowcase() {
                   <button
                     type="button"
                     className="vs-ctrl-btn"
-                    onClick={() => setIsMuted((m) => !m)}
+                    onClick={() => {
+                      const nextMuted = !isMuted
+                      setIsMuted(nextMuted)
+                      if (activeVideo) {
+                        const pct = Math.min(100, Math.round((progressSec / Math.max(1, durationSec)) * 100))
+                        trackVideoMuteToggle(activeVideo, nextMuted, { playerType: resolvedPlayerType, playMode: 'manual', percent: pct })
+                      }
+                    }}
                     aria-label={isMuted ? 'Unmute audio' : 'Mute audio'}
                   >
                     {isMuted ? <VolumeX size={14} /> : <Volume2 size={14} />}

@@ -9,6 +9,7 @@ import {
   submitCustomerOrderCancellation,
   submitCustomerReturnRequest,
 } from '../utils/inventory'
+import { trackOrderCancelled } from '../utils/tracking'
 
 const CANCEL_REASONS = [
   'Ordered by mistake',
@@ -127,6 +128,12 @@ export default function CustomerDashboard() {
     try {
       if (activeAction.type === 'cancel') {
         const res = await submitCustomerOrderCancellation(order, combinedReason, products)
+        trackOrderCancelled({
+          orderId: order.id,
+          total: order.total || 0,
+          reason: combinedReason,
+          cancelledBy: 'customer',
+        })
         if (order.bigshipOrderId) {
           const cancelHeaders = { 'Content-Type': 'application/json' }
           try {
