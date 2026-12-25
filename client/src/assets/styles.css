@@ -14422,3 +14422,77 @@ textarea:focus-visible,
     text-align: center;
   }
 }
+
+/* ── Staging Banner Offset + Guest Account Card ── */
+.pls-staging-banner {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 2600;
+  background: #78350f;
+  color: #fef3c7;
+  text-align: center;
+  padding: 5px 12px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  border-bottom: 1px solid rgba(251, 191, 36, 0.45);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  line-height: 1.4;
+}
+
+.has-staging-banner .navbar-wrapper {
+  top: 26px;
+}
+
+.has-staging-banner .pls-toast-stack {
+  top: 112px;
+}
+
+.has-staging-banner .dashboard-page,
+.has-staging-banner .auth2-page {
+  padding-top: 126px;
+}
+
+@media (max-width: 768px) {
+  .pls-staging-banner {
+    font-size: 9.5px;
+    padding: 5px 8px;
+  }
+
+  .has-staging-banner .navbar-wrapper {
+    top: 24px;
+  }
+
+  .has-staging-banner .pls-toast-stack {
+    top: 100px;
+  }
+}
+
+.cd-guest-card {
+  max-width: 540px;
+  text-align: center;
+}
+
+.cd-guest-card h1 {
+  font-family: "Cormorant Garamond", serif;
+  font-size: 32px;
+  color: var(--green-dark);
+  margin-bottom: 10px;
+}
+
+.cd-guest-sub {
+  font-size: 14.5px;
+  color: #4b5563;
+  line-height: 1.6;
+  margin: 0 auto 22px;
+  max-width: 400px;
+}
+
+.cd-guest-actions {
+  justify-content: center;
+}

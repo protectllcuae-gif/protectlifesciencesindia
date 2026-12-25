@@ -238,11 +238,19 @@ export default function CustomerDashboard() {
   if (!currentUser) {
     return (
       <section className="dashboard-page">
-        <div className="dashboard-card">
+        <div className="dashboard-card cd-guest-card">
           <h1>My Account</h1>
-          <p>
-            Please <Link to="/login">sign in</Link> to view your profile and track your product orders.
+          <p className="cd-guest-sub">
+            Sign in to view your profile, see live product delivery stages, and manage your orders.
           </p>
+          <div className="dashboard-actions cd-guest-actions">
+            <Link to="/login" className="btn btn-gold">
+              Sign In to My Account
+            </Link>
+            <Link to="/login?mode=signup" className="btn btn-outline-dark">
+              Create Free Account
+            </Link>
+          </div>
         </div>
       </section>
     )

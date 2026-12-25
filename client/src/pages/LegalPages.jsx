@@ -230,10 +230,10 @@ export function CookiePolicy() {
 }
 
 const REQUEST_TYPES = [
-  { id: 'full_account_erasure', label: 'Delete my customer account, profile & saved preferences' },
-  { id: 'early_access_erasure', label: 'Delete my Early Access / waitlist contact record' },
-  { id: 'marketing_opt_out', label: 'Remove my email & WhatsApp from all marketing lists' },
-  { id: 'minor_data_erasure', label: 'Urgent deletion of data submitted by a minor (under 18)' },
+  { id: 'full_account_erasure', label: 'Delete customer account & profile' },
+  { id: 'early_access_erasure', label: 'Delete Early Access / waitlist record' },
+  { id: 'marketing_opt_out', label: 'Remove from all marketing lists' },
+  { id: 'minor_data_erasure', label: 'Urgent: Delete minor’s data (under 18)' },
 ]
 
 export function DataDeletionPage() {

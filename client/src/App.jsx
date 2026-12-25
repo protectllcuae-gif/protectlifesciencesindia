@@ -160,27 +160,12 @@ export default function App() {
   }, [isStagingEnv])
 
   return (
-    <div className={`app-shell ${isHomePage ? 'home-page' : ''} ${isAdminPage ? 'admin-page-shell' : ''}`}>
+    <div className={`app-shell ${isHomePage ? 'home-page' : ''} ${isAdminPage ? 'admin-page-shell' : ''} ${isStagingEnv ? 'has-staging-banner' : ''}`}>
       <a href="#main-content" className="skip-to-content">
         Skip to main content
       </a>
       {isStagingEnv && (
-        <div
-          role="status"
-          style={{
-            background: '#78350f',
-            color: '#fef3c7',
-            textAlign: 'center',
-            padding: '6px 12px',
-            fontSize: '11.5px',
-            fontWeight: 700,
-            letterSpacing: '0.06em',
-            textTransform: 'uppercase',
-            borderBottom: '1px solid rgba(251, 191, 36, 0.45)',
-            position: 'relative',
-            zIndex: 1200,
-          }}
-        >
+        <div role="status" className="pls-staging-banner">
           STAGING / TESTING ENVIRONMENT &bull; Sandbox Logistics &amp; Isolated Test Database (No Real Orders)
         </div>
       )}

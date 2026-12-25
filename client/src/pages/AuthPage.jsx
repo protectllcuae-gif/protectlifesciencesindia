@@ -413,7 +413,7 @@ function CustomerPanel({ navigate, redirectTo = '', profilePendingRef, initialMo
                   if (fieldErrors.password) setFieldErrors((p) => ({ ...p, password: '' }))
                 }}
                 autoComplete={mode === 'signup' ? 'new-password' : 'current-password'}
-                placeholder={mode === 'signup' ? 'Create a password (min. 6 characters)' : 'Enter your password'}
+                placeholder={mode === 'signup' ? 'Min. 6 characters' : 'Enter your password'}
                 errorText={fieldErrors.password}
                 labelAction={
                   mode === 'login' ? (
