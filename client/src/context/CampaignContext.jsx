@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useState, useEffect } from 'react'
 import { getAttribution, trackLead } from '../utils/tracking'
 import { validateWaitlistEmail, validateWaitlistLead } from '../utils/waitlistValidation'
+import { useToast } from './ToastContext'
 
 export const CAMPAIGN_PHASES = [
   {
@@ -208,6 +209,7 @@ const LOCAL_PREVIEW_FLAG_KEY = 'pls_campaign_local_preview'
 const LAUNCH_GATE_CACHE_KEY = 'pls_launch_gate_mode_cache'
 
 export function CampaignProvider({ children }) {
+  const { showToast } = useToast()
   const [mode, setMode] = useState('manual') // 'auto' | 'manual'
   const [launchGateMode, setLaunchGateModeState] = useState(() => {
     if (isTestEnv) return 'live'
@@ -587,6 +589,7 @@ export function CampaignProvider({ children }) {
   }
 
   const toggleWishlist = (slug) => {
+    const alreadySaved = wishlistSlugs.includes(slug)
     setWishlistSlugs((prev) => {
       const next = prev.includes(slug) ? prev.filter((s) => s !== slug) : [...prev, slug]
       try {
@@ -596,6 +599,10 @@ export function CampaignProvider({ children }) {
       }
       return next
     })
+    showToast(
+      alreadySaved ? 'Removed from your wishlist.' : 'Saved to your wishlist.',
+      alreadySaved ? 'info' : 'success'
+    )
   }
 
   return (

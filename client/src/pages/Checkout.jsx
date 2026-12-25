@@ -41,11 +41,13 @@ import {
 } from '../utils/paymentErrors'
 import { adjustProductStockForOrder, createOrderAtomic, validateCartStock } from '../utils/inventory'
 import OrderThankYou from '../components/OrderThankYou'
+import { useToast } from '../context/ToastContext'
 
 export default function Checkout() {
   const { cart, clearCart, currentUser } = useOutletContext() || { cart: [] }
   const { activePhase } = useCampaign()
   const { products: catalogProducts } = useProducts()
+  const { showToast } = useToast()
 
   const [form, setForm] = useState({
     name: currentUser?.displayName || '',
@@ -290,6 +292,7 @@ export default function Checkout() {
           setAppliedCoupon('')
           setAppliedCouponData(null)
           setCouponMessage('This coupon is currently inactive.')
+          showToast('This coupon is currently inactive.', 'warning')
           return
         }
         const maxUses = Number(couponDoc.maxUses) || 0
@@ -298,19 +301,22 @@ export default function Checkout() {
           setAppliedCoupon('')
           setAppliedCouponData(null)
           setCouponMessage('This coupon has reached its maximum usage limit.')
+          showToast('This coupon has reached its usage limit.', 'warning')
           return
         }
         if (couponDoc.minOrder && total < Number(couponDoc.minOrder)) {
           setAppliedCoupon('')
           setAppliedCouponData(null)
-          setCouponMessage(`Minimum order of ₹${couponDoc.minOrder} required for ${code}.`)
+          const minMsg = `Minimum order of ₹${couponDoc.minOrder} required for ${code}.`
+          setCouponMessage(minMsg)
+          showToast(minMsg, 'warning')
           return
         }
         setAppliedCoupon(code)
         setAppliedCouponData(couponDoc)
-        setCouponMessage(
-          `✓ ${code} applied (${couponDoc.type === 'fixed' ? `₹${couponDoc.discount} off` : `${couponDoc.discount}% off`})`
-        )
+        const appliedMsg = `${code} applied (${couponDoc.type === 'fixed' ? `₹${couponDoc.discount} off` : `${couponDoc.discount}% off`})`
+        setCouponMessage(`✓ ${appliedMsg}`)
+        showToast(appliedMsg, 'success')
         return
       }
     } catch (err) {
@@ -320,17 +326,20 @@ export default function Checkout() {
       setAppliedCoupon('LAUNCH25')
       setAppliedCouponData({ code: 'LAUNCH25', type: 'percentage', discount: 25 })
       setCouponMessage('✓ LAUNCH25 applied (25% Launch Offer)')
+      showToast('LAUNCH25 applied — 25% off!', 'success')
       return
     }
     if (code === 'PROTECT10') {
       setAppliedCoupon('PROTECT10')
       setAppliedCouponData({ code: 'PROTECT10', type: 'percentage', discount: 10 })
       setCouponMessage('✓ PROTECT10 applied (10% Off)')
+      showToast('PROTECT10 applied — 10% off!', 'success')
       return
     }
     setAppliedCoupon('')
     setAppliedCouponData(null)
     setCouponMessage('Invalid coupon code. Try LAUNCH25 or PROTECT10.')
+    showToast('Invalid coupon code. Try LAUNCH25 or PROTECT10.', 'warning')
   }
 
   const buildOrderPayload = (extraFields = {}) => ({
@@ -736,6 +745,7 @@ export default function Checkout() {
           // ignore
         }
         if (clearCart) clearCart()
+        showToast(`Order #${String(firestoreId).slice(-6).toUpperCase()} confirmed via HDFC SmartGateway!`, 'success')
         setSubmitted(true)
       } catch (err) {
         if (!silentIfAbandoned) {
@@ -1087,6 +1097,7 @@ export default function Checkout() {
           // ignore
         }
         if (clearCart) clearCart()
+        showToast(`Order #${String(result.orderId).slice(-6).toUpperCase()} confirmed!`, 'success')
         setSubmitted(true)
       } else {
         const whatsappUrl = buildWhatsappUrl()
@@ -1156,6 +1167,7 @@ export default function Checkout() {
         }
         if (clearCart) clearCart()
         codAttemptIdRef.current = `cod_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`
+        showToast(`Order #${String(firestoreId).slice(-6).toUpperCase()} placed!`, 'success')
         setSubmitted(true)
       }
     } catch (err) {

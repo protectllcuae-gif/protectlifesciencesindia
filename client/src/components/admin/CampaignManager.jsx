@@ -33,7 +33,7 @@ export default function CampaignManager({ permissions = { canManageSettings: tru
     'Thank You for Choosing Protect Gummies! Your Exclusive Early Access Discount'
   )
   const [emailBody, setEmailBody] = useState(
-    'Hi {{name}},\n\nThank you so much for registering early and choosing Protect Gummies! We are officially live and thrilled to welcome you.\n\nAs a token of appreciation for being one of our Early Access members, enjoy {{discount}}% OFF your order using your exclusive code: {{code}}\n\nShop the collection here: https://www.protectgummies.com/shop\n\nWarm regards,\nTeam Protect Life Sciences'
+    'Hi {{name}},\n\nThank you so much for registering early and choosing Protect Gummies! We are officially live and thrilled to welcome you.\n\nAs a token of appreciation for being one of our Early Access members, enjoy {{discount}}% OFF your order using your exclusive code: {{code}}\n\nShop the collection here: https://www.protectgummies.com/shop\n\nWarm regards,\nTeam Protect Life Sciences\n\n---\nYou received this email because you registered for Protect Gummies Early Access.\nTo unsubscribe from future marketing emails, reply UNSUBSCRIBE or visit https://www.protectgummies.com/data-deletion'
   )
 
   const [creatingCoupon, setCreatingCoupon] = useState(false)

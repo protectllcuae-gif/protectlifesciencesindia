@@ -4,6 +4,8 @@ import { auth } from './firebase'
 import Navbar from './components/Navbar'
 import Footer from './components/Footer'
 import WhatsappBotWidget from './components/WhatsappBotWidget'
+import CookieConsentBanner from './components/CookieConsentBanner'
+import { useToast } from './context/ToastContext'
 import {
   initAnalytics,
   setAnalyticsUser,
@@ -20,6 +22,7 @@ import { DEFAULT_INITIAL_STOCK, normalizeStock } from './utils/inventory'
 export default function App() {
   const location = useLocation()
   const isHomePage = location.pathname === '/'
+  const { showToast } = useToast()
 
   const [currentUser, setCurrentUser] = useState(null)
   const [userRole, setUserRole] = useState(null)
@@ -86,10 +89,16 @@ export default function App() {
 
   const addToCart = (product, quantityToAdd = 1) => {
     const maxStock = normalizeStock(product?.stock, DEFAULT_INITIAL_STOCK)
-    if (maxStock <= 0) return false
+    if (maxStock <= 0) {
+      showToast(`${product?.name || 'This item'} is currently out of stock.`, 'warning')
+      return false
+    }
     const safeAdd = Math.max(1, Math.floor(Number(quantityToAdd) || 1))
     const currentItem = cart.find((item) => item.slug === product.slug || item.id === product.id)
-    if (currentItem && currentItem.quantity >= maxStock) return false
+    if (currentItem && currentItem.quantity >= maxStock) {
+      showToast(`Maximum available stock (${maxStock}) already in your cart.`, 'warning')
+      return false
+    }
 
     trackAddToCart(product, safeAdd)
     setCart((prev) => {
@@ -102,6 +111,10 @@ export default function App() {
       }
       return [...prev, { ...product, stock: maxStock, quantity: Math.min(maxStock, safeAdd) }]
     })
+    showToast(
+      `Added ${product?.name || 'item'}${safeAdd > 1 ? ` (×${safeAdd})` : ''} to your cart.`,
+      'success'
+    )
     return true
   }
 
@@ -109,6 +122,7 @@ export default function App() {
     const removed = cart.find((item) => item.slug === slug || item.id === slug)
     if (removed) {
       trackRemoveFromCart(removed, removed.quantity || 1)
+      showToast(`Removed ${removed.name || 'item'} from your cart.`, 'info')
     }
     setCart((prev) => prev.filter((item) => item.slug !== slug))
   }
@@ -147,6 +161,9 @@ export default function App() {
 
   return (
     <div className={`app-shell ${isHomePage ? 'home-page' : ''} ${isAdminPage ? 'admin-page-shell' : ''}`}>
+      <a href="#main-content" className="skip-to-content">
+        Skip to main content
+      </a>
       {isStagingEnv && (
         <div
           role="status"
@@ -171,12 +188,15 @@ export default function App() {
       {!isAdminPage && <Navbar cart={cart} currentUser={currentUser} userRole={userRole} />}
 
       {/* Page Content */}
-      <main className="page-content">
+      <main id="main-content" tabIndex={-1} className="page-content">
         <Outlet context={{ cart, addToCart, removeFromCart, updateQuantity, clearCart, currentUser, userRole, authReady }} />
       </main>
 
       {/* Footer */}
       {!isAdminPage && <Footer />}
+
+      {/* Cookie Consent & Preferences */}
+      {!isAdminPage && <CookieConsentBanner />}
 
       {/* Floating Smart WhatsApp Assistant & Handoff */}
       {!isAdminPage && <WhatsappBotWidget cart={cart} addToCart={addToCart} />}

@@ -4,6 +4,7 @@ import { signOut } from 'firebase/auth'
 import { auth } from '../firebase'
 import { Home as HomeIcon, ShoppingBag, Info, Phone, Shield, User } from 'lucide-react'
 import { useCampaign } from '../context/CampaignContext'
+import { useToast } from '../context/ToastContext'
 
 const NAV_LINKS = [
   { name: 'Home',    path: '/',        icon: HomeIcon },
@@ -21,6 +22,7 @@ export default function Navbar({ cart, currentUser, userRole }) {
   const navigate   = useNavigate()
   const location   = useLocation()
   const { activePhase } = useCampaign()
+  const { showToast } = useToast()
   const itemCount  = cart ? cart.reduce((s, i) => s + i.quantity, 0) : 0
 
   /* ── scroll listener ── */
@@ -69,6 +71,7 @@ export default function Navbar({ cart, currentUser, userRole }) {
 
   const handleLogout = async () => {
     await signOut(auth)
+    showToast('Signed out successfully.', 'info')
     navigate('/')
   }
 

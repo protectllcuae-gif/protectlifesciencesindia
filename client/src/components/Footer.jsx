@@ -38,12 +38,23 @@ export default function Footer() {
           <Link to="/privacy-policy">Privacy Policy</Link>
           <Link to="/terms">Terms &amp; Conditions</Link>
           <Link to="/refund-policy">Shipping &amp; Refunds</Link>
+          <Link to="/cookie-policy">Cookie Policy</Link>
+          <Link to="/data-deletion">Data Deletion Request</Link>
+          <button
+            type="button"
+            className="footer__cookie-btn"
+            onClick={() => window.dispatchEvent(new Event('pls:open-cookie-settings'))}
+          >
+            Cookie Settings
+          </button>
         </div>
 
         <div className="footer__col">
-          <h4>Contact</h4>
+          <h4>Contact &amp; Business</h4>
           <p className="footer__contact-row"><Phone size={13} aria-hidden="true" /> <span>+91 7385060011</span></p>
           <p className="footer__contact-row"><Mail size={13} aria-hidden="true" /> <span>sales@protectgummies.com</span></p>
+          <p className="footer__biz-meta">Protect Life Sciences FZE LLC · India Dispatch Desk, Pune 411048</p>
+          <p className="footer__biz-meta">Grievance &amp; Privacy Officer: sales@protectgummies.com</p>
           <a href={whatsappUrl} target="_blank" rel="noopener noreferrer" className="footer__wa">
             <MessageCircle size={14} aria-hidden="true" />
             <span>WhatsApp Concierge</span>
@@ -51,7 +62,7 @@ export default function Footer() {
         </div>
       </div>
       <div className="footer__bottom">
-        <p>&copy; {new Date().getFullYear()} Protect Life Sciences. All rights reserved.</p>
+        <p>&copy; {new Date().getFullYear()} Protect Life Sciences FZE LLC. All rights reserved. Nutraceuticals are not intended to diagnose, treat, cure, or prevent any disease.</p>
       </div>
     </footer>
   )

@@ -23,6 +23,7 @@ import {
 import { doc, setDoc, serverTimestamp } from 'firebase/firestore'
 import { auth, db, signInWithGoogle } from '../firebase'
 import { checkIsAdminUser } from '../utils/adminConfig'
+import { useToast } from '../context/ToastContext'
 import {
   getAttribution,
   trackLoginClick,
@@ -122,12 +123,14 @@ function Field({
 }
 
 function CustomerPanel({ navigate, redirectTo = '', profilePendingRef, initialMode = 'login' }) {
+  const { showToast } = useToast()
   const targetRoute = redirectTo || '/dashboard'
   const [mode, setMode] = useState(initialMode) // 'login' | 'signup' | 'forgot'
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [confirmPassword, setConfirmPassword] = useState('')
   const [name, setName] = useState('')
+  const [ageConsent, setAgeConsent] = useState(false)
   const [fieldErrors, setFieldErrors] = useState({})
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
@@ -177,6 +180,9 @@ function CustomerPanel({ navigate, redirectTo = '', profilePendingRef, initialMo
     if (mode === 'signup' && password !== confirmPassword) {
       errs.confirmPassword = 'Passwords do not match.'
     }
+    if (mode === 'signup' && !ageConsent) {
+      errs.ageConsent = 'Please confirm you are 18+ (or a parent/guardian) and accept our policies.'
+    }
     setFieldErrors(errs)
     return Object.keys(errs).length === 0
   }
@@ -192,6 +198,7 @@ function CustomerPanel({ navigate, redirectTo = '', profilePendingRef, initialMo
         trackLoginClick('email')
         const cred = await signInWithEmailAndPassword(auth, email.trim(), password)
         trackLoginSuccess({ userId: cred?.user?.uid, method: 'email' })
+        showToast('Signed in! Welcome back.', 'success')
         const isStaff = await checkIsAdminUser(cred?.user, db).catch(() => false)
         navigate(isStaff && !redirectTo ? '/admin' : targetRoute, { replace: true })
       } else if (mode === 'signup') {
@@ -207,6 +214,7 @@ function CustomerPanel({ navigate, redirectTo = '', profilePendingRef, initialMo
               name: name.trim(),
               email: email.trim().toLowerCase(),
               role: 'customer',
+              ageConfirmed18Plus: true,
               ...getAttribution(),
               createdAt: serverTimestamp(),
             },
@@ -218,6 +226,7 @@ function CustomerPanel({ navigate, redirectTo = '', profilePendingRef, initialMo
             email: email.trim().toLowerCase(),
             name: name.trim(),
           })
+          showToast('Account created! Welcome to Protect Gummies.', 'success')
           setSuccess(
             redirectTo
               ? 'Account created! Redirecting you to checkout…'
@@ -230,12 +239,15 @@ function CustomerPanel({ navigate, redirectTo = '', profilePendingRef, initialMo
       } else if (mode === 'forgot') {
         await sendPasswordResetEmail(auth, email.trim())
         trackPasswordResetRequest()
+        showToast('Password reset link sent to your email.', 'info')
         setSuccess('Password reset link sent! Please check your email inbox (and spam folder).')
       }
     } catch (err) {
       if (mode === 'signup') trackSignUpError(err?.code || 'signup_failed', 'email')
       else if (mode === 'login') trackLoginError(err?.code || 'login_failed', 'email')
-      setError(authError(err.code))
+      const msg = authError(err.code)
+      setError(msg)
+      showToast(msg, 'error')
     } finally {
       setBusy(false)
     }
@@ -273,11 +285,14 @@ function CustomerPanel({ navigate, redirectTo = '', profilePendingRef, initialMo
         }
       }
       const isStaff = await checkIsAdminUser(signedUser, db).catch(() => false)
+      showToast('Signed in with Google.', 'success')
       navigate(isStaff && !redirectTo ? '/admin' : targetRoute, { replace: true })
     } catch (err) {
       if (mode === 'signup') trackSignUpError(err?.code || 'google_signup_failed', 'google')
       else trackLoginError(err?.code || 'google_login_failed', 'google')
-      setError(authError(err.code))
+      const msg = authError(err.code)
+      setError(msg)
+      showToast(msg, 'error')
     } finally {
       if (profilePendingRef) profilePendingRef.current = false
       setBusy(false)
@@ -441,6 +456,30 @@ function CustomerPanel({ navigate, redirectTo = '', profilePendingRef, initialMo
                   <span className={passMatchOk ? 'is-ok' : ''}>
                     <Check size={12} aria-hidden="true" /> Passwords match
                   </span>
+                </div>
+
+                <div className="auth2-consent-wrap">
+                  <label className="auth2-consent-check">
+                    <input
+                      type="checkbox"
+                      checked={ageConsent}
+                      onChange={(e) => {
+                        setAgeConsent(e.target.checked)
+                        if (fieldErrors.ageConsent) {
+                          setFieldErrors((p) => ({ ...p, ageConsent: '' }))
+                        }
+                      }}
+                    />
+                    <span>
+                      I confirm I am <strong>18 years or older</strong> (or a parent/guardian purchasing for children) and agree to the{' '}
+                      <Link to="/terms">Terms</Link> and <Link to="/privacy-policy">Privacy Policy</Link>.
+                    </span>
+                  </label>
+                  {fieldErrors.ageConsent && (
+                    <span className="auth2-field-error" role="alert">
+                      {fieldErrors.ageConsent}
+                    </span>
+                  )}
                 </div>
               </>
             )}

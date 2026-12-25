@@ -10,6 +10,7 @@ import {
   submitCustomerReturnRequest,
 } from '../utils/inventory'
 import { trackOrderCancelled } from '../utils/tracking'
+import { useToast } from '../context/ToastContext'
 
 const CANCEL_REASONS = [
   'Ordered by mistake',
@@ -30,6 +31,7 @@ const RETURN_REASONS = [
 export default function CustomerDashboard() {
   const { currentUser, authReady } = useOutletContext() || {}
   const { products } = useProducts()
+  const { showToast } = useToast()
   const [orders, setOrders] = useState([])
   const [loading, setLoading] = useState(true)
   const [activeAction, setActiveAction] = useState(null) // { orderId, type: 'cancel' | 'return' }
@@ -62,8 +64,11 @@ export default function CustomerDashboard() {
         throw new Error(data.error || 'Live courier tracking not available yet.')
       }
       setTrackingByOrder((prev) => ({ ...prev, [order.id]: data.tracking }))
+      showToast('Live shipment status updated.', 'info')
     } catch (err) {
-      setFeedback({ type: 'error', text: err?.message || 'Unable to fetch live tracking.' })
+      const msg = err?.message || 'Unable to fetch live tracking.'
+      setFeedback({ type: 'error', text: msg })
+      showToast(msg, 'warning')
     } finally {
       setTrackingLoadingId(null)
     }
@@ -158,10 +163,9 @@ export default function CustomerDashboard() {
               : o
           )
         )
-        setFeedback({
-          type: 'success',
-          text: `Order #${order.id.slice(-6).toUpperCase()} cancelled cleanly and inventory stock updated.`,
-        })
+        const cancelText = `Order #${order.id.slice(-6).toUpperCase()} cancelled cleanly and inventory stock updated.`
+        setFeedback({ type: 'success', text: cancelText })
+        showToast(cancelText, 'info')
       } else {
         await submitCustomerReturnRequest(order, combinedReason)
         setOrders((prev) =>
@@ -171,17 +175,15 @@ export default function CustomerDashboard() {
               : o
           )
         )
-        setFeedback({
-          type: 'success',
-          text: `Return request submitted for Order #${order.id.slice(-6).toUpperCase()}. Our team will review and coordinate pickup shortly.`,
-        })
+        const returnText = `Return request submitted for Order #${order.id.slice(-6).toUpperCase()}. Our team will review and coordinate pickup shortly.`
+        setFeedback({ type: 'success', text: returnText })
+        showToast('Return request submitted successfully.', 'success')
       }
       closeActionModal()
     } catch (err) {
-      setFeedback({
-        type: 'error',
-        text: err?.message || 'Unable to update order right now. Please try again.',
-      })
+      const errMsg = err?.message || 'Unable to update order right now. Please try again.'
+      setFeedback({ type: 'error', text: errMsg })
+      showToast(errMsg, 'error')
     } finally {
       setSubmittingAction(false)
     }
@@ -409,6 +411,29 @@ export default function CustomerDashboard() {
             <Link to="/shop" className="btn btn-outline-dark">Browse Products</Link>
             <Link to="/cart" className="btn btn-outline-dark">View Cart</Link>
             <Link to="/contact" className="btn btn-outline-dark">Contact Support</Link>
+          </div>
+        </div>
+
+        <div className="dashboard-section" style={{ borderTop: '1px solid rgba(22, 56, 41, 0.12)', paddingTop: '20px' }}>
+          <h2>Privacy &amp; Data Rights</h2>
+          <p style={{ fontSize: '13.5px', color: '#4b5563', marginBottom: '14px' }}>
+            Manage your analytics/marketing cookie preferences or submit a self-service request to erase your account and personal records.
+          </p>
+          <div className="dashboard-actions">
+            <button
+              type="button"
+              className="btn btn-outline-dark"
+              onClick={() => window.dispatchEvent(new Event('pls:open-cookie-settings'))}
+            >
+              Manage Cookie Settings
+            </button>
+            <Link
+              to={`/data-deletion?email=${encodeURIComponent(currentUser.email || '')}&name=${encodeURIComponent(currentUser.displayName || '')}`}
+              className="btn btn-outline-dark"
+              style={{ borderColor: '#b91c1c', color: '#b91c1c' }}
+            >
+              Request Data Deletion
+            </Link>
           </div>
         </div>
       </div>
