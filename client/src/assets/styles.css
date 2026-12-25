@@ -8094,24 +8094,51 @@ body,
   }
 }
 
-/* ── Mobile Bottom Tab Bar (Thumb-Friendly) ── */
+/* ── Mobile Bottom Island Bar (Apple Liquid Glass) ── */
 .mobile-bottom-nav {
   display: none;
   position: fixed;
-  bottom: 0;
-  left: 0;
-  right: 0;
+  bottom: calc(14px + env(safe-area-inset-bottom, 0px));
+  left: 14px;
+  right: 14px;
+  max-width: 420px;
+  margin: 0 auto;
   z-index: 2050;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 4px;
-  padding: 6px 10px calc(8px + env(safe-area-inset-bottom, 0px));
-  border-radius: 20px 20px 0 0;
-  background: rgba(6, 27, 21, 0.97);
-  backdrop-filter: blur(20px) saturate(1.5);
-  -webkit-backdrop-filter: blur(20px) saturate(1.5);
-  border-top: 1px solid rgba(232, 200, 114, 0.35);
-  box-shadow: 0 -10px 28px rgba(0, 0, 0, 0.28);
+  padding: 6px;
+  border-radius: 999px;
+  background: linear-gradient(
+    165deg,
+    rgba(16, 46, 34, 0.68) 0%,
+    rgba(7, 24, 18, 0.78) 100%
+  );
+  backdrop-filter: blur(28px) saturate(195%) brightness(1.08);
+  -webkit-backdrop-filter: blur(28px) saturate(195%) brightness(1.08);
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  box-shadow:
+    inset 0 1px 0.5px rgba(255, 255, 255, 0.34),
+    inset 0 -1px 1px rgba(232, 200, 114, 0.16),
+    0 16px 40px rgba(0, 0, 0, 0.36),
+    0 4px 12px rgba(0, 0, 0, 0.18);
   pointer-events: all;
+  overflow: hidden;
+  isolation: isolate;
+}
+
+.mobile-bottom-nav::before {
+  content: '';
+  position: absolute;
+  inset: 0 10% auto 10%;
+  height: 1px;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.58) 50%,
+    transparent 100%
+  );
+  pointer-events: none;
+  z-index: 3;
 }
 
 @media (max-width: 900px) {
@@ -8121,31 +8148,60 @@ body,
 }
 
 .mobile-bottom-nav__tab {
+  position: relative;
   display: flex;
-  flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 3px;
-  min-height: 48px;
+  min-height: 50px;
   padding: 5px 4px;
-  border-radius: 16px;
-  color: rgba(248, 243, 230, 0.72);
+  border-radius: 999px;
+  color: rgba(248, 243, 230, 0.78);
   font-family: "DM Sans", sans-serif;
   font-size: 10.5px;
   font-weight: 600;
   text-decoration: none;
   touch-action: manipulation;
-  transition: background 0.2s ease, color 0.2s ease, transform 0.15s ease;
+  -webkit-tap-highlight-color: transparent;
+  transition: color 0.22s ease;
 }
 
-.mobile-bottom-nav__tab:active {
-  transform: scale(0.96);
+.mobile-bottom-nav__content {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+}
+
+.mobile-bottom-nav__glass-pill {
+  position: absolute;
+  inset: 1px;
+  z-index: 1;
+  border-radius: 999px;
+  background: linear-gradient(
+    180deg,
+    rgba(255, 246, 218, 0.28) 0%,
+    rgba(232, 200, 114, 0.14) 55%,
+    rgba(255, 255, 255, 0.08) 100%
+  );
+  border: 1px solid rgba(255, 240, 192, 0.44);
+  box-shadow:
+    inset 0 1px 1px rgba(255, 255, 255, 0.52),
+    inset 0 -1px 2px rgba(201, 168, 76, 0.22),
+    0 4px 14px rgba(0, 0, 0, 0.22);
+  backdrop-filter: blur(12px) saturate(160%);
+  -webkit-backdrop-filter: blur(12px) saturate(160%);
 }
 
 .mobile-bottom-nav__tab.is-active {
-  background: linear-gradient(135deg, rgba(232, 200, 114, 0.22), rgba(201, 168, 76, 0.12));
-  color: #fde68a;
-  border: 1px solid rgba(232, 200, 114, 0.45);
+  color: #fef0b8;
+  text-shadow: 0 1px 6px rgba(232, 200, 114, 0.35);
+}
+
+.mobile-bottom-nav__tab.is-active svg {
+  filter: drop-shadow(0 0 6px rgba(244, 215, 134, 0.45));
 }
 
 /* ── VIP Early Access Confirmation Modal ── */
@@ -13185,7 +13241,7 @@ textarea:focus-visible,
   .pls-cookie-wrap {
     left: 10px;
     right: 10px;
-    bottom: 76px;
+    bottom: 84px;
   }
 
   .pls-cookie-bar {

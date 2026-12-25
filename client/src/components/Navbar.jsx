@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
+import { motion } from 'framer-motion'
 import { signOut } from 'firebase/auth'
 import { auth } from '../firebase'
 import { Home as HomeIcon, ShoppingBag, Info, Phone, Shield, User } from 'lucide-react'
@@ -281,7 +282,7 @@ export default function Navbar({ cart, currentUser, userRole }) {
 
       </div>
 
-      {/* ── Thumb-Friendly Mobile Bottom Tab Bar ── */}
+      {/* ── Apple Liquid Glass Floating Mobile Island Nav ── */}
       <nav className="mobile-bottom-nav" aria-label="Mobile quick tabs">
         {NAV_LINKS.map((link) => {
           const isActive = link.path === '/'
@@ -295,8 +296,28 @@ export default function Navbar({ cart, currentUser, userRole }) {
               className={`mobile-bottom-nav__tab ${isActive ? 'is-active' : ''}`}
               aria-current={isActive ? 'page' : undefined}
             >
-              <Icon size={18} strokeWidth={isActive ? 2.3 : 1.9} />
-              <span>{link.name}</span>
+              {isActive && (
+                <motion.span
+                  layoutId="mobileNavGlassPill"
+                  className="mobile-bottom-nav__glass-pill"
+                  aria-hidden="true"
+                  transition={{
+                    type: 'spring',
+                    stiffness: 420,
+                    damping: 32,
+                    mass: 0.75,
+                  }}
+                />
+              )}
+              <motion.span
+                className="mobile-bottom-nav__content"
+                whileTap={{ scale: 0.9 }}
+                animate={{ scale: isActive ? 1.04 : 1, y: isActive ? -1 : 0 }}
+                transition={{ type: 'spring', stiffness: 460, damping: 28 }}
+              >
+                <Icon size={18} strokeWidth={isActive ? 2.35 : 1.9} aria-hidden="true" />
+                <span>{link.name}</span>
+              </motion.span>
             </Link>
           )
         })}
