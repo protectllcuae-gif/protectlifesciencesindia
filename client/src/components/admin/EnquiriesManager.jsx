@@ -12,7 +12,8 @@ function formatEnquiryDate(raw) {
   return Number.isNaN(dt.getTime()) ? 'Recent' : dt.toLocaleDateString('en-IN')
 }
 
-export default function EnquiriesManager() {
+export default function EnquiriesManager({ permissions = { canDelete: true } } = {}) {
+  const canDelete = permissions?.canDelete !== false
   const [enquiries, setEnquiries] = useState([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
@@ -146,14 +147,16 @@ export default function EnquiriesManager() {
                         {isResolved ? <Clock size={13} /> : <CheckCircle2 size={13} />}
                         {isResolved ? 'Reopen' : 'Mark Resolved'}
                       </button>
-                      <button
-                        type="button"
-                        disabled={busyId === item.id}
-                        onClick={() => handleDelete(item.id)}
-                        className="admin-btn admin-btn--danger admin-btn--sm"
-                      >
-                        <Trash2 size={13} />
-                      </button>
+                      {canDelete && (
+                        <button
+                          type="button"
+                          disabled={busyId === item.id}
+                          onClick={() => handleDelete(item.id)}
+                          className="admin-btn admin-btn--danger admin-btn--sm"
+                        >
+                          <Trash2 size={13} />
+                        </button>
+                      )}
                     </div>
                   </div>
 

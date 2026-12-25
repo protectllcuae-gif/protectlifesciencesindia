@@ -288,10 +288,12 @@ export default function CampaignManager({ permissions = { canManageSettings: tru
         </div>
         <div className="admin-stat-card">
           <div className="admin-stat-card__label">Storefront Mode</div>
-          <div className="admin-stat-card__value" style={{ fontSize: '20px', color: '#86efac' }}>
-            Always Live
+          <div className="admin-stat-card__value" style={{ fontSize: '20px', color: activePhase?.allowPurchase ? '#86efac' : '#fde68a' }}>
+            {activePhase?.allowPurchase ? 'Checkout Live' : 'Coming Soon'}
           </div>
-          <div className="admin-stat-card__change">Pre-launch campaign removed</div>
+          <div className="admin-stat-card__change">
+            {activePhase?.allowPurchase ? 'Accepting live orders' : 'Early Access registration active'}
+          </div>
         </div>
       </div>
 

@@ -62,11 +62,30 @@ function getIstHourDecimal(now = new Date()) {
   return ist.getUTCHours() + ist.getUTCMinutes() / 60
 }
 
+function parseQuietHourToDecimal(value, fallback) {
+  if (typeof value === 'number' && Number.isFinite(value)) return value
+  if (typeof value === 'string') {
+    const trimmed = value.trim()
+    const hhmm = trimmed.match(/^(\d{1,2}):(\d{2})$/)
+    if (hhmm) {
+      const h = Number(hhmm[1])
+      const m = Number(hhmm[2])
+      if (h >= 0 && h <= 24 && m >= 0 && m < 60) return h + m / 60
+    }
+    const asNum = Number(trimmed)
+    if (Number.isFinite(asNum)) return asNum
+  }
+  return fallback
+}
+
 function isWithinQuietHoursIst(now = new Date(), settings = DEFAULT_NOTIFICATION_SETTINGS) {
   const hour = getIstHourDecimal(now)
-  const start = Number(settings.quietHoursStartIst ?? DEFAULT_NOTIFICATION_SETTINGS.quietHoursStartIst)
-  const end = Number(settings.quietHoursEndIst ?? DEFAULT_NOTIFICATION_SETTINGS.quietHoursEndIst)
-  return hour >= start || hour < end
+  const start = parseQuietHourToDecimal(settings?.quietHoursStartIst, DEFAULT_NOTIFICATION_SETTINGS.quietHoursStartIst)
+  const end = parseQuietHourToDecimal(settings?.quietHoursEndIst, DEFAULT_NOTIFICATION_SETTINGS.quietHoursEndIst)
+  if (start > end) {
+    return hour >= start || hour < end
+  }
+  return hour >= start && hour < end
 }
 
 function parseOrderTimestampMs(order) {
@@ -106,7 +125,8 @@ function evaluateRefillReminderCandidates(
 ) {
   const nowMs = now instanceof Date ? now.getTime() : Number(now)
   const minDays = Math.max(14, Number(settings.refillDaysAfterOrder) || 25)
-  const maxDays = Math.max(minDays + 3, Number(settings.refillWindowMaxDays) || 35)
+  const configuredMax = Number(settings.refillMaxWindowDays ?? settings.refillWindowMaxDays) || 35
+  const maxDays = Math.max(minDays + 3, configuredMax)
   const cooldownMs = Math.max(14, Number(settings.minCooldownDays) || 21) * 86_400_000
 
   const normalizedOptOuts = new Set(

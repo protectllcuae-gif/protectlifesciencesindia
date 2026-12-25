@@ -104,7 +104,8 @@ export default function TeamManager() {
     try {
       const cleanEmail = email.trim().toLowerCase()
       const hasAccess = accessRole !== 'none' && Boolean(STAFF_ROLES[accessRole])
-      const newMember = {
+      const existingMember = team.find((m) => String(m.email || '').trim().toLowerCase() === cleanEmail)
+      const memberPayload = {
         name: name.trim(),
         role: role.trim(),
         email: cleanEmail,
@@ -112,20 +113,27 @@ export default function TeamManager() {
         isAdmin: hasAccess,
         updatedAt: new Date().toISOString(),
       }
-      const docRef = await addDoc(collection(db, 'team'), newMember)
+      if (existingMember) {
+        await updateDoc(doc(db, 'team', existingMember.id), memberPayload)
+        setTeam((prev) => prev.map((m) => (m.id === existingMember.id ? { ...m, ...memberPayload } : m)))
+      } else {
+        const docRef = await addDoc(collection(db, 'team'), memberPayload)
+        setTeam((prev) => [...prev, { id: docRef.id, ...memberPayload }])
+      }
       await syncStaffRoleDoc({
         memberEmail: cleanEmail,
-        memberName: newMember.name,
-        memberDesignation: newMember.role,
-        nextAccessRole: newMember.accessRole,
+        memberName: memberPayload.name,
+        memberDesignation: memberPayload.role,
+        nextAccessRole: memberPayload.accessRole,
       })
-      setTeam((prev) => [...prev, { id: docRef.id, ...newMember }])
       setName('')
       setRole('')
       setEmail('')
       setAccessRole('operations')
-      const roleLabel = getStaffRoleConfig(newMember.accessRole)?.label || 'Directory Only'
-      setNotice(`Saved ${newMember.name} (${cleanEmail}) with role: ${roleLabel}.`)
+      const roleLabel = getStaffRoleConfig(memberPayload.accessRole)?.label || 'Directory Only'
+      setNotice(
+        `${existingMember ? 'Updated' : 'Saved'} ${memberPayload.name} (${cleanEmail}) with role: ${roleLabel}. They can now sign in at /admin-login using Email/Password or Google Sign-In.`
+      )
     } catch (err) {
       console.error('Error adding team member:', err)
       setError(err?.message || 'Failed to add team member.')
@@ -185,10 +193,24 @@ export default function TeamManager() {
   return (
     <div className="admin-panel">
       <h2 className="admin-panel__title">Role-Based Access Control (RBAC) &amp; Team</h2>
-      <p style={{ color: 'rgba(255,255,255,0.62)', fontSize: '13px', marginBottom: '20px', lineHeight: 1.5 }}>
+      <p style={{ color: 'rgba(255,255,255,0.62)', fontSize: '13px', marginBottom: '12px', lineHeight: 1.5 }}>
         Grant staff limited, least-privilege dashboard access. Roles are enforced across the Admin UI,
-        Firebase Firestore Security Rules, and Bigship / WhatsApp backend APIs.
+        Firebase Firestore Security Rules, Storage Rules, and Bigship / WhatsApp backend APIs.
       </p>
+      <div
+        style={{
+          background: 'rgba(232, 200, 114, 0.1)',
+          border: '1px solid rgba(232, 200, 114, 0.28)',
+          borderRadius: '8px',
+          padding: '10px 12px',
+          marginBottom: '18px',
+          fontSize: '12px',
+          color: '#fde68a',
+          lineHeight: 1.45,
+        }}
+      >
+        <strong>How staff sign in:</strong> After assigning a role below, ask the staff member to open <code>/admin-login</code> and sign in using either <strong>Continue with Google</strong> (matching their assigned email) or their Firebase Email/Password account.
+      </div>
 
       {/* Role Permission Reference Cards */}
       <div

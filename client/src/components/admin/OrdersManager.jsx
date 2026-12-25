@@ -146,8 +146,9 @@ export default function OrdersManager({ orders, loading, onRefresh, permissions 
   }
 
   useEffect(() => {
+    if (!canShipBigship) return
     fetchBigshipStatus()
-  }, [])
+  }, [canShipBigship])
 
   const handleBigshipAutoShip = async (ord) => {
     setBigshipBusyId(ord.id)
@@ -910,9 +911,11 @@ export default function OrdersManager({ orders, loading, onRefresh, permissions 
                               <span>Freight: <strong>₹{Number(ord.bigshipFreight).toLocaleString('en-IN')}</strong></span>
                             )}
                           </div>
-                          <div style={{ fontSize: '11.5px', color: '#9ec4b2', marginTop: '5px' }}>
-                            Next step: Download &amp; print the Bigship Label PDF below, then hand the parcel to the pickup rider.
-                          </div>
+                          {canShipBigship && (
+                            <div style={{ fontSize: '11.5px', color: '#9ec4b2', marginTop: '5px' }}>
+                              Next step: Download &amp; print the Bigship Label PDF below, then hand the parcel to the pickup rider.
+                            </div>
+                          )}
                         </div>
                       )}
 
@@ -1126,7 +1129,7 @@ export default function OrdersManager({ orders, loading, onRefresh, permissions 
                             {ord.returnReason || ord.cancelReason || 'Customer requested a return.'}
                           </div>
                         </div>
-                        {normalizeStatus(ord.status) === 'return requested' && (
+                        {canManageOrders && normalizeStatus(ord.status) === 'return requested' && (
                           <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
                             <button
                               type="button"

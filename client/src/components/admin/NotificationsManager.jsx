@@ -141,8 +141,22 @@ export default function NotificationsManager({ orders = [], loading = false, onR
 
   const localEligibleOrders = useMemo(() => {
     const now = Date.now()
-    const minDays = Number(settings.refillDaysAfterOrder || 25)
-    const maxDays = Number(settings.refillMaxWindowDays || 35)
+    const minDays = Math.max(14, Number(settings.refillDaysAfterOrder || 25))
+    const maxDays = Math.max(minDays + 3, Number(settings.refillMaxWindowDays || 35))
+    const cooldownMs = Math.max(14, Number(settings.minCooldownDays || 21)) * 86_400_000
+
+    // Compute most recent refill reminder timestamp per phone across all orders
+    const lastNotifiedByPhone = new Map()
+    for (const ord of orders) {
+      if (!ord.refillReminderSentAt) continue
+      const p = cleanPhone(ord.phone || ord.customerPhone)
+      const sentMs = Date.parse(String(ord.refillReminderSentAt))
+      if (p && !Number.isNaN(sentMs)) {
+        const prev = lastNotifiedByPhone.get(p) || 0
+        if (sentMs > prev) lastNotifiedByPhone.set(p, sentMs)
+      }
+    }
+
     const seenPhones = new Set()
     const list = []
 
@@ -153,6 +167,8 @@ export default function NotificationsManager({ orders = [], loading = false, onR
       if (st === 'cancelled' || st === 'returned' || st === 'return requested') continue
       const phone = cleanPhone(ord.phone || ord.customerPhone)
       if (phone.length < 10 || seenPhones.has(phone)) continue
+      const lastSentMs = lastNotifiedByPhone.get(phone)
+      if (lastSentMs && now - lastSentMs < cooldownMs) continue
       const ts = getOrderTimestampMs(ord)
       if (!ts) continue
       const ageDays = Math.floor((now - ts) / 86_400_000)
@@ -167,7 +183,7 @@ export default function NotificationsManager({ orders = [], loading = false, onR
       })
     }
     return list
-  }, [orders, settings.refillDaysAfterOrder, settings.refillMaxWindowDays])
+  }, [orders, settings.refillDaysAfterOrder, settings.refillMaxWindowDays, settings.minCooldownDays])
 
   const handleSaveSettings = async (e) => {
     e.preventDefault()
@@ -197,12 +213,25 @@ export default function NotificationsManager({ orders = [], loading = false, onR
     setNotice('')
     try {
       const headers = await getAuthHeaders()
+      const lastNotifiedByPhone = {}
+      for (const o of orders) {
+        if (!o.refillReminderSentAt) continue
+        const p = cleanPhone(o.phone || o.customerPhone)
+        const sentMs = Date.parse(String(o.refillReminderSentAt))
+        if (p && !Number.isNaN(sentMs) && (!lastNotifiedByPhone[p] || sentMs > lastNotifiedByPhone[p])) {
+          lastNotifiedByPhone[p] = sentMs
+        }
+      }
+      // Strip heavy Base64 image_url fields from items to stay well under the 100kb API body limit
       const serializedOrders = orders.map((o) => ({
         id: o.id,
         name: o.name || o.customerName || '',
         phone: o.phone || o.customerPhone || '',
         status: o.status || 'Pending',
-        items: o.items || [],
+        items: (Array.isArray(o.items) ? o.items : []).slice(0, 10).map((it) => ({
+          name: String(it?.name || 'Protect Gummies').slice(0, 120),
+          quantity: Number(it?.quantity || 1),
+        })),
         whatsappOptIn: o.whatsappOptIn !== false,
         refillReminderSentAt: o.refillReminderSentAt || null,
         createdAt: getOrderTimestampMs(o) ? new Date(getOrderTimestampMs(o)).toISOString() : o.createdAt || null,
@@ -212,6 +241,7 @@ export default function NotificationsManager({ orders = [], loading = false, onR
         headers,
         body: JSON.stringify({
           orders: serializedOrders,
+          lastNotifiedByPhone,
           settings,
           dryRun,
         }),
@@ -229,11 +259,19 @@ export default function NotificationsManager({ orders = [], loading = false, onR
         )
       } else {
         const sentIds = (data.results || []).filter((r) => r.ok && r.sent).map((r) => r.orderId)
+        let stampFailures = 0
         for (const orderId of sentIds) {
-          await updateDoc(doc(db, 'orders', orderId), {
-            refillReminderSentAt: new Date().toISOString(),
-            updatedAt: new Date().toISOString(),
-          }).catch(() => {})
+          try {
+            await updateDoc(doc(db, 'orders', orderId), {
+              refillReminderSentAt: new Date().toISOString(),
+              updatedAt: new Date().toISOString(),
+            })
+          } catch {
+            stampFailures += 1
+          }
+        }
+        if (stampFailures > 0) {
+          setError(`Warning: ${stampFailures} order(s) could not be marked as reminded in Firestore.`)
         }
         setNotice(
           `Refill batch processed: ${data.sentCount} of ${data.attempted} template reminder(s) delivered via Meta WhatsApp Cloud API.`
