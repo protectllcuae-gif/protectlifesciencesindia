@@ -303,19 +303,18 @@ export default function Navbar({ cart, currentUser, userRole }) {
                   aria-hidden="true"
                   transition={{
                     type: 'spring',
-                    stiffness: 420,
-                    damping: 32,
-                    mass: 0.75,
+                    stiffness: 500,
+                    damping: 38,
+                    mass: 0.7,
                   }}
                 />
               )}
               <motion.span
                 className="mobile-bottom-nav__content"
-                whileTap={{ scale: 0.9 }}
-                animate={{ scale: isActive ? 1.04 : 1, y: isActive ? -1 : 0 }}
-                transition={{ type: 'spring', stiffness: 460, damping: 28 }}
+                whileTap={{ scale: 0.94 }}
+                transition={{ duration: 0.12 }}
               >
-                <Icon size={18} strokeWidth={isActive ? 2.35 : 1.9} aria-hidden="true" />
+                <Icon size={18} strokeWidth={isActive ? 2.2 : 1.75} aria-hidden="true" />
                 <span>{link.name}</span>
               </motion.span>
             </Link>
