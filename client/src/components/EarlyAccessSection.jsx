@@ -1,6 +1,8 @@
 import React, { useState } from 'react'
+import { Link } from 'react-router-dom'
 import { Clock, CheckCircle2, ShieldCheck, ArrowRight, BellRing, Tag } from 'lucide-react'
 import { useCampaign } from '../context/CampaignContext'
+import { useToast } from '../context/ToastContext'
 
 export default function EarlyAccessSection({
   compact = false,
@@ -10,9 +12,11 @@ export default function EarlyAccessSection({
   source = 'home_early_access',
 }) {
   const { verifyAndRegisterLead } = useCampaign()
+  const { showToast } = useToast()
   const [name, setName] = useState('')
   const [email, setEmail] = useState('')
   const [whatsapp, setWhatsapp] = useState('')
+  const [ageConsent, setAgeConsent] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [registeredLead, setRegisteredLead] = useState(null)
@@ -21,6 +25,12 @@ export default function EarlyAccessSection({
     e.preventDefault()
     if (busy) return
     setError('')
+    if (!ageConsent) {
+      const msg = 'Please confirm you are 18+ (or a parent/guardian) to join Early Access.'
+      setError(msg)
+      showToast(msg, 'warning')
+      return
+    }
     setBusy(true)
     try {
       const res = await verifyAndRegisterLead(
@@ -32,15 +42,21 @@ export default function EarlyAccessSection({
         source
       )
       if (!res?.valid) {
-        setError(res?.error || 'Please check your name, email, and 10-digit WhatsApp number.')
+        const msg = res?.error || 'Please check your name, email, and 10-digit WhatsApp number.'
+        setError(msg)
+        showToast(msg, 'warning')
         return
       }
       setRegisteredLead(res.lead || { name: name.trim(), email: email.trim() })
+      showToast('You are on the Early Access list! Watch for your launch discount.', 'success')
       setName('')
       setEmail('')
       setWhatsapp('')
+      setAgeConsent(false)
     } catch (err) {
-      setError(err?.message || 'Could not save your Early Access spot right now. Please try again.')
+      const msg = err?.message || 'Could not save your Early Access spot right now. Please try again.'
+      setError(msg)
+      showToast(msg, 'error')
     } finally {
       setBusy(false)
     }
@@ -130,6 +146,21 @@ export default function EarlyAccessSection({
                     onChange={(e) => setWhatsapp(e.target.value)}
                     className="ea-input"
                   />
+
+                  <label className="ea-consent-check">
+                    <input
+                      type="checkbox"
+                      checked={ageConsent}
+                      onChange={(e) => {
+                        setAgeConsent(e.target.checked)
+                        if (error) setError('')
+                      }}
+                    />
+                    <span>
+                      I confirm I am <strong>18+</strong> (or parent/guardian) and agree to receive launch alerts under the{' '}
+                      <Link to="/privacy-policy">Privacy Policy</Link>.
+                    </span>
+                  </label>
 
                   <button type="submit" disabled={busy} className="btn btn-gold ea-submit">
                     <span>{busy ? 'Registering...' : 'Join Early Access'}</span>

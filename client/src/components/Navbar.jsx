@@ -1,9 +1,11 @@
 import React, { useState, useEffect, useRef } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
+import { motion } from 'framer-motion'
 import { signOut } from 'firebase/auth'
 import { auth } from '../firebase'
 import { Home as HomeIcon, ShoppingBag, Info, Phone, Shield, User } from 'lucide-react'
 import { useCampaign } from '../context/CampaignContext'
+import { useToast } from '../context/ToastContext'
 
 const NAV_LINKS = [
   { name: 'Home',    path: '/',        icon: HomeIcon },
@@ -21,6 +23,7 @@ export default function Navbar({ cart, currentUser, userRole }) {
   const navigate   = useNavigate()
   const location   = useLocation()
   const { activePhase } = useCampaign()
+  const { showToast } = useToast()
   const itemCount  = cart ? cart.reduce((s, i) => s + i.quantity, 0) : 0
 
   /* ── scroll listener ── */
@@ -69,6 +72,7 @@ export default function Navbar({ cart, currentUser, userRole }) {
 
   const handleLogout = async () => {
     await signOut(auth)
+    showToast('Signed out successfully.', 'info')
     navigate('/')
   }
 
@@ -278,7 +282,7 @@ export default function Navbar({ cart, currentUser, userRole }) {
 
       </div>
 
-      {/* ── Thumb-Friendly Mobile Bottom Tab Bar ── */}
+      {/* ── Apple Liquid Glass Floating Mobile Island Nav ── */}
       <nav className="mobile-bottom-nav" aria-label="Mobile quick tabs">
         {NAV_LINKS.map((link) => {
           const isActive = link.path === '/'
@@ -292,8 +296,27 @@ export default function Navbar({ cart, currentUser, userRole }) {
               className={`mobile-bottom-nav__tab ${isActive ? 'is-active' : ''}`}
               aria-current={isActive ? 'page' : undefined}
             >
-              <Icon size={18} strokeWidth={isActive ? 2.3 : 1.9} />
-              <span>{link.name}</span>
+              {isActive && (
+                <motion.span
+                  layoutId="mobileNavGlassPill"
+                  className="mobile-bottom-nav__glass-pill"
+                  aria-hidden="true"
+                  transition={{
+                    type: 'spring',
+                    stiffness: 500,
+                    damping: 38,
+                    mass: 0.7,
+                  }}
+                />
+              )}
+              <motion.span
+                className="mobile-bottom-nav__content"
+                whileTap={{ scale: 0.94 }}
+                transition={{ duration: 0.12 }}
+              >
+                <Icon size={18} strokeWidth={isActive ? 2.2 : 1.75} aria-hidden="true" />
+                <span>{link.name}</span>
+              </motion.span>
             </Link>
           )
         })}

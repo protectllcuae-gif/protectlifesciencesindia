@@ -4,8 +4,10 @@ import { Phone, Mail, MessageCircle } from 'lucide-react'
 import { db } from '../firebase'
 import { collection, addDoc, serverTimestamp } from 'firebase/firestore'
 import SEO from '../components/SEO'
+import { useToast } from '../context/ToastContext'
 
 export default function Contact() {
+  const { showToast } = useToast()
   const [form, setForm] = useState({ name: '', company: '', email: '', phone: '', message: '' })
   const [status, setStatus] = useState('')
   const [loading, setLoading] = useState(false)
@@ -22,10 +24,12 @@ export default function Contact() {
         createdAt: serverTimestamp()
       })
       setStatus('success')
+      showToast('Enquiry sent! Our team will respond within 24 hours.', 'success')
       setForm({ name: '', company: '', email: '', phone: '', message: '' })
     } catch (err) {
       console.error(err)
       setStatus('error')
+      showToast('Could not send your message. Please try again or reach us on WhatsApp.', 'error')
     } finally {
       setLoading(false)
     }

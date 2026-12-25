@@ -9,7 +9,10 @@ const UTM_KEYS = ['utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'ut
 const DEFAULT_PIXEL_ID = '1904288587683945'
 
 let activeUserState = { userId: null, isLoggedIn: false }
-let analyticsInitialized = false
+let gtmInitialized = false
+let ga4Initialized = false
+let metaPixelInitialized = false
+let utmCapturedOnce = false
 let lastPageViewKey = ''
 let lastPageViewAt = 0
 
@@ -73,6 +76,15 @@ function isDebugModeEnabled() {
       return true
     }
     return localStorage.getItem('pls_ga_debug') === '1'
+  } catch {
+    return false
+  }
+}
+
+export function hasStoredAnalyticsConsent() {
+  if (typeof window === 'undefined') return false
+  try {
+    return Boolean(localStorage.getItem(CONSENT_KEY))
   } catch {
     return false
   }
@@ -267,6 +279,7 @@ export function getAttribution() {
 
 function pushDataLayer(eventName, params = {}, isEcommerce = false) {
   if (typeof window === 'undefined' || isTestEnv()) return
+  if (!getAnalyticsConsent().analytics) return
   try {
     window.dataLayer = window.dataLayer || []
     if (isEcommerce) {
@@ -283,6 +296,7 @@ function pushDataLayer(eventName, params = {}, isEcommerce = false) {
 
 function fireGa4(eventName, params = {}) {
   if (typeof window === 'undefined' || isTestEnv()) return
+  if (!getAnalyticsConsent().analytics) return
   const payload = {
     ...params,
     event_timestamp: new Date().toISOString(),
@@ -338,6 +352,7 @@ function sendMetaCapiBeacon(eventName, eventId, customData = {}, userInfo = {}) 
 
 function fireMetaStandardEvent(eventName, payload = {}, userInfo = {}) {
   if (typeof window === 'undefined' || isTestEnv()) return ''
+  if (!getAnalyticsConsent().marketing) return ''
   const eventId = generateUuid(`meta_${eventName.toLowerCase()}`)
   try {
     if (typeof window.fbq === 'function') {
@@ -378,9 +393,11 @@ function emitUnifiedEvent(ga4EventName, params = {}, options = {}) {
  * Dynamically initializes GA4, GTM, and Meta Pixel when configured.
  */
 export function initMetaPixel() {
-  if (typeof window === 'undefined' || isTestEnv()) return
+  if (typeof window === 'undefined' || isTestEnv() || metaPixelInitialized) return
+  if (!getAnalyticsConsent().marketing) return
   const pixelId = import.meta.env?.VITE_META_PIXEL_ID?.trim() || DEFAULT_PIXEL_ID
   if (!pixelId || window.fbq) return
+  metaPixelInitialized = true
 
   /* eslint-disable */
   ;(function (f, b, e, v, n, t, s) {
@@ -405,15 +422,24 @@ export function initMetaPixel() {
 }
 
 export function initAnalytics() {
-  if (typeof window === 'undefined' || isTestEnv() || analyticsInitialized) return
-  analyticsInitialized = true
+  if (typeof window === 'undefined' || isTestEnv()) return
   window.dataLayer = window.dataLayer || []
 
-  captureUtmParams()
-  initMetaPixel()
+  if (!utmCapturedOnce) {
+    utmCapturedOnce = true
+    captureUtmParams()
+  }
+
+  const consent = getAnalyticsConsent()
+  if (consent.marketing) {
+    initMetaPixel()
+  }
+
+  if (!consent.analytics) return
 
   const gtmId = import.meta.env?.VITE_GTM_ID?.trim()
-  if (gtmId && !document.querySelector(`script[data-pls-gtm="${gtmId}"]`)) {
+  if (gtmId && !gtmInitialized && !document.querySelector(`script[data-pls-gtm="${gtmId}"]`)) {
+    gtmInitialized = true
     window.dataLayer.push({ 'gtm.start': new Date().getTime(), event: 'gtm.js' })
     const gtmScript = document.createElement('script')
     gtmScript.async = true
@@ -423,7 +449,8 @@ export function initAnalytics() {
   }
 
   const ga4Id = import.meta.env?.VITE_GA4_MEASUREMENT_ID?.trim()
-  if (ga4Id && !document.querySelector(`script[data-pls-ga4="${ga4Id}"]`)) {
+  if (ga4Id && !ga4Initialized && !document.querySelector(`script[data-pls-ga4="${ga4Id}"]`)) {
+    ga4Initialized = true
     window.gtag =
       window.gtag ||
       function gtag() {
