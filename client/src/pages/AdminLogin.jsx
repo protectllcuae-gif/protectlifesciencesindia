@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react'
 import { useNavigate, Link } from 'react-router-dom'
 import { signInWithEmailAndPassword } from 'firebase/auth'
-import { auth, db } from '../firebase'
+import { auth, db, signInWithGoogle } from '../firebase'
 import { motion } from 'framer-motion'
 import { checkIsAdminUser } from '../utils/adminConfig'
 
@@ -51,6 +51,27 @@ export default function AdminLogin() {
         'auth/invalid-credential': 'Invalid email or password.',
       }
       setError(msg[err.code] || 'Sign-in failed. Please check your credentials.')
+      setBusy(false)
+    }
+  }
+
+  const handleGoogleAdmin = async () => {
+    setBusy(true)
+    setError('')
+    try {
+      const signedUser = await signInWithGoogle()
+      const allowed = await checkIsAdminUser(signedUser, db)
+      if (!allowed) {
+        await auth.signOut()
+        setError('This Google account does not have staff or admin privileges.')
+        setBusy(false)
+        return
+      }
+      navigate('/admin', { replace: true })
+    } catch (err) {
+      if (err?.code !== 'auth/popup-closed-by-user') {
+        setError('Google sign-in failed. Please try email & password or allow pop-ups.')
+      }
       setBusy(false)
     }
   }
@@ -152,6 +173,16 @@ export default function AdminLogin() {
             ) : (
               '🛡 Sign In to Admin'
             )}
+          </button>
+
+          <button
+            type="button"
+            className="auth2-google-btn"
+            onClick={handleGoogleAdmin}
+            disabled={busy}
+            style={{ marginTop: '10px', width: '100%', justifyContent: 'center' }}
+          >
+            Continue with Google (Staff / Admin)
           </button>
         </form>
 

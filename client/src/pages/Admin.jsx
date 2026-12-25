@@ -289,7 +289,12 @@ export default function Admin() {
               {activeTab === 'notifications' && roleConfig.allowedTabs.includes('notifications') && (
                 <NotificationsManager orders={orders} loading={ordersLoading} onRefreshOrders={fetchOrders} permissions={roleConfig} />
               )}
-              {activeTab === 'products' && roleConfig.allowedTabs.includes('products') && <ProductManager onOpenBrochure={() => setActiveTab('brochure')} />}
+              {activeTab === 'products' && roleConfig.allowedTabs.includes('products') && (
+                <ProductManager
+                  permissions={roleConfig}
+                  onOpenBrochure={roleConfig.allowedTabs.includes('brochure') ? () => setActiveTab('brochure') : undefined}
+                />
+              )}
               {activeTab === 'bundles' && roleConfig.allowedTabs.includes('bundles') && <BundlesManager />}
               {activeTab === 'videos' && roleConfig.allowedTabs.includes('videos') && <VideosManager />}
               {activeTab === 'brochure' && roleConfig.allowedTabs.includes('brochure') && <BrochureManager />}
@@ -298,10 +303,10 @@ export default function Admin() {
               {activeTab === 'coupons' && roleConfig.allowedTabs.includes('coupons') && <CouponManager />}
               {activeTab === 'slides' && roleConfig.allowedTabs.includes('slides') && <HeroSlidesManager />}
               {activeTab === 'celebrities' && roleConfig.allowedTabs.includes('celebrities') && <CelebritiesManager />}
-              {activeTab === 'reviews' && roleConfig.allowedTabs.includes('reviews') && <ReviewManager />}
+              {activeTab === 'reviews' && roleConfig.allowedTabs.includes('reviews') && <ReviewManager permissions={roleConfig} />}
               {activeTab === 'blogs' && roleConfig.allowedTabs.includes('blogs') && <BlogManager />}
               {activeTab === 'team' && roleConfig.allowedTabs.includes('team') && <TeamManager />}
-              {activeTab === 'enquiries' && roleConfig.allowedTabs.includes('enquiries') && <EnquiriesManager />}
+              {activeTab === 'enquiries' && roleConfig.allowedTabs.includes('enquiries') && <EnquiriesManager permissions={roleConfig} />}
               {activeTab === 'orders' && roleConfig.allowedTabs.includes('orders') && (
                 <>
                   {ordersError && (

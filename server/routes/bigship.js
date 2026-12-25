@@ -71,39 +71,67 @@ async function verifyFirebaseUser(req) {
   }
 }
 
-async function lookupStaffRoleFromFirestore(email, token) {
+async function lookupStaffRoleFromFirestore(email, uid, token) {
   const projectId = String(process.env.FIREBASE_PROJECT_ID || process.env.VITE_FIREBASE_PROJECT_ID || '').trim()
-  if (!projectId || !email || !token) return null
-  const controller = new AbortController()
-  const timer = setTimeout(() => controller.abort(), 3500)
-  try {
-    const endpoint = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(projectId)}/databases/(default)/documents/staffRoles/${encodeURIComponent(email)}`
-    const res = await fetch(endpoint, {
-      method: 'GET',
-      headers: { Accept: 'application/json', Authorization: `Bearer ${token}` },
-      signal: controller.signal,
-    })
-    if (!res.ok) return null
-    const docData = await res.json().catch(() => null)
-    const active = docData?.fields?.active?.booleanValue !== false
-    const role = String(docData?.fields?.role?.stringValue || '').trim().toLowerCase()
-    return active && role ? role : null
-  } catch {
-    return null
-  } finally {
-    clearTimeout(timer)
+  if (!projectId || !token) return null
+
+  const headers = { Accept: 'application/json', Authorization: `Bearer ${token}` }
+
+  if (email) {
+    const controller = new AbortController()
+    const timer = setTimeout(() => controller.abort(), 3500)
+    try {
+      const endpoint = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(projectId)}/databases/(default)/documents/staffRoles/${encodeURIComponent(email)}`
+      const res = await fetch(endpoint, { method: 'GET', headers, signal: controller.signal })
+      if (res.ok) {
+        const docData = await res.json().catch(() => null)
+        const active = docData?.fields?.active?.booleanValue !== false
+        const role = String(docData?.fields?.role?.stringValue || '').trim().toLowerCase()
+        if (active && role) return role
+      }
+    } catch (err) {
+      console.warn('staffRoles lookup failed:', err?.message || err)
+    } finally {
+      clearTimeout(timer)
+    }
   }
+
+  // Legacy admins/{uid} fallback for accounts provisioned via scripts/add-admin.js
+  if (uid) {
+    const controller = new AbortController()
+    const timer = setTimeout(() => controller.abort(), 3500)
+    try {
+      const endpoint = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(projectId)}/databases/(default)/documents/admins/${encodeURIComponent(uid)}`
+      const res = await fetch(endpoint, { method: 'GET', headers, signal: controller.signal })
+      if (res.ok) {
+        const docData = await res.json().catch(() => null)
+        const role = String(docData?.fields?.role?.stringValue || '').trim().toLowerCase()
+        return role || 'super_admin'
+      }
+    } catch {
+      // ignore legacy fallback errors
+    } finally {
+      clearTimeout(timer)
+    }
+  }
+
+  return null
 }
 
 async function verifyRoleRequest(req, allowedRoles = ['super_admin', 'operations']) {
   const auth = await verifyFirebaseUser(req)
   if (!auth.ok) return auth
   if (auth.isAdmin) {
-    return { ...auth, staffRole: 'super_admin' }
+    return { ...auth, staffRole: 'super_admin', isStaff: true, isAdmin: true }
   }
-  const role = await lookupStaffRoleFromFirestore(auth.email, auth.token)
-  if (role && allowedRoles.includes(role)) {
-    return { ...auth, staffRole: role, isStaff: true }
+  const role = await lookupStaffRoleFromFirestore(auth.email, auth.uid, auth.token)
+  if (role && (role === 'super_admin' || allowedRoles.includes(role))) {
+    return {
+      ...auth,
+      staffRole: role,
+      isStaff: true,
+      isAdmin: role === 'super_admin' || role === 'operations',
+    }
   }
   return {
     ok: false,
@@ -401,7 +429,7 @@ router.post('/orders/cancel', async (req, res) => {
       return res.status(authCheck.status).json({ error: authCheck.error })
     }
 
-    if (!authCheck.isAdmin) {
+    if (!authCheck.isAdmin && !authCheck.isStaff) {
       const ownsOrder = await verifyCustomerOwnsBigshipShipment({
         uid: authCheck.uid,
         token: authCheck.token,
@@ -440,7 +468,15 @@ router.get('/orders/track', async (req, res) => {
       return res.status(authCheck.status).json({ error: authCheck.error })
     }
 
-    if (!authCheck.isAdmin) {
+    let canTrackAnyOrder = Boolean(authCheck.isAdmin)
+    if (!canTrackAnyOrder) {
+      const staffRole = await lookupStaffRoleFromFirestore(authCheck.email, authCheck.uid, authCheck.token)
+      if (staffRole && ['super_admin', 'operations', 'support', 'marketing', 'viewer'].includes(staffRole)) {
+        canTrackAnyOrder = true
+      }
+    }
+
+    if (!canTrackAnyOrder) {
       const ownsOrder = await verifyCustomerOwnsBigshipShipment({
         uid: authCheck.uid,
         token: authCheck.token,

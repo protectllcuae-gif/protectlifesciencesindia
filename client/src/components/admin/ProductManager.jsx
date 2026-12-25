@@ -19,7 +19,8 @@ const PRESET_CATEGORIES = [
   'Immunity'
 ]
 
-export default function ProductManager({ onOpenBrochure } = {}) {
+export default function ProductManager({ onOpenBrochure, permissions = { canDelete: true } } = {}) {
+  const canDelete = permissions?.canDelete !== false
   const [products, setProducts] = useState([])
   const [loading, setLoading] = useState(true)
   const [form, setForm] = useState(EMPTY_FORM)
@@ -140,7 +141,9 @@ export default function ProductManager({ onOpenBrochure } = {}) {
   }
 
   const handleDelete = async (id) => {
+    if (!canDelete) return
     if (!window.confirm('Delete this product?')) return
+    setError('')
     try {
       await deleteDoc(doc(db, 'products', id))
       await setDoc(doc(db, 'metadata', 'catalog'), { lastUpdated: Date.now() })
@@ -148,6 +151,7 @@ export default function ProductManager({ onOpenBrochure } = {}) {
       fetchProducts()
     } catch (err) {
       console.error(err)
+      setError(err?.message || 'Permission denied: only Super Admin can delete products.')
     }
   }
 
@@ -247,6 +251,12 @@ export default function ProductManager({ onOpenBrochure } = {}) {
           }}
         >
           ✓ {syncNotice}
+        </div>
+      )}
+
+      {error && !showForm && (
+        <div role="alert" style={{ background: 'rgba(239,68,68,0.14)', border: '1px solid rgba(239,68,68,0.35)', color: '#fca5a5', padding: '10px 14px', borderRadius: '10px', marginBottom: '16px', fontSize: '13px' }}>
+          {error}
         </div>
       )}
 
@@ -385,7 +395,9 @@ export default function ProductManager({ onOpenBrochure } = {}) {
                       <td>
                         <div style={{ display: 'flex', gap: '8px' }}>
                           <button className="admin-btn admin-btn--ghost admin-btn--sm" onClick={() => handleEdit(p)}>Edit</button>
-                          <button className="admin-btn admin-btn--danger admin-btn--sm" onClick={() => handleDelete(p.id)}>Delete</button>
+                          {canDelete && (
+                            <button className="admin-btn admin-btn--danger admin-btn--sm" onClick={() => handleDelete(p.id)}>Delete</button>
+                          )}
                         </div>
                       </td>
                     </tr>
@@ -430,7 +442,9 @@ export default function ProductManager({ onOpenBrochure } = {}) {
 
                   <div className="admin-product-card__actions">
                     <button className="admin-btn admin-btn--ghost admin-btn--sm" onClick={() => handleEdit(p)}>Edit</button>
-                    <button className="admin-btn admin-btn--danger admin-btn--sm" onClick={() => handleDelete(p.id)}>Delete</button>
+                    {canDelete && (
+                      <button className="admin-btn admin-btn--danger admin-btn--sm" onClick={() => handleDelete(p.id)}>Delete</button>
+                    )}
                   </div>
                 </div>
               ))}

@@ -22,13 +22,17 @@ test('WhatsApp bot handles STOP opt-out, RESUBSCRIBE opt-in, and REORDER politel
   assert.match(reorderReply.reply, /protectgummies\.com\/shop/i)
 })
 
-test('Quiet hours (IST) blocks late-night/early-morning notifications and allows daytime', () => {
+test('Quiet hours (IST) blocks late-night/early-morning notifications and allows daytime (numeric & HH:MM strings)', () => {
+  const stringSettings = { quietHoursStartIst: '20:30', quietHoursEndIst: '09:30' }
   // 10:30 PM IST = 17:00 UTC -> quiet hours ACTIVE
   assert.equal(isWithinQuietHoursIst(new Date('2026-12-25T17:00:00Z')), true)
+  assert.equal(isWithinQuietHoursIst(new Date('2026-12-25T17:00:00Z'), stringSettings), true)
   // 07:00 AM IST = 01:30 UTC -> quiet hours ACTIVE
   assert.equal(isWithinQuietHoursIst(new Date('2026-12-25T01:30:00Z')), true)
+  assert.equal(isWithinQuietHoursIst(new Date('2026-12-25T01:30:00Z'), stringSettings), true)
   // 11:30 AM IST = 06:00 UTC -> daytime OK
   assert.equal(isWithinQuietHoursIst(new Date('2026-12-25T06:00:00Z')), false)
+  assert.equal(isWithinQuietHoursIst(new Date('2026-12-25T06:00:00Z'), stringSettings), false)
 })
 
 test('evaluateRefillReminderCandidates enforces Day-25 window, opt-out, 1-per-order, and 21-day cooldown', () => {

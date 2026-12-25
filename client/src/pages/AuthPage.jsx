@@ -111,7 +111,8 @@ function CustomerPanel({ navigate, redirectTo = '', profilePendingRef }) {
         trackLoginClick('email')
         const cred = await signInWithEmailAndPassword(auth, email.trim(), password)
         trackLoginSuccess({ userId: cred?.user?.uid, method: 'email' })
-        navigate(targetRoute, { replace: true })
+        const isStaff = await checkIsAdminUser(cred?.user, db).catch(() => false)
+        navigate(isStaff && !redirectTo ? '/admin' : targetRoute, { replace: true })
       } else if (mode === 'signup') {
         if (profilePendingRef) profilePendingRef.current = true
         try {
@@ -181,7 +182,8 @@ function CustomerPanel({ navigate, redirectTo = '', profilePendingRef }) {
           trackLoginSuccess({ userId: signedUser.uid, method: 'google' })
         }
       }
-      navigate(targetRoute, { replace: true })
+      const isStaff = await checkIsAdminUser(signedUser, db).catch(() => false)
+      navigate(isStaff && !redirectTo ? '/admin' : targetRoute, { replace: true })
     } catch (err) {
       if (mode === 'signup') trackSignUpError(err?.code || 'google_signup_failed', 'google')
       else trackLoginError(err?.code || 'google_login_failed', 'google')
@@ -347,6 +349,24 @@ function AdminPanel({ navigate }) {
     }
   }
 
+  const handleGoogleAdmin = async () => {
+    setBusy(true); setError('')
+    try {
+      const signedUser = await signInWithGoogle()
+      const allowed = await checkIsAdminUser(signedUser, db)
+      if (!allowed) {
+        await auth.signOut()
+        setError('This Google account does not have staff or admin privileges.')
+        setBusy(false)
+        return
+      }
+      navigate('/admin', { replace: true })
+    } catch (err) {
+      setError(authError(err.code))
+      setBusy(false)
+    }
+  }
+
   return (
     <div className="auth2-panel auth2-panel--admin">
       <div className="auth2-admin-badge">
@@ -375,6 +395,16 @@ function AdminPanel({ navigate }) {
           {busy
             ? <span className="auth2-spinner auth2-spinner--dark" />
             : '🛡 Sign In to Admin'}
+        </button>
+
+        <button
+          type="button"
+          className="auth2-google-btn"
+          onClick={handleGoogleAdmin}
+          disabled={busy}
+          style={{ marginTop: '4px' }}
+        >
+          Continue with Google (Staff / Admin)
         </button>
       </form>
     </div>

@@ -85,11 +85,11 @@ service cloud.firestore {
     //   settings/notifications (validated schema); delete super_admin ONLY.
     //
     // Collection: waitlist/{entryId}
-    //   Validated public create; read for super_admin, marketing, viewer;
+    //   Validated public create; read for super_admin, marketing;
     //   update/delete for super_admin ONLY.
     //
     // Collection: enquiries/{enquiryId}
-    //   Validated public create; read for super_admin, support, viewer;
+    //   Validated public create; read for super_admin, support;
     //   update for super_admin, support; delete for super_admin ONLY.
     //
     // Collection: team/{memberId}
@@ -205,6 +205,13 @@ service cloud.firestore {
       return !(field in data) || isValidTimestampOrDateString(data[field]);
     }
 
+    function isValidOptionalQuietHour(data, field) {
+      return !(field in data) || (
+        (data[field] is string && data[field].size() <= 16) ||
+        (data[field] is number && data[field] >= 0 && data[field] <= 24)
+      );
+    }
+
     function orderShipping(data) {
       return ('shipping' in data) ? data.shipping : 0;
     }
@@ -239,6 +246,7 @@ service cloud.firestore {
           'updatedAt',
           'createdAt'
         ])
+        && emailKey == emailKey.lower()
         && data.email is string
         && data.email.size() >= 5
         && data.email.size() <= 254
@@ -258,6 +266,7 @@ service cloud.firestore {
           'refillReminderEnabled',
           'refillDaysAfterOrder',
           'refillMaxWindowDays',
+          'refillWindowMaxDays',
           'minCooldownDays',
           'quietHoursStartIst',
           'quietHoursEndIst',
@@ -274,16 +283,21 @@ service cloud.firestore {
         ))
         && (!('refillMaxWindowDays' in data) || (
           data.refillMaxWindowDays is number &&
-          data.refillMaxWindowDays >= 1 &&
-          data.refillMaxWindowDays <= 365
+          data.refillMaxWindowDays >= 15 &&
+          data.refillMaxWindowDays <= 90
+        ))
+        && (!('refillWindowMaxDays' in data) || (
+          data.refillWindowMaxDays is number &&
+          data.refillWindowMaxDays >= 15 &&
+          data.refillWindowMaxDays <= 90
         ))
         && (!('minCooldownDays' in data) || (
           data.minCooldownDays is number &&
           data.minCooldownDays >= 0 &&
           data.minCooldownDays <= 365
         ))
-        && isValidOptionalString(data, 'quietHoursStartIst', 0, 16)
-        && isValidOptionalString(data, 'quietHoursEndIst', 0, 16)
+        && isValidOptionalQuietHour(data, 'quietHoursStartIst')
+        && isValidOptionalQuietHour(data, 'quietHoursEndIst')
         && (!('templates' in data) || (
           data.templates is map &&
           data.templates.keys().hasOnly(['orderConfirmed', 'orderShipped', 'refillReminder']) &&
@@ -742,18 +756,18 @@ service cloud.firestore {
       allow delete: if isSuperAdmin();
     }
 
-    // Waitlist: validated public create; marketing/viewer/super_admin read; super_admin ONLY update/delete
+    // Waitlist: validated public create; marketing/super_admin read; super_admin ONLY update/delete
     match /waitlist/{entryId} {
       allow create: if isValidWaitlistCreate(request.resource.data);
-      allow read: if hasStaffRole(['super_admin', 'marketing', 'viewer']);
+      allow read: if hasStaffRole(['super_admin', 'marketing']);
       allow update, delete: if isSuperAdmin();
     }
 
-    // Contact enquiries: validated public create; support/viewer/super_admin read;
+    // Contact enquiries: validated public create; support/super_admin read;
     // support/super_admin update; super_admin ONLY delete
     match /enquiries/{enquiryId} {
       allow create: if isValidEnquiryCreate(request.resource.data);
-      allow read: if hasStaffRole(['super_admin', 'support', 'viewer']);
+      allow read: if hasStaffRole(['super_admin', 'support']);
       allow update: if hasStaffRole(['super_admin', 'support']);
       allow delete: if isSuperAdmin();
     }

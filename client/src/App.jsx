@@ -14,7 +14,7 @@ import {
   trackSessionExit,
 } from './utils/tracking'
 import { syncCartSessionToFirestore } from './utils/sessionSync'
-import { isAdminEmail } from './utils/adminConfig'
+import { checkIsAdminUser } from './utils/adminConfig'
 import { DEFAULT_INITIAL_STOCK, normalizeStock } from './utils/inventory'
 
 export default function App() {
@@ -46,19 +46,12 @@ export default function App() {
       setAnalyticsUser(user)
       if (user) {
         let resolvedRole = 'customer'
-        if (isAdminEmail(user.email)) {
-          resolvedRole = 'admin'
-        } else {
-          try {
-            const [{ db }, { doc, getDoc }] = await Promise.all([
-              import('./firebase'),
-              import('firebase/firestore'),
-            ])
-            const snap = await getDoc(doc(db, 'admins', user.uid))
-            if (snap.exists()) resolvedRole = 'admin'
-          } catch {
-            // default cleanly to customer
-          }
+        try {
+          const { db } = await import('./firebase')
+          const hasStaffAccess = await checkIsAdminUser(user, db)
+          if (hasStaffAccess) resolvedRole = 'admin'
+        } catch {
+          // default cleanly to customer
         }
         setUserRole(resolvedRole)
       } else {

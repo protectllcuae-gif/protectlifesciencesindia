@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useCallback } from 'react'
 import { Star, Check, Trash, QrCode, Download, RefreshCw, ShoppingBag, Database } from 'lucide-react'
-import { collection, deleteDoc, doc, getDoc, getDocs, serverTimestamp, setDoc } from 'firebase/firestore'
+import { collection, deleteDoc, doc, getDoc, getDocs, serverTimestamp, setDoc, updateDoc } from 'firebase/firestore'
 import { db } from '../../firebase'
 import QRCode from 'qrcode'
 import {
@@ -20,7 +20,9 @@ function ReviewSectionList({
   items,
   emptyText,
   busyId,
+  canDelete = true,
   onApprove,
+  onDismiss,
   onDelete,
 }) {
   return (
@@ -108,14 +110,26 @@ function ReviewSectionList({
                         <Check size={14} /> Approve
                       </button>
                     )}
-                    <button
-                      className="admin-btn admin-btn--danger admin-btn--sm"
-                      onClick={() => onDelete(r)}
-                      disabled={busyId === r.id}
-                      title="Delete Review"
-                    >
-                      <Trash size={14} /> Delete
-                    </button>
+                    {!r.approved && !canDelete && onDismiss && (
+                      <button
+                        className="admin-btn admin-btn--ghost admin-btn--sm"
+                        onClick={() => onDismiss(r)}
+                        disabled={busyId === r.id}
+                        title="Dismiss Pending Review"
+                      >
+                        Dismiss
+                      </button>
+                    )}
+                    {canDelete && (
+                      <button
+                        className="admin-btn admin-btn--danger admin-btn--sm"
+                        onClick={() => onDelete(r)}
+                        disabled={busyId === r.id}
+                        title="Delete Review"
+                      >
+                        <Trash size={14} /> Delete
+                      </button>
+                    )}
                   </div>
                 </td>
               </tr>
@@ -185,13 +199,24 @@ function ReviewSectionList({
                   <Check size={14} /> Approve
                 </button>
               )}
-              <button
-                className="admin-btn admin-btn--danger admin-btn--sm"
-                onClick={() => onDelete(r)}
-                disabled={busyId === r.id}
-              >
-                <Trash size={14} /> Delete
-              </button>
+              {!r.approved && !canDelete && onDismiss && (
+                <button
+                  className="admin-btn admin-btn--ghost admin-btn--sm"
+                  onClick={() => onDismiss(r)}
+                  disabled={busyId === r.id}
+                >
+                  Dismiss
+                </button>
+              )}
+              {canDelete && (
+                <button
+                  className="admin-btn admin-btn--danger admin-btn--sm"
+                  onClick={() => onDelete(r)}
+                  disabled={busyId === r.id}
+                >
+                  <Trash size={14} /> Delete
+                </button>
+              )}
             </div>
           </div>
         ))}
@@ -205,11 +230,14 @@ function ReviewSectionList({
   )
 }
 
-export default function ReviewManager() {
+export default function ReviewManager({ permissions = { canDelete: true, canManageSettings: true } } = {}) {
+  const canDelete = permissions?.canDelete !== false
+  const canManageSettings = permissions?.canManageSettings !== false
   const [sectionFilter, setSectionFilter] = useState('all')
   const [reviewUrl, setReviewUrl] = useState('')
   const [savingUrl, setSavingUrl] = useState(false)
   const [urlSavedMsg, setUrlSavedMsg] = useState('')
+  const [urlErrorMsg, setUrlErrorMsg] = useState('')
   const [qrPreview, setQrPreview] = useState('')
 
   useEffect(() => {
@@ -286,14 +314,15 @@ export default function ReviewManager() {
 
   const handleSaveReviewUrl = async (e) => {
     e.preventDefault()
-    if (savingUrl) return
+    if (!canManageSettings || savingUrl) return
     setSavingUrl(true)
     setUrlSavedMsg('')
+    setUrlErrorMsg('')
     try {
       await setDoc(doc(db, 'settings', 'reviews'), { reviewUrl: reviewUrl.trim() }, { merge: true })
       setUrlSavedMsg('Saved! Checkout Thank You QR codes now point to this link.')
     } catch (err) {
-      setUrlSavedMsg(err?.message || 'Could not save review link.')
+      setUrlErrorMsg(err?.message || 'Could not save review link.')
     } finally {
       setSavingUrl(false)
     }
@@ -327,6 +356,10 @@ export default function ReviewManager() {
       const approvedIds = new Set(approvedDocs.map((r) => r.id))
 
       const pendingEnquiryDocs = (enquiriesSnap?.docs || [])
+        .filter((d) => {
+          const st = String(d.data()?.status || '').toLowerCase()
+          return st !== 'approved_review' && st !== 'rejected_review'
+        })
         .map(parseEnquiryReview)
         .filter((r) => r && !approvedIds.has(r.id))
 
@@ -399,12 +432,39 @@ export default function ReviewManager() {
         { merge: true }
       )
       if (review.source === 'enquiry') {
-        await deleteDoc(doc(db, 'enquiries', review.id)).catch(() => {})
+        if (canDelete) {
+          await deleteDoc(doc(db, 'enquiries', review.id)).catch(() => {})
+        } else {
+          await updateDoc(doc(db, 'enquiries', review.id), {
+            status: 'approved_review',
+            updatedAt: new Date().toISOString(),
+          }).catch(() => {})
+        }
       }
       setLocalReviews((prev) => prev.filter((r) => r.id !== review.id))
       await fetchCloudReviews()
     } catch (err) {
       setReviewError(err?.message || 'Could not approve review.')
+    } finally {
+      setBusyId(null)
+    }
+  }
+
+  const handleDismiss = async (review) => {
+    if (busyId) return
+    setBusyId(review.id)
+    setReviewError('')
+    try {
+      if (review.source === 'enquiry') {
+        await updateDoc(doc(db, 'enquiries', review.id), {
+          status: 'rejected_review',
+          updatedAt: new Date().toISOString(),
+        })
+        await fetchCloudReviews()
+      }
+      setLocalReviews((prev) => prev.filter((r) => r.id !== review.id))
+    } catch (err) {
+      setReviewError(err?.message || 'Could not dismiss review.')
     } finally {
       setBusyId(null)
     }
@@ -525,19 +585,25 @@ export default function ReviewManager() {
             <QrCode size={13} style={{ verticalAlign: 'middle', marginRight: '6px' }} />
             Post-Payment Review QR Code URL (e.g. Google Business Review link)
           </label>
-          <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-            <input
-              type="url"
-              className="admin-input"
-              placeholder="Leave blank to use built-in /review star rating page"
-              value={reviewUrl}
-              onChange={(e) => setReviewUrl(e.target.value)}
-              style={{ flex: '1 1 220px', minWidth: 0 }}
-            />
-            <button type="submit" className="admin-btn admin-btn--gold admin-btn--sm" disabled={savingUrl}>
-              {savingUrl ? 'Saving...' : 'Save QR Link'}
-            </button>
-          </div>
+          {canManageSettings ? (
+            <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+              <input
+                type="url"
+                className="admin-input"
+                placeholder="Leave blank to use built-in /review star rating page"
+                value={reviewUrl}
+                onChange={(e) => setReviewUrl(e.target.value)}
+                style={{ flex: '1 1 220px', minWidth: 0 }}
+              />
+              <button type="submit" className="admin-btn admin-btn--gold admin-btn--sm" disabled={savingUrl}>
+                {savingUrl ? 'Saving...' : 'Save QR Link'}
+              </button>
+            </div>
+          ) : (
+            <p style={{ margin: '2px 0 0', fontSize: '11.5px', color: '#a0beb0' }}>
+              Read-only QR configuration (Super Admin role required to edit the target link).
+            </p>
+          )}
           <p style={{ margin: '8px 0 0', fontSize: '11.5px', color: 'rgba(255,255,255,0.68)', wordBreak: 'break-all' }}>
             Encoded link (permanent static QR): <strong style={{ color: '#e8c872' }}>{effectiveQrUrl}</strong>
           </p>
@@ -560,6 +626,9 @@ export default function ReviewManager() {
           {urlSavedMsg && (
             <p style={{ margin: '6px 0 0', fontSize: '12px', color: '#86efac' }}>{urlSavedMsg}</p>
           )}
+          {urlErrorMsg && (
+            <p role="alert" style={{ margin: '6px 0 0', fontSize: '12px', color: '#fca5a5' }}>{urlErrorMsg}</p>
+          )}
         </div>
       </form>
 
@@ -572,7 +641,9 @@ export default function ReviewManager() {
           items={productReviews}
           emptyText="No product reviews submitted yet."
           busyId={busyId}
+          canDelete={canDelete}
           onApprove={handleApprove}
+          onDismiss={handleDismiss}
           onDelete={handleDelete}
         />
       )}
@@ -586,7 +657,9 @@ export default function ReviewManager() {
           items={qrReviews}
           emptyText="No QR reviews submitted yet."
           busyId={busyId}
+          canDelete={canDelete}
           onApprove={handleApprove}
+          onDismiss={handleDismiss}
           onDelete={handleDelete}
         />
       )}
