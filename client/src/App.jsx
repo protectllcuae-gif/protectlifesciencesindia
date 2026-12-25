@@ -166,7 +166,12 @@ export default function App() {
       </a>
       {isStagingEnv && (
         <div role="status" className="pls-staging-banner">
-          STAGING / TESTING ENVIRONMENT &bull; Sandbox Logistics &amp; Isolated Test Database (No Real Orders)
+          <span className="pls-staging-banner__full">
+            STAGING / TESTING ENVIRONMENT &bull; Sandbox Logistics &amp; Isolated Test Database (No Real Orders)
+          </span>
+          <span className="pls-staging-banner__short">
+            STAGING ENV &bull; Sandbox &amp; Test DB (No Real Orders)
+          </span>
         </div>
       )}
       {/* Premium Header Component */}

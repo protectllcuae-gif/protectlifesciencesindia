@@ -1827,30 +1827,33 @@ h4 {
 
   .wgs-goals-grid {
     display: grid;
-    grid-auto-flow: column;
-    grid-template-columns: none;
-    grid-auto-columns: 70%;
-    overflow-x: auto;
-    scroll-snap-type: x mandatory;
-    scrollbar-width: none;
-    padding-bottom: 4px;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 10px;
-    margin-bottom: 20px;
-  }
-
-  .wgs-goals-grid::-webkit-scrollbar {
-    display: none;
+    margin-bottom: 22px;
   }
 
   .wgs-goal-card {
-    scroll-snap-align: start;
-    min-height: 98px;
-    padding: 14px 10px 14px 14px;
+    min-height: 92px;
+    padding: 12px 10px 12px 12px;
+    gap: 6px;
+  }
+
+  .wgs-goal-card:last-child:nth-child(odd) {
+    grid-column: 1 / -1;
+  }
+
+  .wgs-goal-card__copy {
+    max-width: 62%;
+    gap: 7px;
+  }
+
+  .wgs-goal-card__label {
+    font-size: 12.5px;
   }
 
   .wgs-goal-card__media {
-    width: 68px;
-    height: 68px;
+    width: 56px;
+    height: 56px;
   }
 
   .wgs-stories-band {
@@ -8095,19 +8098,19 @@ body,
 .mobile-bottom-nav {
   display: none;
   position: fixed;
-  bottom: calc(10px + env(safe-area-inset-bottom, 0px));
-  left: 12px;
-  right: 12px;
+  bottom: 0;
+  left: 0;
+  right: 0;
   z-index: 2050;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 4px;
-  padding: 6px;
-  border-radius: 22px;
-  background: rgba(6, 27, 21, 0.94);
+  padding: 6px 10px calc(8px + env(safe-area-inset-bottom, 0px));
+  border-radius: 20px 20px 0 0;
+  background: rgba(6, 27, 21, 0.97);
   backdrop-filter: blur(20px) saturate(1.5);
   -webkit-backdrop-filter: blur(20px) saturate(1.5);
-  border: 1px solid rgba(232, 200, 114, 0.35);
-  box-shadow: 0 12px 34px rgba(0, 0, 0, 0.36);
+  border-top: 1px solid rgba(232, 200, 114, 0.35);
+  box-shadow: 0 -10px 28px rgba(0, 0, 0, 0.28);
   pointer-events: all;
 }
 
@@ -14445,8 +14448,16 @@ textarea:focus-visible,
   line-height: 1.4;
 }
 
+.pls-staging-banner__short {
+  display: none;
+}
+
 .has-staging-banner .navbar-wrapper {
   top: 26px;
+}
+
+.has-staging-banner .evergreen-hero__inner {
+  padding-top: 136px;
 }
 
 .has-staging-banner .pls-toast-stack {
@@ -14460,12 +14471,24 @@ textarea:focus-visible,
 
 @media (max-width: 768px) {
   .pls-staging-banner {
-    font-size: 9.5px;
+    font-size: 10px;
     padding: 5px 8px;
+  }
+
+  .pls-staging-banner__full {
+    display: none;
+  }
+
+  .pls-staging-banner__short {
+    display: inline;
   }
 
   .has-staging-banner .navbar-wrapper {
     top: 24px;
+  }
+
+  .has-staging-banner .evergreen-hero {
+    padding-top: 114px !important;
   }
 
   .has-staging-banner .pls-toast-stack {
