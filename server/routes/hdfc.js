@@ -2,6 +2,7 @@ const express = require('express')
 const crypto = require('crypto')
 const hdfc = require('../utils/hdfcClient')
 const checkoutRouter = require('./checkout')
+const { isServiceAccountConfigured, setFirestoreDoc } = require('../utils/firestoreAdmin')
 
 const router = express.Router()
 
@@ -44,7 +45,6 @@ router.get('/config', (_req, res) => {
     configured: cfg.configured,
     mode: cfg.mode,
     primary: cfg.primary,
-    merchantId: cfg.merchantId || null,
   })
 })
 
@@ -234,9 +234,10 @@ router.post('/verify', async (req, res) => {
       })
     }
 
+    const paidAmountPaise = Math.round(Number(statusObj.amount || 0) * 100)
     const verificationToken = crypto
       .createHmac('sha256', cfg.apiKey)
-      .update(`hdfc_verified|${statusObj.orderId}|${statusObj.txnId}`)
+      .update(`hdfc_verified|${statusObj.orderId}|${statusObj.txnId}|${paidAmountPaise}`)
       .digest('hex')
 
     return res.json({
@@ -246,6 +247,7 @@ router.post('/verify', async (req, res) => {
       hdfcOrderId: statusObj.hdfcOrderId,
       paymentId: statusObj.txnId,
       amount: statusObj.amount,
+      paidAmountPaise,
       paymentMethod: statusObj.paymentMethod,
       paymentMethodType: statusObj.paymentMethodType,
       totals: verifiedTotals,
@@ -287,13 +289,30 @@ router.post('/webhook', async (req, res) => {
       ? await hdfc.fetchHdfcOrderStatus(orderId, { config: cfg }).catch(() => null)
       : null
 
+    const resolvedStatus = statusObj?.status || body?.content?.order?.status || 'UNKNOWN'
+    const resolvedPaymentId = statusObj?.txnId || body?.content?.order?.txn_id || null
+    let persisted = false
+    if (isServiceAccountConfigured()) {
+      persisted = await setFirestoreDoc('paymentWebhooks', `hdfc_${String(orderId).replace(/[^a-zA-Z0-9_-]/g, '')}`, {
+        gateway: 'hdfc',
+        orderId: String(orderId),
+        paymentId: resolvedPaymentId,
+        event: String(body.event_name || 'ORDER_STATUS'),
+        status: String(resolvedStatus),
+        verifiedPaid: Boolean(statusObj?.isPaid),
+        amount: Number(statusObj?.amount || 0),
+        receivedAt: new Date().toISOString(),
+      }).catch(() => false)
+    }
+
     return res.json({
       status: 'ok',
       verified: Boolean(statusObj?.isPaid),
+      persisted,
       event: body.event_name || 'ORDER_STATUS',
       orderId,
-      hdfcStatus: statusObj?.status || body?.content?.order?.status || 'UNKNOWN',
-      paymentId: statusObj?.txnId || body?.content?.order?.txn_id || null,
+      hdfcStatus: resolvedStatus,
+      paymentId: resolvedPaymentId,
     })
   } catch (err) {
     console.error('HDFC webhook error:', err)

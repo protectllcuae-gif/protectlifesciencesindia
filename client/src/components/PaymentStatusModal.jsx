@@ -82,7 +82,7 @@ export default function PaymentStatusModal({
             )}
             {modal.razorpayOrderId && (
               <div className="vip-modal-detail-row">
-                <span className="vip-modal-detail-label">Razorpay Order ID</span>
+                <span className="vip-modal-detail-label">Gateway Order ID</span>
                 <code>{modal.razorpayOrderId}</code>
               </div>
             )}

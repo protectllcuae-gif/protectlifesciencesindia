@@ -95,7 +95,10 @@ function buildMetaCapiPayload(input = {}, reqMeta = {}) {
     }))
   }
 
-  const eventSourceUrl = String(input.eventSourceUrl || reqMeta.referer || 'https://www.protectgummies.com').slice(0, 500)
+  const rawSourceUrl = String(input.eventSourceUrl || reqMeta.referer || 'https://www.protectgummies.com').trim().slice(0, 500)
+  const eventSourceUrl = /^https:\/\/[a-z0-9.-]+(\/|$)/i.test(rawSourceUrl) || /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?(\/|$)/i.test(rawSourceUrl)
+    ? rawSourceUrl
+    : 'https://www.protectgummies.com'
   const payload = {
     data: [
       {
@@ -110,7 +113,8 @@ function buildMetaCapiPayload(input = {}, reqMeta = {}) {
     ],
   }
 
-  const testCode = String(input.testEventCode || process.env.META_TEST_EVENT_CODE || '').trim()
+  // Strictly use server-configured test event code (never trust client-supplied testEventCode)
+  const testCode = String(process.env.META_TEST_EVENT_CODE || '').trim()
   if (testCode) {
     payload.test_event_code = testCode.slice(0, 64)
   }

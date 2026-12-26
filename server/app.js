@@ -20,6 +20,7 @@ const emailRoutes = require('./routes/email')
 
 const app = express()
 app.disable('x-powered-by')
+app.set('trust proxy', 1)
 const PORT = process.env.PORT || 3000
 
 app.use(express.urlencoded({ extended: true, limit: '100kb' }))
@@ -63,9 +64,13 @@ if (fs.existsSync(clientDist)) {
   })
 }
 
-app.use((error, req, res, next) => {
+app.use((error, req, res, _next) => {
+  const status = Number(error?.status || error?.statusCode)
+  if (status >= 400 && status < 500) {
+    return res.status(status).json({ error: error?.message || 'Bad Request' })
+  }
   console.error(error)
-  res.status(500).send('Internal Server Error')
+  return res.status(500).json({ error: 'Internal Server Error' })
 })
 
 if (require.main === module) {

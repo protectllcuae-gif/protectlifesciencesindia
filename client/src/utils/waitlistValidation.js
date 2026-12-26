@@ -156,15 +156,20 @@ export function validateWaitlistEmail(rawEmail) {
   return { valid: true, email: clean }
 }
 
-export function validateWaitlistLead(input) {
+export function validateWaitlistLead(input, { requireWhatsApp = true } = {}) {
   const name = String(input?.name || '').trim()
   if (name.length < 2 || !/[a-zA-Z]{2,}/.test(name)) {
     return { valid: false, error: 'Please enter your full name.' }
   }
 
-  const waCheck = validateWhatsAppNumber(input?.whatsapp)
-  if (!waCheck.valid) {
-    return { valid: false, error: waCheck.error }
+  let formattedWhatsApp = ''
+  const rawWa = String(input?.whatsapp || '').trim()
+  if (requireWhatsApp || rawWa.length > 0) {
+    const waCheck = validateWhatsAppNumber(rawWa)
+    if (!waCheck.valid) {
+      return { valid: false, error: waCheck.error }
+    }
+    formattedWhatsApp = waCheck.formatted
   }
 
   const emailCheck = validateWaitlistEmail(input?.email)
@@ -176,7 +181,7 @@ export function validateWaitlistLead(input) {
     valid: true,
     lead: {
       name,
-      whatsapp: waCheck.formatted,
+      whatsapp: formattedWhatsApp,
       email: emailCheck.email,
     },
   }

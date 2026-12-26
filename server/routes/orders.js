@@ -12,7 +12,7 @@ const {
 const {
   buildOrderConfirmationEmail,
   buildOrderStatusEmail,
-  sendEmail,
+  sendEmailReliably,
 } = require('../utils/emailService')
 
 const router = express.Router()
@@ -83,11 +83,22 @@ function validateDeliveryFields(customer = {}) {
   }
 }
 
-function verifyPaidOrderToken(payment = {}, env = process.env) {
+function verifyPaidOrderToken(payment = {}, expectedAmountPaise = null, env = process.env) {
   const method = String(payment.paymentMethod || '').trim()
   const verificationToken = String(payment.verificationToken || '').trim()
   if (!verificationToken) {
     return { ok: false, error: 'Server payment verification token is required for prepaid orders.' }
+  }
+  const targetPaise = Math.round(Number(expectedAmountPaise))
+  if (!Number.isFinite(targetPaise) || targetPaise <= 0) {
+    return { ok: false, error: 'Invalid expected order total for payment verification.' }
+  }
+
+  // Allow up to ₹1 (100 paise) rounding tolerance between gateway amount and server total
+  const candidatePaiseValues = [targetPaise]
+  const declaredPaise = Math.round(Number(payment.paidAmountPaise || Number(payment.paidAmount || 0) * 100))
+  if (Number.isFinite(declaredPaise) && declaredPaise > 0 && Math.abs(declaredPaise - targetPaise) <= 100 && declaredPaise !== targetPaise) {
+    candidatePaiseValues.push(declaredPaise)
   }
 
   if (method.startsWith('HDFC')) {
@@ -97,14 +108,16 @@ function verifyPaidOrderToken(payment = {}, env = process.env) {
     if (!cfg.apiKey || !hdfcOrderId || !paymentId) {
       return { ok: false, error: 'Invalid HDFC payment verification parameters.' }
     }
-    const valid = verifyHmacSha256(
-      `hdfc_verified|${hdfcOrderId}|${paymentId}`,
-      verificationToken,
-      cfg.apiKey
+    const valid = candidatePaiseValues.some((paise) =>
+      verifyHmacSha256(
+        `hdfc_verified|${hdfcOrderId}|${paymentId}|${paise}`,
+        verificationToken,
+        cfg.apiKey
+      )
     )
     return valid
       ? { ok: true, gateway: 'hdfc' }
-      : { ok: false, error: 'Invalid HDFC payment verification signature.' }
+      : { ok: false, code: 'PAYMENT_AMOUNT_MISMATCH', error: 'Invalid HDFC payment signature or amount mismatch.' }
   }
 
   if (method === 'Razorpay') {
@@ -114,14 +127,16 @@ function verifyPaidOrderToken(payment = {}, env = process.env) {
     if (!keySecret || !rpOrderId || !paymentId) {
       return { ok: false, error: 'Invalid Razorpay payment verification parameters.' }
     }
-    const valid = verifyHmacSha256(
-      `verified|${rpOrderId}|${paymentId}`,
-      verificationToken,
-      keySecret
+    const valid = candidatePaiseValues.some((paise) =>
+      verifyHmacSha256(
+        `verified|${rpOrderId}|${paymentId}|${paise}`,
+        verificationToken,
+        keySecret
+      )
     )
     return valid
       ? { ok: true, gateway: 'razorpay' }
-      : { ok: false, error: 'Invalid Razorpay payment verification signature.' }
+      : { ok: false, code: 'PAYMENT_AMOUNT_MISMATCH', error: 'Invalid Razorpay payment signature or amount mismatch.' }
   }
 
   return { ok: false, error: 'Unsupported prepaid payment method.' }
@@ -217,12 +232,6 @@ function createOrdersRouter(deps = {}) {
     }
 
     const requestedPaid = String(body.paymentStatus || '').toLowerCase() === 'paid'
-    if (requestedPaid) {
-      const tokenCheck = verifyPaidOrderToken(body, env)
-      if (!tokenCheck.ok) {
-        return res.status(403).json({ ok: false, code: 'INVALID_PAYMENT_TOKEN', error: tokenCheck.error })
-      }
-    }
 
     let catalog
     let totals
@@ -233,6 +242,18 @@ function createOrdersRouter(deps = {}) {
       totals = await calcTotals(itemResolution.normalizedItems, body.couponCode || null, catalog)
     } catch (err) {
       return res.status(400).json({ ok: false, code: 'INVALID_CART', error: err?.message || 'Invalid order items.' })
+    }
+
+    if (requestedPaid) {
+      const expectedPaise = Math.round(Number(totals.amount) * 100)
+      const tokenCheck = verifyPaidOrderToken(body, expectedPaise, env)
+      if (!tokenCheck.ok) {
+        return res.status(403).json({
+          ok: false,
+          code: tokenCheck.code || 'INVALID_PAYMENT_TOKEN',
+          error: tokenCheck.error,
+        })
+      }
     }
 
     const orderDocId = sanitizeOrderId(
@@ -334,6 +355,25 @@ function createOrdersRouter(deps = {}) {
           updatedCount += 1
         }
 
+        // Atomically increment coupon usedCount when a Firestore coupon discount was applied
+        if (authoritativeOrder.couponCode && totals.discount > 0) {
+          const couponSnap = await tx.get('coupons', authoritativeOrder.couponCode)
+          if (couponSnap.exists && couponSnap.data) {
+            const maxUses = Number(couponSnap.data.maxUses || 0)
+            const usedCount = Number(couponSnap.data.usedCount || 0)
+            if (maxUses > 0 && usedCount >= maxUses) {
+              const err = new Error('This coupon has reached its maximum usage limit.')
+              err.code = 'COUPON_EXHAUSTED'
+              err.httpStatus = 409
+              throw err
+            }
+            tx.update('coupons', authoritativeOrder.couponCode, {
+              usedCount: usedCount + 1,
+              updatedAt: nowMarker,
+            })
+          }
+        }
+
         tx.set('orders', orderDocId, {
           ...authoritativeOrder,
           stockDeducted: updatedCount > 0,
@@ -356,9 +396,10 @@ function createOrdersRouter(deps = {}) {
         }
       })
 
-      if (!txResult.alreadyExists && c.email) {
+      const confirmRecipient = String(auth.email || c.email || '').trim().toLowerCase()
+      if (!txResult.alreadyExists && confirmRecipient) {
         const tpl = buildOrderConfirmationEmail({ ...authoritativeOrder, orderId: txResult.orderId })
-        sendEmail({ to: c.email, ...tpl }, { env }).catch(() => {})
+        await sendEmailReliably({ to: confirmRecipient, ...tpl }, { env })
       }
 
       return res.status(200).json({ ok: true, ...txResult })
@@ -367,13 +408,18 @@ function createOrdersRouter(deps = {}) {
       return res.status(status).json({
         ok: false,
         code: err?.code || 'ORDER_CREATE_FAILED',
-        error: err?.message || 'Unable to place order right now.',
+        error: status >= 500 ? 'Unable to place order right now.' : err?.message || 'Unable to place order right now.',
         ...(err?.insufficient ? { insufficient: err.insufficient } : {}),
       })
     }
   })
 
   ordersRouter.post('/orders/:orderId/cancel', async (req, res) => {
+    const rawIp = req.headers['x-vercel-forwarded-for'] || req.headers['x-real-ip'] || req.ip || 'unknown'
+    const ip = String(rawIp).split(',')[0].trim() || 'unknown'
+    if (!checkOrderRateLimit(`cancel:${ip}`, 10, 60_000)) {
+      return res.status(429).json({ ok: false, code: 'RATE_LIMITED', error: 'Too many cancellation requests. Please wait a minute.' })
+    }
     const auth = await verifyUser(req)
     if (!auth.ok) {
       return res.status(auth.status).json({ ok: false, code: 'AUTH_REQUIRED', error: auth.error })
@@ -433,8 +479,17 @@ function createOrdersRouter(deps = {}) {
           }
         }
 
+        const isCodOrder =
+          /cod|whatsapp/i.test(String(order.paymentMethod || '')) ||
+          String(order.paymentStatus || '').toLowerCase() === 'cod_pending'
+        const isPrepaidOrder = String(order.paymentStatus || '').toLowerCase() === 'paid'
+
         tx.update('orders', orderId, {
           status: 'Cancelled',
+          deliveryStatus: 'cancelled',
+          paymentStatus: isCodOrder ? 'cod_not_collected' : order.paymentStatus || 'paid',
+          codRemittanceStatus: isCodOrder ? 'not_collected_cancelled_rto' : 'not_applicable',
+          ...(isPrepaidOrder ? { refundStatus: 'refund_pending' } : {}),
           cancelReason: reason,
           cancelledBy: 'customer',
           cancelledAt: nowMarker,
@@ -449,7 +504,7 @@ function createOrdersRouter(deps = {}) {
         return {
           status: 'Cancelled',
           stockRestored: Boolean(order.stockRestored || restocked),
-          notifyEmail: order.email || order.customerEmail || auth.email || '',
+          notifyEmail: auth.email || order.email || order.customerEmail || '',
           notifyName: order.name || order.customerName || '',
         }
       })
@@ -459,19 +514,25 @@ function createOrdersRouter(deps = {}) {
           { id: orderId, name: result.notifyName, cancelReason: reason },
           'cancelled'
         )
-        sendEmail({ to: result.notifyEmail, ...tpl }, { env }).catch(() => {})
+        await sendEmailReliably({ to: result.notifyEmail, ...tpl }, { env })
       }
 
       return res.json({ ok: true, status: result.status, stockRestored: result.stockRestored })
     } catch (err) {
-      return res.status(err?.httpStatus || 500).json({
+      const status = err?.httpStatus || 500
+      return res.status(status).json({
         ok: false,
-        error: err?.message || 'Unable to cancel order.',
+        error: status >= 500 ? 'Unable to cancel order.' : err?.message || 'Unable to cancel order.',
       })
     }
   })
 
   ordersRouter.post('/orders/:orderId/return', async (req, res) => {
+    const rawIp = req.headers['x-vercel-forwarded-for'] || req.headers['x-real-ip'] || req.ip || 'unknown'
+    const ip = String(rawIp).split(',')[0].trim() || 'unknown'
+    if (!checkOrderRateLimit(`return:${ip}`, 10, 60_000)) {
+      return res.status(429).json({ ok: false, code: 'RATE_LIMITED', error: 'Too many return requests. Please wait a minute.' })
+    }
     const auth = await verifyUser(req)
     if (!auth.ok) {
       return res.status(auth.status).json({ ok: false, code: 'AUTH_REQUIRED', error: auth.error })
@@ -518,7 +579,7 @@ function createOrdersRouter(deps = {}) {
           updatedAt: nowMarker,
         })
         return {
-          notifyEmail: order.email || order.customerEmail || auth.email || '',
+          notifyEmail: auth.email || order.email || order.customerEmail || '',
           notifyName: order.name || order.customerName || '',
         }
       })
@@ -528,14 +589,15 @@ function createOrdersRouter(deps = {}) {
           { id: orderId, name: returnMeta.notifyName, returnReason: reason },
           'return'
         )
-        sendEmail({ to: returnMeta.notifyEmail, ...tpl }, { env }).catch(() => {})
+        await sendEmailReliably({ to: returnMeta.notifyEmail, ...tpl }, { env })
       }
 
       return res.json({ ok: true, status: 'Return Requested' })
     } catch (err) {
-      return res.status(err?.httpStatus || 500).json({
+      const status = err?.httpStatus || 500
+      return res.status(status).json({
         ok: false,
-        error: err?.message || 'Unable to submit return request.',
+        error: status >= 500 ? 'Unable to submit return request.' : err?.message || 'Unable to submit return request.',
       })
     }
   })

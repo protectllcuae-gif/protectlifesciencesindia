@@ -11,6 +11,9 @@
     "add:admin": "node scripts/add-admin.js",
     "load-test": "node scripts/load-test.js"
   },
+  "engines": {
+    "node": "20.x"
+  },
   "dependencies": {
     "express": "^5.2.1",
     "nodemailer": "^11.4.0",

@@ -59,7 +59,21 @@ export default function App() {
         setUserRole(resolvedRole)
       } else {
         setUserRole(null)
-        localStorage.removeItem('userRole')
+        try {
+          ;[
+            'userRole',
+            'pls_pending_hdfc_order',
+            'pls_pending_paid_order',
+            'pls_last_review_prefill',
+            'pls_campaign_emails',
+            'pls_campaign_leads',
+          ].forEach((key) => {
+            localStorage.removeItem(key)
+            sessionStorage.removeItem(key)
+          })
+        } catch {
+          // ignore storage cleanup errors
+        }
       }
       setAuthReady(true)
     })
@@ -85,7 +99,7 @@ export default function App() {
         user: currentUser,
       })
     }
-  }, [cart, currentUser])
+  }, [cart, currentUser, location.pathname])
 
   const addToCart = (product, quantityToAdd = 1) => {
     const maxStock = normalizeStock(product?.stock, DEFAULT_INITIAL_STOCK)

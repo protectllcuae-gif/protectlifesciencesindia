@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react'
-import { Link, useNavigate, useSearchParams } from 'react-router-dom'
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { motion, AnimatePresence } from 'framer-motion'
 import {
   AlertCircle,
@@ -17,6 +17,7 @@ import {
 import {
   signInWithEmailAndPassword,
   createUserWithEmailAndPassword,
+  sendEmailVerification,
   sendPasswordResetEmail,
   updateProfile,
 } from 'firebase/auth'
@@ -39,7 +40,7 @@ import {
 
 function getSafeRedirect(searchParams) {
   const raw = searchParams.get('redirect') || ''
-  return raw.startsWith('/') && !raw.startsWith('//') ? raw : ''
+  return raw.startsWith('/') && !/^\/[\\/]/.test(raw) && !/[\r\n]/.test(raw) ? raw : ''
 }
 
 const authError = (code) => ({
@@ -208,6 +209,7 @@ function CustomerPanel({ navigate, redirectTo = '', profilePendingRef, initialMo
           if (name.trim()) {
             await updateProfile(cred.user, { displayName: name.trim() }).catch(() => {})
           }
+          sendEmailVerification(cred.user).catch(() => {})
           await setDoc(
             doc(db, 'customers', cred.user.uid),
             {
@@ -459,8 +461,10 @@ function CustomerPanel({ navigate, redirectTo = '', profilePendingRef, initialMo
                 </div>
 
                 <div className="auth2-consent-wrap">
-                  <label className="auth2-consent-check">
+                  <label className="auth2-consent-check" htmlFor="signupAgeConsent">
                     <input
+                      id="signupAgeConsent"
+                      name="ageConsent"
                       type="checkbox"
                       checked={ageConsent}
                       onChange={(e) => {
@@ -657,9 +661,11 @@ function AdminPanel({ navigate }) {
 
 export default function AuthPage() {
   const navigate = useNavigate()
+  const location = useLocation()
   const [searchParams] = useSearchParams()
   const isAdminDeepLink = searchParams.get('tab') === 'admin'
-  const initialMode = searchParams.get('mode') === 'signup' ? 'signup' : 'login'
+  const initialMode =
+    searchParams.get('mode') === 'signup' || location.pathname === '/signup' ? 'signup' : 'login'
   const redirectTo = getSafeRedirect(searchParams)
   const profilePendingRef = useRef(false)
 

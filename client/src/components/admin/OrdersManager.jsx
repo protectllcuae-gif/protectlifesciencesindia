@@ -337,8 +337,12 @@ export default function OrdersManager({ orders, loading, onRefresh, permissions 
       if (!res.ok || !data.ok || !data.url) {
         throw new Error(data.error || `Bigship ${documentType} document not ready yet.`)
       }
-      window.open(data.url, '_blank', 'noopener,noreferrer')
-      setOrderFeedback(ord.id, 'success', 'Bigship Label PDF opened in a new tab.')
+      if (typeof data.url === 'string' && /^https:\/\//i.test(data.url)) {
+        window.open(data.url, '_blank', 'noopener,noreferrer')
+        setOrderFeedback(ord.id, 'success', 'Bigship Label PDF opened in a new tab.')
+      } else {
+        throw new Error('Invalid Bigship document URL received.')
+      }
     } catch (err) {
       setOrderFeedback(ord.id, 'error', err?.message || 'Failed to download Bigship document.')
     } finally {
@@ -419,8 +423,9 @@ export default function OrdersManager({ orders, loading, onRefresh, permissions 
           lifecycleFields.paymentStatus = 'cod_not_collected'
           lifecycleFields.codRemittanceStatus = 'not_collected_cancelled_rto'
         } else {
-          lifecycleFields.paymentStatus = 'refunded'
-          lifecycleFields.refundIssuedAt = new Date().toISOString()
+          // Never mark prepaid order refunded until actual HDFC/Razorpay gateway refund completes
+          lifecycleFields.refundStatus = 'refund_pending'
+          lifecycleFields.refundPendingAt = new Date().toISOString()
         }
       } else if (normalized === 'shipped') {
         lifecycleFields.deliveryStatus = ord.deliveryStatus && ord.deliveryStatus !== 'unshipped' ? ord.deliveryStatus : 'dispatched'

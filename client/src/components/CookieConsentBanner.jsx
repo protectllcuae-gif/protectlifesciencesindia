@@ -27,9 +27,18 @@ export default function CookieConsentBanner() {
       setManageOpen(true)
       setVisible(true)
     }
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape' && manageOpen) {
+        setManageOpen(false)
+      }
+    }
     window.addEventListener('pls:open-cookie-settings', onOpenSettings)
-    return () => window.removeEventListener('pls:open-cookie-settings', onOpenSettings)
-  }, [])
+    window.addEventListener('keydown', onKeyDown)
+    return () => {
+      window.removeEventListener('pls:open-cookie-settings', onOpenSettings)
+      window.removeEventListener('keydown', onKeyDown)
+    }
+  }, [manageOpen])
 
   if (!visible) return null
 
@@ -102,12 +111,14 @@ export default function CookieConsentBanner() {
               </span>
             </div>
 
-            <label className="pls-cookie-pref-row pls-cookie-pref-row--toggle">
+            <label className="pls-cookie-pref-row pls-cookie-pref-row--toggle" htmlFor="cookiePrefAnalytics">
               <div>
                 <strong>Analytics &amp; Performance (Google Analytics 4)</strong>
                 <p>Helps us understand which products and pages are most helpful to shoppers.</p>
               </div>
               <input
+                id="cookiePrefAnalytics"
+                name="analyticsConsent"
                 type="checkbox"
                 checked={analyticsOn}
                 onChange={(e) => setAnalyticsOn(e.target.checked)}
@@ -115,12 +126,14 @@ export default function CookieConsentBanner() {
               />
             </label>
 
-            <label className="pls-cookie-pref-row pls-cookie-pref-row--toggle">
+            <label className="pls-cookie-pref-row pls-cookie-pref-row--toggle" htmlFor="cookiePrefMarketing">
               <div>
                 <strong>Marketing &amp; Attribution (Meta Pixel)</strong>
                 <p>Measures campaign relevance so we do not show irrelevant ads.</p>
               </div>
               <input
+                id="cookiePrefMarketing"
+                name="marketingConsent"
                 type="checkbox"
                 checked={marketingOn}
                 onChange={(e) => setMarketingOn(e.target.checked)}

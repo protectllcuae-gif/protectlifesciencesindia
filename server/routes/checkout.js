@@ -2,6 +2,7 @@ const express = require('express')
 const crypto = require('crypto')
 const Razorpay = require('razorpay')
 const { loadCatalogProducts, mapFirestoreProducts } = require('../utils/catalogLoader')
+const { isServiceAccountConfigured, setFirestoreDoc } = require('../utils/firestoreAdmin')
 
 const router = express.Router()
 
@@ -164,7 +165,7 @@ async function calculateCheckoutTotals(cart, couponCode, catalog, couponOverride
   let subtotal = 0
   for (const item of cart) {
     const qty = Number(item.quantity)
-    if (!Number.isInteger(qty) || qty <= 0 || qty > 100) {
+    if (!Number.isInteger(qty) || qty <= 0 || qty > 20) {
       throw new Error('Invalid item quantity')
     }
     const catalogMatch = catalog.find(
@@ -389,12 +390,17 @@ async function verifyGatewayPaymentStatus({
     err.httpStatus = 400
     throw err
   }
-  if (payment.status !== 'captured' && payment.status !== 'authorized') {
-    const err = new Error(`Payment was not completed at your bank or UPI app (status: ${payment.status}).`)
+  if (payment.status !== 'captured') {
+    const err = new Error(`Payment was not captured at your bank or UPI app (status: ${payment.status}).`)
     err.httpStatus = 400
     throw err
   }
-  return { checked: true, status: payment.status, method: payment.method || null }
+  return {
+    checked: true,
+    status: payment.status,
+    method: payment.method || null,
+    amountPaise: Number(payment.amount || 0),
+  }
 }
 
 async function verifyPaymentHandler(req, res) {
@@ -444,15 +450,17 @@ async function verifyPaymentHandler(req, res) {
       })
     }
 
+    const paidAmountPaise = Number(gatewayCheck.amountPaise || 0)
     const verificationToken = crypto
       .createHmac('sha256', key_secret)
-      .update(`verified|${razorpay_order_id}|${razorpay_payment_id}`)
+      .update(`verified|${razorpay_order_id}|${razorpay_payment_id}|${paidAmountPaise}`)
       .digest('hex')
 
     return res.json({
       status: 'success',
       verified: true,
       gatewayStatus: gatewayCheck.status,
+      paidAmountPaise,
       verificationToken,
       message: 'Payment verified successfully',
       paymentId: razorpay_payment_id,
@@ -476,7 +484,7 @@ router.post('/verify-payment', verifyPaymentHandler)
  * POST /api/checkout/webhook
  * Verifies Razorpay server-to-server webhook signature (X-Razorpay-Signature).
  */
-router.post('/checkout/webhook', (req, res) => {
+router.post('/checkout/webhook', async (req, res) => {
   try {
     const webhookSecret = process.env.RAZORPAY_WEBHOOK_SECRET
     if (!webhookSecret) {
@@ -495,13 +503,28 @@ router.post('/checkout/webhook', (req, res) => {
     const event = req.body?.event || 'unknown'
     const paymentEntity = req.body?.payload?.payment?.entity || null
     const orderEntity = req.body?.payload?.order?.entity || null
+    const paymentId = paymentEntity?.id || null
+    const razorpayOrderId = paymentEntity?.order_id || orderEntity?.id || null
+
+    if (isServiceAccountConfigured() && (paymentId || razorpayOrderId)) {
+      const docKey = `rp_${String(paymentId || razorpayOrderId).replace(/[^a-zA-Z0-9_-]/g, '')}`
+      await setFirestoreDoc('paymentWebhooks', docKey, {
+        gateway: 'razorpay',
+        event: String(event),
+        paymentId,
+        razorpayOrderId,
+        status: String(paymentEntity?.status || orderEntity?.status || event),
+        amountPaise: Number(paymentEntity?.amount || orderEntity?.amount || 0),
+        receivedAt: new Date().toISOString(),
+      }).catch(() => {})
+    }
 
     return res.json({
       status: 'ok',
       verified: true,
       event,
-      paymentId: paymentEntity?.id || null,
-      razorpayOrderId: paymentEntity?.order_id || orderEntity?.id || null,
+      paymentId,
+      razorpayOrderId,
     })
   } catch (error) {
     console.error('Razorpay webhook error:', error)

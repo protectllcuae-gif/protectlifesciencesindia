@@ -1,8 +1,10 @@
 import React from 'react'
 import { Link } from 'react-router-dom'
 import { Phone, Mail, MessageCircle } from 'lucide-react'
+import { useCampaign } from '../context/CampaignContext'
 
 export default function Footer() {
+  const { activePhase } = useCampaign()
   const rawNumber = import.meta.env.VITE_WHATSAPP_NUMBER || '917385060011'
   const cleanNumber = rawNumber.replace(/\D/g, '')
   const whatsappUrl = `https://wa.me/${cleanNumber}`
@@ -33,8 +35,8 @@ export default function Footer() {
         <div className="footer__col">
           <h4>Customer &amp; Policies</h4>
           <Link to="/dashboard">My Account</Link>
-          <Link to="/cart">Cart</Link>
-          <Link to="/checkout">Checkout</Link>
+          {activePhase.allowPurchase && <Link to="/cart">Cart</Link>}
+          {activePhase.allowPurchase && <Link to="/checkout">Checkout</Link>}
           <Link to="/privacy-policy">Privacy Policy</Link>
           <Link to="/terms">Terms &amp; Conditions</Link>
           <Link to="/refund-policy">Shipping &amp; Refunds</Link>

@@ -79,6 +79,11 @@ export default function Product() {
     return () => observer.disconnect()
   }, [product?.slug])
 
+  useEffect(() => {
+    setQuantity(1)
+    setAddedToCart(false)
+  }, [slug])
+
   if (loading) return <div className="message" style={{ padding: '80px 0', textAlign: 'center' }}>Loading product...</div>
   if (activePhase.hideProducts) {
     return (
@@ -132,11 +137,6 @@ export default function Product() {
   const existingCartQty = (cart.find((c) => c.slug === product.slug || c.id === product.id)?.quantity) || 0
   const remainingAddable = Math.max(0, stockInfo.stock - existingCartQty)
   const isOutOfStock = stockInfo.status === 'out' || remainingAddable <= 0
-
-  useEffect(() => {
-    setQuantity(1)
-    setAddedToCart(false)
-  }, [slug])
 
   const handleAddToCart = () => {
     if (isOutOfStock) return

@@ -172,10 +172,33 @@ test('POST /api/orders/create blocks forged paymentStatus=paid without valid ser
     assert.equal(badRes.status, 403)
     assert.equal(store.products.prod_sleep.stock, 5)
 
-    // 2. Valid HMAC token succeeds and deducts stock
+    // 2. Valid HMAC token bound to wrong (smaller) paid amount must be REJECTED (prevents cart-swap exploit!)
+    const underpaidToken = crypto
+      .createHmac('sha256', env.HDFC_API_KEY)
+      .update('hdfc_verified|PLS12345|TXN999|10000')
+      .digest('hex')
+    const underpaidRes = await fetch(`${baseUrl}/api/orders/create`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        ...VALID_CUSTOMER,
+        items: [{ slug: 'sleep-gummies', quantity: 1 }],
+        paymentStatus: 'paid',
+        paymentMethod: 'HDFC SmartGateway',
+        hdfcOrderId: 'PLS12345',
+        paymentId: 'TXN999',
+        verificationToken: underpaidToken,
+      }),
+    })
+    assert.equal(underpaidRes.status, 403)
+    const underpaidBody = await underpaidRes.json()
+    assert.equal(underpaidBody.code, 'PAYMENT_AMOUNT_MISMATCH')
+    assert.equal(store.products.prod_sleep.stock, 5)
+
+    // 3. Valid HMAC token bound to exact server total (580 + 99 shipping = 679 INR = 67900 paise) succeeds
     const validToken = crypto
       .createHmac('sha256', env.HDFC_API_KEY)
-      .update('hdfc_verified|PLS12345|TXN999')
+      .update('hdfc_verified|PLS12345|TXN999|67900')
       .digest('hex')
     const okRes = await fetch(`${baseUrl}/api/orders/create`, {
       method: 'POST',

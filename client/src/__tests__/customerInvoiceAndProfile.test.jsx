@@ -29,33 +29,52 @@ describe('Step 3: Order Tax Invoice Generator & Profile Tracker Invoice Action',
     expect(html).toContain('AWB556677')
     expect(html).toContain('EARLY25')
     expect(html).toContain('870')
+    expect(html).toContain('2106')
+    expect(html).toContain('CGST (9%) + SGST (9%)')
     expect(html).not.toContain('<script>alert(1)</script>')
     expect(html).toContain('&lt;script&gt;alert(1)&lt;/script&gt;')
   })
 
-  it('renders Invoice / Receipt button inside OrderStatusTracker and triggers popup print window', () => {
-    const mockWin = {
-      document: { open: vi.fn(), write: vi.fn(), close: vi.fn() },
-    }
+  it('renders Invoice / Receipt button inside OrderStatusTracker and opens a CSP-safe Blob invoice tab', async () => {
+    let capturedBlob = null
+    const origCreateObjectURL = URL.createObjectURL
+    const origRevokeObjectURL = URL.revokeObjectURL
+    URL.createObjectURL = vi.fn((blob) => {
+      capturedBlob = blob
+      return 'blob:https://www.protectgummies.com/invoice-778899'
+    })
+    URL.revokeObjectURL = vi.fn()
+    const mockWin = { focus: vi.fn(), print: vi.fn() }
     const openSpy = vi.spyOn(window, 'open').mockReturnValue(mockWin)
 
-    render(
-      <MemoryRouter>
-        <OrderStatusTracker
-          order={{
-            id: 'ord_778899',
-            status: 'Delivered',
-            total: 580,
-            items: [{ slug: 'sleep-gummies', name: 'Sleep Well Gummies', quantity: 1, price: 580 }],
-          }}
-          onTrackShipment={vi.fn()}
-        />
-      </MemoryRouter>
-    )
+    try {
+      render(
+        <MemoryRouter>
+          <OrderStatusTracker
+            order={{
+              id: 'ord_778899',
+              status: 'Delivered',
+              total: 580,
+              items: [{ slug: 'sleep-gummies', name: 'Sleep Well Gummies', quantity: 1, price: 580 }],
+            }}
+            onTrackShipment={vi.fn()}
+          />
+        </MemoryRouter>
+      )
 
-    fireEvent.click(screen.getByRole('button', { name: /Invoice \/ Receipt/i }))
-    expect(openSpy).toHaveBeenCalledTimes(1)
-    expect(mockWin.document.write).toHaveBeenCalledWith(expect.stringContaining('PLS-INV-778899'))
-    openSpy.mockRestore()
+      fireEvent.click(screen.getByRole('button', { name: /Invoice \/ Receipt/i }))
+      expect(openSpy).toHaveBeenCalledWith(
+        'blob:https://www.protectgummies.com/invoice-778899',
+        '_blank',
+        'width=840,height=920'
+      )
+      expect(capturedBlob).toBeTruthy()
+      expect(capturedBlob.type).toContain('text/html')
+      expect(capturedBlob.size).toBeGreaterThan(500)
+    } finally {
+      openSpy.mockRestore()
+      URL.createObjectURL = origCreateObjectURL
+      URL.revokeObjectURL = origRevokeObjectURL
+    }
   })
 })

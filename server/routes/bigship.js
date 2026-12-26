@@ -1,6 +1,6 @@
 const express = require('express')
 const bigship = require('../utils/bigshipClient')
-const { buildOrderShippedEmail, sendEmail } = require('../utils/emailService')
+const { buildOrderShippedEmail, sendEmailReliably } = require('../utils/emailService')
 
 const router = express.Router()
 
@@ -50,12 +50,15 @@ async function verifyFirebaseUser(req) {
     return { ok: false, status: 401, error: 'Sign-in authentication token required.' }
   }
 
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), 5000)
   try {
     const res = await fetch(
       `https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${encodeURIComponent(apiKey)}`,
       {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
+        signal: controller.signal,
         body: JSON.stringify({ idToken: token }),
       }
     )
@@ -63,22 +66,32 @@ async function verifyFirebaseUser(req) {
     const user = data?.users?.[0]
     const uid = String(user?.localId || '').trim()
     const email = String(user?.email || '').trim().toLowerCase()
+    const emailVerified = user?.emailVerified === true
     if (!res.ok || !uid || user?.disabled === true) {
       return { ok: false, status: 401, error: 'Invalid or expired authentication session.' }
     }
-    return { ok: true, uid, email, token, isAdmin: Boolean(email && getAllowedAdminEmails().has(email)) }
+    return {
+      ok: true,
+      uid,
+      email,
+      emailVerified,
+      token,
+      isAdmin: Boolean(emailVerified && email && getAllowedAdminEmails().has(email)),
+    }
   } catch {
     return { ok: false, status: 401, error: 'Could not verify authentication session.' }
+  } finally {
+    clearTimeout(timer)
   }
 }
 
-async function lookupStaffRoleFromFirestore(email, uid, token) {
+async function lookupStaffRoleFromFirestore(email, uid, token, emailVerified = false) {
   const projectId = String(process.env.FIREBASE_PROJECT_ID || process.env.VITE_FIREBASE_PROJECT_ID || '').trim()
   if (!projectId || !token) return null
 
   const headers = { Accept: 'application/json', Authorization: `Bearer ${token}` }
 
-  if (email) {
+  if (email && emailVerified) {
     const controller = new AbortController()
     const timer = setTimeout(() => controller.abort(), 3500)
     try {
@@ -125,7 +138,7 @@ async function verifyRoleRequest(req, allowedRoles = ['super_admin', 'operations
   if (auth.isAdmin) {
     return { ...auth, staffRole: 'super_admin', isStaff: true, isAdmin: true }
   }
-  const role = await lookupStaffRoleFromFirestore(auth.email, auth.uid, auth.token)
+  const role = await lookupStaffRoleFromFirestore(auth.email, auth.uid, auth.token, auth.emailVerified)
   if (role && (role === 'super_admin' || allowedRoles.includes(role))) {
     return {
       ...auth,
@@ -374,7 +387,7 @@ router.post('/orders/manifest', async (req, res) => {
   if (!authCheck.ok) return res.status(authCheck.status).json({ error: authCheck.error })
 
   try {
-    const { customGlobalOrderId, courierId, riskTypeId } = req.body || {}
+    const { customGlobalOrderId, courierId, riskTypeId, order } = req.body || {}
     if (!customGlobalOrderId || !courierId) {
       return res.status(400).json({ error: 'customGlobalOrderId and courierId are required.' })
     }
@@ -385,6 +398,21 @@ router.post('/orders/manifest', async (req, res) => {
       courierId,
       riskTypeId: riskTypeId || bigship.getBigshipConfig().riskTypeId,
     })
+    const manifestRecipient = String(order?.email || order?.customerEmail || '').trim().toLowerCase()
+    if (manifestRecipient) {
+      const awbNum =
+        placed?.awbAssigned ||
+        placed?.trackingNumber ||
+        placed?.awb ||
+        placed?.masterAwb ||
+        placed?.referenceNumber ||
+        customGlobalOrderId
+      const tpl = buildOrderShippedEmail(order, {
+        courierName: placed?.courierName || order?.courierPartner,
+        trackingNumber: awbNum,
+      })
+      await sendEmailReliably({ to: manifestRecipient, ...tpl })
+    }
     return res.json({ ok: true, customGlobalOrderId, ...placed })
   } catch (err) {
     return sendBigshipError(res, err)
@@ -407,11 +435,18 @@ router.post('/orders/ship', async (req, res) => {
     const result = await bigship.shipOrderOneClick({ order, warehouseId, courierId, boxSpec })
     const recipient = String(order.email || order.customerEmail || '').trim().toLowerCase()
     if (recipient) {
+      const awbNum =
+        result?.awbAssigned ||
+        result?.trackingNumber ||
+        result?.awb ||
+        result?.masterAwb ||
+        result?.referenceNumber ||
+        ''
       const tpl = buildOrderShippedEmail(order, {
         courierName: result?.courierName || result?.courier || order.courierPartner,
-        trackingNumber: result?.trackingNumber || result?.awb || result?.masterAwb || '',
+        trackingNumber: awbNum,
       })
-      sendEmail({ to: recipient, ...tpl }).catch(() => {})
+      await sendEmailReliably({ to: recipient, ...tpl })
     }
     return res.json({ ok: true, ...result })
   } catch (err) {
@@ -479,7 +514,7 @@ router.get('/orders/track', async (req, res) => {
 
     let canTrackAnyOrder = Boolean(authCheck.isAdmin)
     if (!canTrackAnyOrder) {
-      const staffRole = await lookupStaffRoleFromFirestore(authCheck.email, authCheck.uid, authCheck.token)
+      const staffRole = await lookupStaffRoleFromFirestore(authCheck.email, authCheck.uid, authCheck.token, authCheck.emailVerified)
       if (staffRole && ['super_admin', 'operations', 'support', 'marketing', 'viewer'].includes(staffRole)) {
         canTrackAnyOrder = true
       }

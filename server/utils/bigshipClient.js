@@ -207,7 +207,7 @@ async function callBigship({
     const targetUrl = buildUrl()
     if (formData) {
       const controller = new AbortController()
-      const timer = setTimeout(() => controller.abort(), 45000)
+      const timer = setTimeout(() => controller.abort(), 20000)
       try {
         const res = await fetchImpl(targetUrl, {
           method,
@@ -681,7 +681,7 @@ async function shipOrderOneClick({ order, warehouseId = null, courierId = null, 
   const explicitChoice = courierId
     ? rates.find((r) => String(r.courierId) === String(courierId))
     : null
-  const candidates = explicitChoice ? [explicitChoice] : selectDiverseCourierCandidates(rates, 5)
+  const candidates = explicitChoice ? [explicitChoice] : selectDiverseCourierCandidates(rates, 3)
 
   let placed = null
   let chosenRate = candidates[0]

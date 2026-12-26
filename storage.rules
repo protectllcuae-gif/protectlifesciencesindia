@@ -4,7 +4,8 @@ service firebase.storage {
     function hasAuthEmail() {
       return request.auth != null
         && 'email' in request.auth.token
-        && request.auth.token.email is string;
+        && request.auth.token.email is string
+        && request.auth.token.email_verified == true;
     }
 
     function authEmail() {
@@ -34,24 +35,34 @@ service firebase.storage {
       );
     }
 
-    // Showcase videos uploaded via Admin -> Videos tab (Super Admin & Marketing)
+    // Showcase videos uploaded via Admin -> Videos tab (Super Admin & Marketing create/update; Super Admin delete)
     match /videos/{fileName} {
       allow read: if true;
       allow write: if hasStaffRole(['super_admin', 'marketing'])
         && request.resource != null
         && request.resource.size < 50 * 1024 * 1024
         && request.resource.contentType.matches('video/(mp4|webm|quicktime|ogg)');
-      allow delete: if hasStaffRole(['super_admin', 'marketing']);
+      allow delete: if hasStaffRole(['super_admin']);
     }
 
-    // Product / banner / poster images uploaded via Admin (Super Admin, Marketing, Operations)
-    match /images/{allPaths=**} {
+    // Product images uploaded via Admin (Operations may only write under /images/products/)
+    match /images/products/{fileName} {
       allow read: if true;
       allow write: if hasStaffRole(['super_admin', 'marketing', 'operations'])
         && request.resource != null
         && request.resource.size < 5 * 1024 * 1024
         && request.resource.contentType.matches('image/(jpeg|png|webp|avif)');
-      allow delete: if hasStaffRole(['super_admin', 'marketing']);
+      allow delete: if hasStaffRole(['super_admin']);
+    }
+
+    // Banner / poster / marketing images uploaded via Admin (Super Admin & Marketing; Super Admin delete)
+    match /images/{allPaths=**} {
+      allow read: if true;
+      allow write: if hasStaffRole(['super_admin', 'marketing'])
+        && request.resource != null
+        && request.resource.size < 5 * 1024 * 1024
+        && request.resource.contentType.matches('image/(jpeg|png|webp|avif)');
+      allow delete: if hasStaffRole(['super_admin']);
     }
 
     // Default deny everything else

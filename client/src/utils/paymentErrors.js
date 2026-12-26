@@ -116,6 +116,30 @@ export function mapPaymentFailureToPopup(err, context = {}) {
     }
   }
 
+  if (code === 'PAYMENT_PENDING_VERIFICATION') {
+    const paymentId = meta.paymentId || ''
+    const gatewayOrderId = meta.razorpayOrderId || ''
+    return {
+      severity: 'warning',
+      code,
+      badge: 'BANK CONFIRMATION PENDING',
+      title: 'Payment Confirmation Is Pending at Your Bank',
+      message:
+        rawMessage ||
+        'Your bank or UPI app has not yet sent the final confirmation. Please do NOT pay again right away to avoid any double charge.',
+      hint: 'Wait 1–2 minutes and refresh your My Account orders page, or share your Order ID with our WhatsApp desk to verify status without charging you again.',
+      paymentId,
+      razorpayOrderId: gatewayOrderId,
+      canRetry: false,
+      canSaveRecovery: false,
+      canSwitchCod: false,
+      whatsappSupportUrl: buildSupportWhatsappUrl({
+        rawNumber: supportPhone,
+        text: `Hi Protect Team, my online payment of ₹${grandTotal} is showing Pending confirmation.\nGateway Order ID: ${gatewayOrderId || 'N/A'}\nPayment Ref: ${paymentId || 'N/A'}\nPlease check before I retry.`,
+      }),
+    }
+  }
+
   if (code === 'PAYMENT_CANCELLED') {
     return {
       severity: 'warning',

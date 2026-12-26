@@ -71,22 +71,24 @@ service cloud.firestore {
     //   metadata/catalog cache timestamp only; delete super_admin ONLY.
     //
     // Collection: coupons/{couponId}
-    //   Single-document get allowed for code lookup; list & create/update/delete for
-    //   super_admin and marketing only.
+    //   Single-document get allowed for code lookup; list & create/update for
+    //   super_admin and marketing; delete for super_admin ONLY.
     //
     // Collections: bundles, videos, categories, brands, heroSlides, celebrities, blogs
-    //   Public storefront read; create/update/delete for super_admin and marketing.
+    //   Public storefront read; create/update for super_admin and marketing;
+    //   delete for super_admin ONLY (enforcing marketing.canDelete == false).
     //
     // Collection: reviews/{reviewId}
-    //   Public read; create/update for super_admin, support, marketing; delete super_admin ONLY.
+    //   Public read; create/update for super_admin and support ONLY; delete super_admin ONLY.
     //
     // Collection: settings/{docId}
-    //   Public read; super_admin full write; marketing may create/update ONLY
+    //   Public read ONLY for launchGate and campaign; staff roles may read internal docs
+    //   (e.g. settings/notifications); super_admin full write; marketing may create/update ONLY
     //   settings/notifications (validated schema); delete super_admin ONLY.
     //
     // Collection: waitlist/{entryId}
-    //   Validated public create; read for super_admin, marketing;
-    //   update/delete for super_admin ONLY.
+    //   Validated public create (empty whatsapp allowed ONLY when source == 'newsletter');
+    //   read for super_admin, marketing; update/delete for super_admin ONLY.
     //
     // Collection: enquiries/{enquiryId}
     //   Validated public create; read for super_admin, support;
@@ -120,8 +122,12 @@ service cloud.firestore {
     //   Access:
     //     - read: staff roles ['super_admin', 'operations', 'marketing', 'viewer'] ONLY (ZERO public/customer read)
     //     - create: validated cart session
-    //     - update: validated cart session + anti-hijack ownership check (super_admin, unbound session, or owning userId)
+    //     - update: validated cart session + anti-hijack ownership check (super_admin, or matching visitorId & unbound/owning userId)
     //     - delete: super_admin ONLY
+    //
+    // Collection: whatsappOptOuts/{phone}
+    //   Document ID: normalized phone number
+    //   Access: super_admin ONLY (Admin SDK manages webhook opt-outs server-side)
     //
     // Collection: admins/{adminId}
     //   Authenticated self-get or super_admin get/list/write.
@@ -142,7 +148,9 @@ service cloud.firestore {
     function hasAuthEmail() {
       return isAuthenticated()
         && 'email' in request.auth.token
-        && request.auth.token.email is string;
+        && request.auth.token.email is string
+        && 'email_verified' in request.auth.token
+        && request.auth.token.email_verified == true;
     }
 
     function authEmail() {
@@ -374,7 +382,13 @@ service cloud.firestore {
         && (!('discount' in data) || (
           data.discount is number &&
           data.discount >= 0 &&
-          data.discount * 2 <= data.subtotal
+          data.discount * 2 <= data.subtotal &&
+          (data.discount == 0 || (
+            'couponCode' in data &&
+            data.couponCode is string &&
+            data.couponCode.trim().size() >= 3 &&
+            data.couponCode.size() <= 64
+          ))
         ))
         && data.total == data.subtotal + orderShipping(data) - orderDiscount(data)
         && (!('couponCode' in data) || data.couponCode == null || (data.couponCode is string && data.couponCode.size() <= 64))
@@ -544,8 +558,10 @@ service cloud.firestore {
         && data.name.size() >= 1
         && data.name.size() <= 150
         && data.whatsapp is string
-        && data.whatsapp.size() >= 8
-        && data.whatsapp.size() <= 30
+        && (
+          (data.whatsapp.size() >= 8 && data.whatsapp.size() <= 30) ||
+          (data.whatsapp == '' && 'source' in data && data.source == 'newsletter')
+        )
         && isValidOptionalString(data, 'authProvider', 0, 50)
         && (!('emailVerified' in data) || data.emailVerified is bool)
         && isValidOptionalString(data, 'phaseId', 0, 60)
@@ -775,11 +791,12 @@ service cloud.firestore {
       allow delete: if isSuperAdmin();
     }
 
-    // Coupons: single-code lookup allowed, collection listing/writes restricted to super_admin & marketing
+    // Coupons: single-code lookup allowed; list & create/update for super_admin & marketing; delete super_admin ONLY
     match /coupons/{couponId} {
       allow get: if true;
       allow list: if hasStaffRole(['super_admin', 'marketing']);
-      allow create, update, delete: if hasStaffRole(['super_admin', 'marketing']);
+      allow create, update: if hasStaffRole(['super_admin', 'marketing']);
+      allow delete: if isSuperAdmin();
     }
 
     // Team directory: self-get by authenticated email allowed; list & all writes restricted to super_admin ONLY
@@ -795,52 +812,63 @@ service cloud.firestore {
       allow write: if isSuperAdmin();
     }
 
-    // Customer reviews: public read; super_admin/support/marketing moderate; super_admin ONLY delete
+    // Customer reviews: public read; super_admin/support moderate; super_admin ONLY delete
     match /reviews/{reviewId} {
       allow read: if true;
-      allow create, update: if hasStaffRole(['super_admin', 'support', 'marketing']);
+      allow create, update: if hasStaffRole(['super_admin', 'support']);
       allow delete: if isSuperAdmin();
     }
 
-    // Public storefront marketing & catalog content collections (super_admin & marketing)
+    // Public storefront marketing & catalog content collections
+    // (super_admin & marketing create/update; super_admin ONLY delete)
     match /blogs/{blogId} {
       allow read: if true;
-      allow create, update, delete: if hasStaffRole(['super_admin', 'marketing']);
+      allow create, update: if hasStaffRole(['super_admin', 'marketing']);
+      allow delete: if isSuperAdmin();
     }
 
     match /categories/{categoryId} {
       allow read: if true;
-      allow create, update, delete: if hasStaffRole(['super_admin', 'marketing']);
+      allow create, update: if hasStaffRole(['super_admin', 'marketing']);
+      allow delete: if isSuperAdmin();
     }
 
     match /brands/{brandId} {
       allow read: if true;
-      allow create, update, delete: if hasStaffRole(['super_admin', 'marketing']);
+      allow create, update: if hasStaffRole(['super_admin', 'marketing']);
+      allow delete: if isSuperAdmin();
     }
 
     match /heroSlides/{slideId} {
       allow read: if true;
-      allow create, update, delete: if hasStaffRole(['super_admin', 'marketing']);
+      allow create, update: if hasStaffRole(['super_admin', 'marketing']);
+      allow delete: if isSuperAdmin();
     }
 
     match /celebrities/{celebId} {
       allow read: if true;
-      allow create, update, delete: if hasStaffRole(['super_admin', 'marketing']);
+      allow create, update: if hasStaffRole(['super_admin', 'marketing']);
+      allow delete: if isSuperAdmin();
     }
 
     match /bundles/{bundleId} {
       allow read: if true;
-      allow create, update, delete: if hasStaffRole(['super_admin', 'marketing']);
+      allow create, update: if hasStaffRole(['super_admin', 'marketing']);
+      allow delete: if isSuperAdmin();
     }
 
     match /videos/{videoId} {
       allow read: if true;
-      allow create, update, delete: if hasStaffRole(['super_admin', 'marketing']);
+      allow create, update: if hasStaffRole(['super_admin', 'marketing']);
+      allow delete: if isSuperAdmin();
     }
 
-    // Global settings: public read; super_admin full write; marketing may ONLY save validated settings/notifications
+    // Global settings: least-privilege public read (launchGate & campaign ONLY);
+    // staff roles may read internal settings; super_admin full write;
+    // marketing may ONLY save validated settings/notifications; super_admin ONLY delete
     match /settings/{docId} {
-      allow read: if true;
+      allow read: if docId in ['launchGate', 'campaign']
+        || hasStaffRole(['super_admin', 'operations', 'marketing', 'support', 'viewer']);
       allow create, update: if isSuperAdmin() || (
         docId == 'notifications' &&
         hasStaffRole(['marketing']) &&
@@ -901,12 +929,22 @@ service cloud.firestore {
             (isAuthenticated() && resource.data.userId == request.auth.uid)
           ) &&
           (
+            !('visitorId' in resource.data) ||
+            !(resource.data.visitorId is string) ||
+            ('visitorId' in request.resource.data && request.resource.data.visitorId == resource.data.visitorId)
+          ) &&
+          (
             !('createdAt' in resource.data) ||
             ('createdAt' in request.resource.data && request.resource.data.createdAt == resource.data.createdAt)
           )
         )
       );
       allow delete: if isSuperAdmin();
+    }
+
+    // WhatsApp opt-out registry: super_admin ONLY (webhook writes via Admin SDK server-side)
+    match /whatsappOptOuts/{phone} {
+      allow read, write: if isSuperAdmin();
     }
 
     // Admins registry: authenticated self-get check allowed, super_admin ONLY list/write

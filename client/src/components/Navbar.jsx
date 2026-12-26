@@ -71,9 +71,13 @@ export default function Navbar({ cart, currentUser, userRole }) {
   }
 
   const handleLogout = async () => {
-    await signOut(auth)
-    showToast('Signed out successfully.', 'info')
-    navigate('/')
+    try {
+      await signOut(auth)
+      showToast('Signed out successfully.', 'info')
+      navigate('/')
+    } catch {
+      showToast('Could not sign out right now. Please try again.', 'error')
+    }
   }
 
   return (
@@ -115,6 +119,14 @@ export default function Navbar({ cart, currentUser, userRole }) {
                 </Link>
               )
             })}
+            {currentUser && (
+              <Link
+                to="/dashboard"
+                className={`navbar-pill__link ${location.pathname === '/dashboard' || location.pathname === '/customer-dashboard' ? 'navbar-pill__link--active' : ''}`}
+              >
+                My Account
+              </Link>
+            )}
             {currentUser && userRole === 'admin' && (
               <Link
                 to="/admin"
@@ -128,7 +140,8 @@ export default function Navbar({ cart, currentUser, userRole }) {
           {/* ── Actions ── */}
           <div className="navbar-pill__actions">
 
-            {/* Cart button */}
+            {/* Cart button (hidden while Coming Soon mode is active) */}
+            {activePhase.allowPurchase && (
             <div className="navbar-pill__cart-wrap" ref={cartRef}>
               <button
                 id="cartToggleBtn"
@@ -208,6 +221,7 @@ export default function Navbar({ cart, currentUser, userRole }) {
                 </div>
               )}
             </div>
+            )}
 
             {/* Auth CTA */}
             {currentUser ? (
