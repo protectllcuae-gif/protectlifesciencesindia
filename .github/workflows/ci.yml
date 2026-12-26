@@ -1,0 +1,90 @@
+name: CI — Security, Tests & Build
+
+on:
+  push:
+    branches: [main, staging]
+  pull_request:
+    branches: [main, staging]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  server-tests:
+    name: Server Security & API Tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            server/package-lock.json
+
+      - name: Install root & server dependencies
+        run: |
+          npm ci
+          npm --prefix server ci
+
+      - name: Run server test suite
+        run: node --test server/__tests__/*.test.js
+
+  client-tests-and-build:
+    name: Client Unit Tests & Production Build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: client/package-lock.json
+
+      - name: Install client dependencies
+        run: npm --prefix client ci
+
+      - name: Run client unit tests (Vitest)
+        run: npm --prefix client test -- --run
+
+      - name: Verify Vite production build
+        run: npm --prefix client run build
+
+  security-secret-scan:
+    name: Secret & Config Hygiene Guard
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Verify no .env secret files are tracked
+        run: |
+          if git ls-files | grep -E '(^|/)\.env($|\.(local|production|staging|development)$)'; then
+            echo "::error::Tracked .env file detected in repository!"
+            exit 1
+          fi
+
+      - name: Scan tracked source files for accidental secrets
+        run: |
+          if git grep -nE 'BEGIN (RSA |EC )?PRIVATE KEY|rzp_live_[A-Za-z0-9]{10,}|EAAr[A-Za-z0-9]{30,}' -- ':!*.test.js' ':!*.test.jsx' ':!.github/workflows/ci.yml'; then
+            echo "::error::Potential hardcoded secret detected in tracked files!"
+            exit 1
+          fi
+
+      - name: Ensure no client bundle references VITE_ADMIN_PASSWORD
+        run: |
+          if git grep -n 'VITE_ADMIN_PASSWORD' -- client/src; then
+            echo "::error::VITE_ADMIN_PASSWORD must never be referenced in client code!"
+            exit 1
+          fi
