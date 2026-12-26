@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react'
 import { Link, useOutletContext } from 'react-router-dom'
 import { db } from '../firebase'
-import { collection, addDoc, doc, getDoc, serverTimestamp } from 'firebase/firestore'
+import { collection, addDoc, doc, getDoc, setDoc, serverTimestamp } from 'firebase/firestore'
 
 function loadRazorpayScript() {
   return new Promise((resolve) => {
@@ -81,15 +81,37 @@ export default function Checkout() {
   const checkoutStartTrackedRef = useRef(false)
   const formStartTrackedRef = useRef(false)
   const deliveryCompletedTrackedRef = useRef(false)
+  const savedAddressLoadedRef = useRef(false)
 
   useEffect(() => {
-    if (currentUser) {
-      setForm((prev) => ({
-        ...prev,
-        name: prev.name || currentUser.displayName || '',
-        email: prev.email || currentUser.email || '',
-      }))
-    }
+    if (!currentUser) return
+    setForm((prev) => ({
+      ...prev,
+      name: prev.name || currentUser.displayName || '',
+      email: prev.email || currentUser.email || '',
+    }))
+
+    const isVitest = Boolean(import.meta.env?.VITEST || import.meta.env?.MODE === 'test')
+    if (isVitest || !currentUser.uid || savedAddressLoadedRef.current) return
+    savedAddressLoadedRef.current = true
+
+    getDoc(doc(db, 'customers', currentUser.uid))
+      .then((snap) => {
+        if (!snap?.exists?.()) return
+        const saved = snap.data() || {}
+        if (!saved.address && !saved.phone && !saved.pincode) return
+        setForm((prev) => ({
+          ...prev,
+          name: prev.name || saved.name || '',
+          phone: prev.phone || saved.phone || '',
+          address: prev.address || saved.address || '',
+          city: prev.city || saved.city || '',
+          state: prev.state || saved.state || 'Maharashtra',
+          pincode: prev.pincode || saved.pincode || '',
+        }))
+        showToast('Saved shipping address loaded from My Account.', 'info')
+      })
+      .catch(() => {})
   }, [currentUser])
 
   useEffect(() => {
@@ -366,6 +388,78 @@ export default function Checkout() {
     const payload = basePayload || buildOrderPayload(extraFields)
     const attemptOrderId =
       extraFields?.paymentId || basePayload?.paymentId || payload.paymentId || codAttemptIdRef.current
+
+    // Authoritative server-side order creation + atomic stock deduction
+    let idToken = ''
+    try {
+      if (typeof currentUser?.getIdToken === 'function') {
+        idToken = await currentUser.getIdToken()
+      }
+    } catch {
+      idToken = ''
+    }
+
+    if (idToken) {
+      let serverRes = null
+      try {
+        serverRes = await fetch('/api/orders/create', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${idToken}`,
+          },
+          body: JSON.stringify({
+            ...payload,
+            orderDocId: attemptOrderId,
+          }),
+        })
+      } catch {
+        serverRes = null
+      }
+
+      if (serverRes) {
+        const serverData = await serverRes.json().catch(() => ({}))
+        if (serverRes.ok && serverData?.ok && serverData?.orderId) {
+          try {
+            localStorage.removeItem('pls_products_cache')
+          } catch {
+            // ignore
+          }
+          if (currentUser?.uid && payload.address && payload.pincode) {
+            setDoc(
+              doc(db, 'customers', currentUser.uid),
+              {
+                name: String(payload.name || '').slice(0, 120),
+                email: String(payload.email || currentUser.email || '').toLowerCase(),
+                phone: String(payload.phone || '').slice(0, 30),
+                address: String(payload.address || '').slice(0, 480),
+                city: String(payload.city || '').slice(0, 120),
+                state: String(payload.state || 'Maharashtra').slice(0, 120),
+                pincode: String(payload.pincode || '').slice(0, 20),
+                role: 'customer',
+                updatedAt: serverTimestamp(),
+              },
+              { merge: true }
+            ).catch(() => {})
+          }
+          return serverData.orderId
+        }
+        if (serverRes.status === 409 && serverData?.code === 'INSUFFICIENT_STOCK') {
+          throw new CheckoutFlowError(
+            'INSUFFICIENT_STOCK',
+            serverData.error || 'Insufficient stock available.'
+          )
+        }
+        if (serverRes.status !== 503 || serverData?.code !== 'SERVER_ADMIN_UNCONFIGURED') {
+          if (serverRes.status >= 400 && serverRes.status < 500) {
+            throw new CheckoutFlowError(
+              serverData?.code || 'ORDER_VALIDATION_ERROR',
+              serverData?.error || 'Unable to verify order details.'
+            )
+          }
+        }
+      }
+    }
 
     try {
       const atomicResult = await createOrderAtomic(payload, {

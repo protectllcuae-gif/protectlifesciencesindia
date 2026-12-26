@@ -97,8 +97,9 @@ service cloud.firestore {
     //   list & write restricted to super_admin ONLY.
     //
     // Collections: users/{userId}, customers/{customerId}, clients/{clientId}
-    //   Owner get + validated create/update (non-privileged role only, optional UTM/click-ID
-    //   attribution strings <= 120, immutable createdAt); super_admin full read/list/write/delete.
+    //   Owner get + validated create/update (non-privileged role only, optional ageConfirmed18Plus
+    //   bool, optional UTM/click-ID attribution strings <= 120, immutable createdAt); super_admin
+    //   full read/list/write/delete.
     //
     // Collection: cartSessions/{sessionId}
     //   Document ID: high-entropy visitor sessionId (8..120 chars, must equal data.sessionId)
@@ -588,6 +589,7 @@ service cloud.firestore {
           'pincode',
           'state',
           'photoURL',
+          'ageConfirmed18Plus',
           'utm_source',
           'utm_medium',
           'utm_campaign',
@@ -607,6 +609,7 @@ service cloud.firestore {
         && isValidOptionalString(data, 'pincode', 0, 20)
         && isValidOptionalString(data, 'state', 0, 120)
         && isValidOptionalString(data, 'photoURL', 0, 500)
+        && (!('ageConfirmed18Plus' in data) || data.ageConfirmed18Plus is bool)
         && isValidOptionalString(data, 'utm_source', 0, 120)
         && isValidOptionalString(data, 'utm_medium', 0, 120)
         && isValidOptionalString(data, 'utm_campaign', 0, 120)
