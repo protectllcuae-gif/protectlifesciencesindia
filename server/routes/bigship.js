@@ -1,5 +1,6 @@
 const express = require('express')
 const bigship = require('../utils/bigshipClient')
+const { buildOrderShippedEmail, sendEmail } = require('../utils/emailService')
 
 const router = express.Router()
 
@@ -404,6 +405,14 @@ router.post('/orders/ship', async (req, res) => {
       return res.status(400).json({ error: 'Order payload is required.' })
     }
     const result = await bigship.shipOrderOneClick({ order, warehouseId, courierId, boxSpec })
+    const recipient = String(order.email || order.customerEmail || '').trim().toLowerCase()
+    if (recipient) {
+      const tpl = buildOrderShippedEmail(order, {
+        courierName: result?.courierName || result?.courier || order.courierPartner,
+        trackingNumber: result?.trackingNumber || result?.awb || result?.masterAwb || '',
+      })
+      sendEmail({ to: recipient, ...tpl }).catch(() => {})
+    }
     return res.json({ ok: true, ...result })
   } catch (err) {
     return sendBigshipError(res, err)

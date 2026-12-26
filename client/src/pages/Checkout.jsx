@@ -467,6 +467,19 @@ export default function Checkout() {
         productsList: catalogProducts,
         allowBackorderOnPaid: payload.paymentStatus === 'paid',
       })
+      if (idToken && !atomicResult.alreadyExists && !import.meta.env?.VITEST) {
+        fetch('/api/email/notify', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${idToken}`,
+          },
+          body: JSON.stringify({
+            type: 'order_confirmed',
+            order: { ...payload, orderId: atomicResult.orderId },
+          }),
+        }).catch(() => {})
+      }
       return atomicResult.orderId
     } catch (atomicErr) {
       if (atomicErr?.code === 'INSUFFICIENT_STOCK') {

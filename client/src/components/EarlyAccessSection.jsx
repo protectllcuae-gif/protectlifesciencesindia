@@ -47,7 +47,18 @@ export default function EarlyAccessSection({
         showToast(msg, 'warning')
         return
       }
-      setRegisteredLead(res.lead || { name: name.trim(), email: email.trim() })
+      const savedLead = res.lead || { name: name.trim(), email: email.trim() }
+      setRegisteredLead(savedLead)
+      if (!import.meta.env?.VITEST) {
+        fetch('/api/email/notify', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            type: 'early_access_welcome',
+            lead: { name: savedLead.name || name.trim(), email: savedLead.email || email.trim() },
+          }),
+        }).catch(() => {})
+      }
       showToast('You are on the Early Access list! Watch for your launch discount.', 'success')
       setName('')
       setEmail('')
