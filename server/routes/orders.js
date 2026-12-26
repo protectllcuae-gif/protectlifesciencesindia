@@ -9,6 +9,11 @@ const {
   runFirestoreTransaction,
   serverTimestampMarker,
 } = require('../utils/firestoreAdmin')
+const {
+  buildOrderConfirmationEmail,
+  buildOrderStatusEmail,
+  sendEmail,
+} = require('../utils/emailService')
 
 const router = express.Router()
 
@@ -351,6 +356,11 @@ function createOrdersRouter(deps = {}) {
         }
       })
 
+      if (!txResult.alreadyExists && c.email) {
+        const tpl = buildOrderConfirmationEmail({ ...authoritativeOrder, orderId: txResult.orderId })
+        sendEmail({ to: c.email, ...tpl }, { env }).catch(() => {})
+      }
+
       return res.status(200).json({ ok: true, ...txResult })
     } catch (err) {
       const status = err?.httpStatus || 500
@@ -436,10 +446,23 @@ function createOrdersRouter(deps = {}) {
           tx.set('metadata', 'catalog', { lastUpdated: Date.now() })
         }
 
-        return { status: 'Cancelled', stockRestored: Boolean(order.stockRestored || restocked) }
+        return {
+          status: 'Cancelled',
+          stockRestored: Boolean(order.stockRestored || restocked),
+          notifyEmail: order.email || order.customerEmail || auth.email || '',
+          notifyName: order.name || order.customerName || '',
+        }
       })
 
-      return res.json({ ok: true, ...result })
+      if (result.notifyEmail) {
+        const tpl = buildOrderStatusEmail(
+          { id: orderId, name: result.notifyName, cancelReason: reason },
+          'cancelled'
+        )
+        sendEmail({ to: result.notifyEmail, ...tpl }, { env }).catch(() => {})
+      }
+
+      return res.json({ ok: true, status: result.status, stockRestored: result.stockRestored })
     } catch (err) {
       return res.status(err?.httpStatus || 500).json({
         ok: false,
@@ -469,7 +492,7 @@ function createOrdersRouter(deps = {}) {
 
     const nowMarker = serverTimestampMarker()
     try {
-      await runTx(async (tx) => {
+      const returnMeta = await runTx(async (tx) => {
         const snap = await tx.get('orders', orderId)
         if (!snap.exists || !snap.data) {
           const err = new Error('Order not found.')
@@ -494,7 +517,19 @@ function createOrdersRouter(deps = {}) {
           returnRequestedAt: nowMarker,
           updatedAt: nowMarker,
         })
+        return {
+          notifyEmail: order.email || order.customerEmail || auth.email || '',
+          notifyName: order.name || order.customerName || '',
+        }
       })
+
+      if (returnMeta?.notifyEmail) {
+        const tpl = buildOrderStatusEmail(
+          { id: orderId, name: returnMeta.notifyName, returnReason: reason },
+          'return'
+        )
+        sendEmail({ to: returnMeta.notifyEmail, ...tpl }, { env }).catch(() => {})
+      }
 
       return res.json({ ok: true, status: 'Return Requested' })
     } catch (err) {
