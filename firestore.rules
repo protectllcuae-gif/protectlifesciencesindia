@@ -10,6 +10,7 @@ service cloud.firestore {
     //   Document ID: lowercase staff email address
     //   Fields:
     //     - email: string (required, 5..254 chars, must equal emailKey)
+    //     - uid: string (optional, 1..128 chars; Super Admin UID-pinning for internal accounts without email_verified)
     //     - name: string (optional, 0..150 chars)
     //     - designation: string (optional, 0..150 chars)
     //     - role: string (required, one of 'super_admin' | 'operations' | 'marketing' | 'support' | 'viewer')
@@ -17,7 +18,7 @@ service cloud.firestore {
     //     - updatedAt: string (<= 64 chars) | timestamp (optional)
     //     - createdAt: string (<= 64 chars) | timestamp (optional)
     //   Access:
-    //     - get: Super Admin or authenticated user whose email matches emailKey
+    //     - get: Super Admin, verified-email self (emailKey == authEmail()), or UID-pinned self (resource.data.uid == request.auth.uid)
     //     - list, create, update, delete: Super Admin only (strictly validated on create & update)
     //
     // Collection: orders/{orderId}
@@ -145,6 +146,12 @@ service cloud.firestore {
       return isAuthenticated() && request.auth.uid == userId;
     }
 
+    function hasRawAuthEmail() {
+      return isAuthenticated()
+        && 'email' in request.auth.token
+        && request.auth.token.email is string;
+    }
+
     function hasAuthEmail() {
       return isAuthenticated()
         && 'email' in request.auth.token
@@ -174,14 +181,28 @@ service cloud.firestore {
         && roleData.role is string;
     }
 
+    function isStaffIdentityVerified(roleData) {
+      return hasAuthEmail() || (
+        hasRawAuthEmail()
+        && 'uid' in roleData
+        && roleData.uid is string
+        && roleData.uid == request.auth.uid
+      );
+    }
+
     function isStaffRoleMatch(roleData, allowedRoles) {
       return isActiveStaffRole(roleData)
         && (roleData.role == 'super_admin' || roleData.role in allowedRoles);
     }
 
+    function isVerifiedStaffRoleMatch(roleData, allowedRoles) {
+      return isStaffIdentityVerified(roleData)
+        && isStaffRoleMatch(roleData, allowedRoles);
+    }
+
     function isStaffRoleAllowed(emailKey, allowedRoles) {
       return exists(/databases/$(database)/documents/staffRoles/$(emailKey))
-        && isStaffRoleMatch(
+        && isVerifiedStaffRoleMatch(
           get(/databases/$(database)/documents/staffRoles/$(emailKey)).data,
           allowedRoles
         );
@@ -189,7 +210,7 @@ service cloud.firestore {
 
     function hasStaffRole(allowedRoles) {
       return isBootstrapSuperAdmin() || (
-        hasAuthEmail() && isStaffRoleAllowed(authEmail(), allowedRoles)
+        hasRawAuthEmail() && isStaffRoleAllowed(authEmail(), allowedRoles)
       );
     }
 
@@ -248,6 +269,7 @@ service cloud.firestore {
       return data.keys().hasAll(['email', 'role', 'active'])
         && data.keys().hasOnly([
           'email',
+          'uid',
           'name',
           'designation',
           'role',
@@ -260,6 +282,7 @@ service cloud.firestore {
         && data.email.size() >= 5
         && data.email.size() <= 254
         && data.email == emailKey
+        && isValidOptionalString(data, 'uid', 1, 128)
         && isValidOptionalString(data, 'name', 0, 150)
         && isValidOptionalString(data, 'designation', 0, 150)
         && data.role in ['super_admin', 'operations', 'marketing', 'support', 'viewer']
@@ -730,9 +753,20 @@ service cloud.firestore {
     // Collection Rules
     // ===============================================================
 
-    // Staff RBAC registry: self-get by authenticated email allowed; list & all writes super_admin ONLY
+    // Staff RBAC registry: self-get by verified email or UID-pinned account allowed; list & all writes super_admin ONLY
     match /staffRoles/{emailKey} {
-      allow get: if isSuperAdmin() || (hasAuthEmail() && authEmail() == emailKey);
+      allow get: if isSuperAdmin() || (
+        hasRawAuthEmail()
+        && emailKey == authEmail()
+        && (
+          hasAuthEmail() || (
+            resource != null
+            && 'uid' in resource.data
+            && resource.data.uid is string
+            && resource.data.uid == request.auth.uid
+          )
+        )
+      );
       allow list: if isSuperAdmin();
       allow create, update: if isSuperAdmin() && isValidStaffRole(request.resource.data, emailKey);
       allow delete: if isSuperAdmin();

@@ -1,10 +1,14 @@
 rules_version = '2';
 service firebase.storage {
   match /b/{bucket}/o {
-    function hasAuthEmail() {
+    function hasRawAuthEmail() {
       return request.auth != null
         && 'email' in request.auth.token
-        && request.auth.token.email is string
+        && request.auth.token.email is string;
+    }
+
+    function hasAuthEmail() {
+      return hasRawAuthEmail()
         && request.auth.token.email_verified == true;
     }
 
@@ -25,9 +29,15 @@ service firebase.storage {
 
     function hasStaffRole(allowedRoles) {
       return isBootstrapSuperAdmin() || (
-        hasAuthEmail() &&
+        hasRawAuthEmail() &&
         firestore.exists(/databases/(default)/documents/staffRoles/$(authEmail())) &&
         firestore.get(/databases/(default)/documents/staffRoles/$(authEmail())).data.active != false &&
+        (
+          hasAuthEmail() || (
+            'uid' in firestore.get(/databases/(default)/documents/staffRoles/$(authEmail())).data &&
+            firestore.get(/databases/(default)/documents/staffRoles/$(authEmail())).data.uid == request.auth.uid
+          )
+        ) &&
         (
           firestore.get(/databases/(default)/documents/staffRoles/$(authEmail())).data.role == 'super_admin' ||
           firestore.get(/databases/(default)/documents/staffRoles/$(authEmail())).data.role in allowedRoles

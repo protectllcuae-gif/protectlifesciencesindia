@@ -91,7 +91,7 @@ async function lookupStaffRoleFromFirestore(email, uid, token, emailVerified = f
 
   const headers = { Accept: 'application/json', Authorization: `Bearer ${token}` }
 
-  if (email && emailVerified) {
+  if (email) {
     const controller = new AbortController()
     const timer = setTimeout(() => controller.abort(), 3500)
     try {
@@ -101,7 +101,9 @@ async function lookupStaffRoleFromFirestore(email, uid, token, emailVerified = f
         const docData = await res.json().catch(() => null)
         const active = docData?.fields?.active?.booleanValue !== false
         const role = String(docData?.fields?.role?.stringValue || '').trim().toLowerCase()
-        if (active && role) return role
+        const pinnedUid = String(docData?.fields?.uid?.stringValue || '').trim()
+        const identityVerified = Boolean(emailVerified || (pinnedUid && uid && pinnedUid === uid))
+        if (active && role && identityVerified) return role
       }
     } catch (err) {
       console.warn('staffRoles lookup failed:', err?.message || err)
