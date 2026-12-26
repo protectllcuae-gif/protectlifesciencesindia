@@ -367,6 +367,61 @@ export default function Checkout() {
     const attemptOrderId =
       extraFields?.paymentId || basePayload?.paymentId || payload.paymentId || codAttemptIdRef.current
 
+    // Authoritative server-side order creation + atomic stock deduction
+    let idToken = ''
+    try {
+      if (typeof currentUser?.getIdToken === 'function') {
+        idToken = await currentUser.getIdToken()
+      }
+    } catch {
+      idToken = ''
+    }
+
+    if (idToken) {
+      let serverRes = null
+      try {
+        serverRes = await fetch('/api/orders/create', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${idToken}`,
+          },
+          body: JSON.stringify({
+            ...payload,
+            orderDocId: attemptOrderId,
+          }),
+        })
+      } catch {
+        serverRes = null
+      }
+
+      if (serverRes) {
+        const serverData = await serverRes.json().catch(() => ({}))
+        if (serverRes.ok && serverData?.ok && serverData?.orderId) {
+          try {
+            localStorage.removeItem('pls_products_cache')
+          } catch {
+            // ignore
+          }
+          return serverData.orderId
+        }
+        if (serverRes.status === 409 && serverData?.code === 'INSUFFICIENT_STOCK') {
+          throw new CheckoutFlowError(
+            'INSUFFICIENT_STOCK',
+            serverData.error || 'Insufficient stock available.'
+          )
+        }
+        if (serverRes.status !== 503 || serverData?.code !== 'SERVER_ADMIN_UNCONFIGURED') {
+          if (serverRes.status >= 400 && serverRes.status < 500) {
+            throw new CheckoutFlowError(
+              serverData?.code || 'ORDER_VALIDATION_ERROR',
+              serverData?.error || 'Unable to verify order details.'
+            )
+          }
+        }
+      }
+    }
+
     try {
       const atomicResult = await createOrderAtomic(payload, {
         orderDocId: attemptOrderId,

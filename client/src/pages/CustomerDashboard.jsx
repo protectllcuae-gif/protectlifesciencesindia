@@ -161,8 +161,47 @@ export default function CustomerDashboard() {
     setFeedback(null)
 
     try {
+      let idToken = ''
+      try {
+        if (typeof currentUser?.getIdToken === 'function') {
+          idToken = await currentUser.getIdToken()
+        }
+      } catch {
+        idToken = ''
+      }
+
       if (activeAction.type === 'cancel') {
-        const res = await submitCustomerOrderCancellation(order, combinedReason, products)
+        let res = null
+        if (idToken) {
+          try {
+            const apiRes = await fetch(`/api/orders/${encodeURIComponent(order.id)}/cancel`, {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+                Authorization: `Bearer ${idToken}`,
+              },
+              body: JSON.stringify({ reason: combinedReason }),
+            })
+            const apiData = await apiRes.json().catch(() => ({}))
+            if (apiRes.ok && apiData?.ok) {
+              res = apiData
+              try {
+                localStorage.removeItem('pls_products_cache')
+              } catch {
+                // ignore
+              }
+            } else if (apiRes.status !== 503 || apiData?.code !== 'SERVER_ADMIN_UNCONFIGURED') {
+              throw new Error(apiData?.error || 'Unable to cancel order.')
+            }
+          } catch (apiErr) {
+            if (apiErr?.message && !String(apiErr.message).includes('Failed to fetch')) {
+              throw apiErr
+            }
+          }
+        }
+        if (!res) {
+          res = await submitCustomerOrderCancellation(order, combinedReason, products)
+        }
         trackOrderCancelled({
           orderId: order.id,
           total: order.total || 0,
@@ -171,12 +210,7 @@ export default function CustomerDashboard() {
         })
         if (order.bigshipOrderId) {
           const cancelHeaders = { 'Content-Type': 'application/json' }
-          try {
-            const token = await currentUser?.getIdToken?.()
-            if (token) cancelHeaders.Authorization = `Bearer ${token}`
-          } catch {
-            // ignore
-          }
+          if (idToken) cancelHeaders.Authorization = `Bearer ${idToken}`
           fetch('/api/bigship/orders/cancel', {
             method: 'POST',
             headers: cancelHeaders,
@@ -197,7 +231,32 @@ export default function CustomerDashboard() {
         setFeedback({ type: 'success', text: cancelText })
         showToast(cancelText, 'info')
       } else {
-        await submitCustomerReturnRequest(order, combinedReason)
+        let handledByServer = false
+        if (idToken) {
+          try {
+            const apiRes = await fetch(`/api/orders/${encodeURIComponent(order.id)}/return`, {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+                Authorization: `Bearer ${idToken}`,
+              },
+              body: JSON.stringify({ reason: combinedReason }),
+            })
+            const apiData = await apiRes.json().catch(() => ({}))
+            if (apiRes.ok && apiData?.ok) {
+              handledByServer = true
+            } else if (apiRes.status !== 503 || apiData?.code !== 'SERVER_ADMIN_UNCONFIGURED') {
+              throw new Error(apiData?.error || 'Unable to submit return request.')
+            }
+          } catch (apiErr) {
+            if (apiErr?.message && !String(apiErr.message).includes('Failed to fetch')) {
+              throw apiErr
+            }
+          }
+        }
+        if (!handledByServer) {
+          await submitCustomerReturnRequest(order, combinedReason)
+        }
         setOrders((prev) =>
           prev.map((o) =>
             o.id === order.id
