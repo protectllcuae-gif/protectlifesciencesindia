@@ -1,5 +1,24 @@
 import React, { useEffect, useState } from 'react'
-import { Download, ChevronDown, ChevronUp, Trash2, Truck, Printer, FileText, X, RotateCcw, PackageCheck, RefreshCw, ExternalLink, CheckCircle2, Copy, Check, Loader2, AlertCircle, MessageCircle } from 'lucide-react'
+import {
+  Download,
+  ChevronDown,
+  ChevronUp,
+  Trash2,
+  Truck,
+  Printer,
+  X,
+  RotateCcw,
+  PackageCheck,
+  RefreshCw,
+  ExternalLink,
+  CheckCircle2,
+  Copy,
+  Check,
+  Loader2,
+  AlertCircle,
+  MessageCircle,
+  MapPin,
+} from 'lucide-react'
 import { doc, updateDoc, deleteDoc } from 'firebase/firestore'
 import { auth, db } from '../../firebase'
 import { useProducts } from '../../context/ProductContext'
@@ -17,6 +36,7 @@ const sanitizeCsvCell = (val) => {
 }
 
 const STATUS_OPTIONS = ORDER_STATUS_OPTIONS
+const PRIMARY_FILTERS = new Set(['All', 'Pending', 'Shipped', 'Delivered'])
 
 const STATUS_BADGE_CLASS = {
   Pending: 'admin-badge--yellow',
@@ -50,75 +70,33 @@ export default function OrdersManager({ orders, loading, onRefresh, permissions 
   const canManageOrders = permissions?.canManageOrders !== false
   const canSendNotifications = permissions?.canSendNotifications !== false
   const { products: catalogProducts } = useProducts()
+
   const [filter, setFilter] = useState('All')
   const [expandedId, setExpandedId] = useState(null)
-  const [trackingMap, setTrackingMap] = useState({})
-  const [notesMap, setNotesMap] = useState({})
   const [savingId, setSavingId] = useState(null)
   const [printOrders, setPrintOrders] = useState(null)
   const [pdfDownloading, setPdfDownloading] = useState(false)
   const [deletingAll, setDeletingAll] = useState(false)
-  const [actionError, setActionError] = useState('')
+  const [globalError, setGlobalError] = useState('')
   const [bigshipStatus, setBigshipStatus] = useState(null)
-  const [bigshipRatesMap, setBigshipRatesMap] = useState({})
-  const [bigshipSelectedCourier, setBigshipSelectedCourier] = useState({})
+  const [bigshipRefreshing, setBigshipRefreshing] = useState(false)
   const [bigshipTrackMap, setBigshipTrackMap] = useState({})
   const [bigshipBusyId, setBigshipBusyId] = useState(null)
   const [bigshipBusyStep, setBigshipBusyStep] = useState('')
-  const [bigshipNotice, setBigshipNotice] = useState('')
   const [orderFeedbackMap, setOrderFeedbackMap] = useState({})
   const [copiedAwbId, setCopiedAwbId] = useState(null)
   const [waNotifyingId, setWaNotifyingId] = useState(null)
 
-  const handleSendShippedWhatsApp = async (ord) => {
-    setWaNotifyingId(ord.id)
-    setActionError('')
-    try {
-      const headers = await getAdminAuthHeaders()
-      const res = await fetch('/api/whatsapp/notify/order-event', {
-        method: 'POST',
-        headers,
-        body: JSON.stringify({
-          eventType: 'order_shipped',
-          order: { id: ord.id, ...ord },
-        }),
-      })
-      const data = await res.json().catch(() => ({}))
-      if (!res.ok || !data.ok) {
-        throw new Error(data.error || 'Could not send WhatsApp shipping alert.')
-      }
-      if (data.skipped) {
-        setOrderFeedback(ord.id, 'error', 'Skipped — customer opted out of WhatsApp updates.')
-      } else if (data.sent) {
-        setOrderFeedback(ord.id, 'success', `Polite WhatsApp shipping alert sent to ${ord.phone || ord.customerPhone}.`)
-      } else {
-        setOrderFeedback(ord.id, 'success', 'WhatsApp alert previewed (Cloud API token not configured in this environment).')
-      }
-    } catch (err) {
-      setOrderFeedback(ord.id, 'error', err?.message || 'WhatsApp shipping alert failed.')
-    } finally {
-      setWaNotifyingId(null)
-    }
-  }
-
-  const handleCopyAwb = async (ordId, awb) => {
-    if (!awb) return
-    try {
-      await navigator.clipboard?.writeText?.(String(awb))
-      setCopiedAwbId(ordId)
-      setTimeout(() => setCopiedAwbId((prev) => (prev === ordId ? null : prev)), 2000)
-    } catch {
-      // ignore clipboard errors on restricted contexts
-    }
-  }
-
   const setOrderFeedback = (orderId, type, text) => {
     setOrderFeedbackMap((prev) => ({ ...prev, [orderId]: { type, text } }))
-    if (type === 'error') {
-      setActionError(text)
-    } else {
-      setBigshipNotice(text)
-    }
+  }
+
+  const clearOrderFeedback = (orderId) => {
+    setOrderFeedbackMap((prev) => {
+      const next = { ...prev }
+      delete next[orderId]
+      return next
+    })
   }
 
   const getAdminAuthHeaders = async () => {
@@ -133,6 +111,7 @@ export default function OrdersManager({ orders, loading, onRefresh, permissions 
   }
 
   const fetchBigshipStatus = async () => {
+    setBigshipRefreshing(true)
     try {
       const headers = await getAdminAuthHeaders()
       const res = await fetch('/api/bigship/status?live=1', { headers })
@@ -142,6 +121,8 @@ export default function OrdersManager({ orders, loading, onRefresh, permissions 
       }
     } catch {
       // ignore transient network check on load
+    } finally {
+      setBigshipRefreshing(false)
     }
   }
 
@@ -150,38 +131,48 @@ export default function OrdersManager({ orders, loading, onRefresh, permissions 
     fetchBigshipStatus()
   }, [canShipBigship])
 
+  useEffect(() => {
+    if (!printOrders || printOrders.length === 0) return
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') setPrintOrders(null)
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [printOrders])
+
+  const handleCopyAwb = async (ordId, awb) => {
+    if (!awb) return
+    try {
+      await navigator.clipboard?.writeText?.(String(awb))
+      setCopiedAwbId(ordId)
+      setTimeout(() => setCopiedAwbId((prev) => (prev === ordId ? null : prev)), 2000)
+    } catch {
+      // ignore clipboard errors on restricted contexts
+    }
+  }
+
   const handleBigshipAutoShip = async (ord) => {
     setBigshipBusyId(ord.id)
-    setBigshipBusyStep('Creating order in Bigship, selecting best courier & assigning AWB...')
-    setActionError('')
-    setBigshipNotice('')
-    setOrderFeedbackMap((prev) => ({ ...prev, [ord.id]: null }))
+    setBigshipBusyStep('Booking shipment & generating AWB via Bigship...')
+    clearOrderFeedback(ord.id)
     try {
       const headers = await getAdminAuthHeaders()
       const res = await fetch('/api/bigship/orders/ship', {
         method: 'POST',
         headers,
-        body: JSON.stringify({
-          order: { id: ord.id, ...ord },
-          courierId: bigshipSelectedCourier[ord.id] || null,
-        }),
+        body: JSON.stringify({ order: { id: ord.id, ...ord } }),
       })
       const data = await res.json().catch(() => ({}))
       if (!res.ok || !data.ok) {
-        // If Draft succeeded but Manifest failed on courier, preserve draft & show courier selector inline
         if (data.customGlobalOrderId) {
           await updateDoc(doc(db, 'orders', ord.id), {
             bigshipOrderId: data.customGlobalOrderId,
             bigshipCancelledAt: null,
             updatedAt: new Date().toISOString(),
           }).catch(() => {})
-          if (Array.isArray(data.rates) && data.rates.length > 0) {
-            setBigshipRatesMap((prev) => ({ ...prev, [ord.id]: data.rates }))
-            setBigshipSelectedCourier((prev) => ({ ...prev, [ord.id]: String(data.rates[0].courierId) }))
-          }
           if (onRefresh) await onRefresh()
         }
-        throw new Error(data.error || `Failed to book shipment with Bigship (HTTP ${res.status}).`)
+        throw new Error(data.error || `Bigship booking failed (HTTP ${res.status}).`)
       }
       await updateAdminOrderWithInventory(
         ord,
@@ -192,7 +183,7 @@ export default function OrdersManager({ orders, loading, onRefresh, permissions 
           bigshipFreight: data.freightTotal || 0,
           bigshipCourierId: data.courierId || '',
           bigshipCancelledAt: null,
-          courierPartner: data.courierName || 'Bigship',
+          courierPartner: 'Bigship',
           trackingNumber: data.awbAssigned || data.customGlobalOrderId,
           deliveryStatus: 'pickup_scheduled',
         },
@@ -201,96 +192,11 @@ export default function OrdersManager({ orders, loading, onRefresh, permissions 
       setOrderFeedback(
         ord.id,
         'success',
-        `Shipment booked successfully! Courier: ${data.courierName} • AWB: ${data.awbAssigned || data.customGlobalOrderId} • Bigship ID: ${data.customGlobalOrderId}`
+        `Booked via Bigship • AWB: ${data.awbAssigned || data.customGlobalOrderId}`
       )
       if (onRefresh) await onRefresh()
     } catch (err) {
-      setOrderFeedback(ord.id, 'error', err?.message || 'Bigship shipment booking failed.')
-    } finally {
-      setBigshipBusyId(null)
-      setBigshipBusyStep('')
-    }
-  }
-
-  const handleBigshipCreateAndQuote = async (ord) => {
-    setBigshipBusyId(ord.id)
-    setBigshipBusyStep('Creating Bigship draft & fetching live courier rates...')
-    setActionError('')
-    setBigshipNotice('')
-    setOrderFeedbackMap((prev) => ({ ...prev, [ord.id]: null }))
-    try {
-      const headers = await getAdminAuthHeaders()
-      const res = await fetch('/api/bigship/orders/create', {
-        method: 'POST',
-        headers,
-        body: JSON.stringify({ order: { id: ord.id, ...ord } }),
-      })
-      const data = await res.json().catch(() => ({}))
-      if (!res.ok || !data.ok) {
-        throw new Error(data.error || `Failed to create draft order in Bigship (HTTP ${res.status}).`)
-      }
-      await updateDoc(doc(db, 'orders', ord.id), {
-        bigshipOrderId: data.customGlobalOrderId,
-        bigshipCancelledAt: null,
-        updatedAt: new Date().toISOString(),
-      })
-      const rates = Array.isArray(data.rates) ? data.rates : []
-      setBigshipRatesMap((prev) => ({ ...prev, [ord.id]: rates }))
-      if (rates[0]?.courierId) {
-        setBigshipSelectedCourier((prev) => ({ ...prev, [ord.id]: String(rates[0].courierId) }))
-      }
-      setOrderFeedback(
-        ord.id,
-        'success',
-        `Draft created in Bigship (${data.customGlobalOrderId}) • ${rates.length} couriers available. Select one below and tap Assign AWB Now.`
-      )
-      if (onRefresh) await onRefresh()
-    } catch (err) {
-      setOrderFeedback(ord.id, 'error', err?.message || 'Bigship quote failed.')
-    } finally {
-      setBigshipBusyId(null)
-      setBigshipBusyStep('')
-    }
-  }
-
-  const handleBigshipManifestDraft = async (ord) => {
-    const cid = bigshipSelectedCourier[ord.id]
-    const bId = ord.bigshipOrderId
-    if (!bId || !cid) return
-    setBigshipBusyId(ord.id)
-    setBigshipBusyStep('Assigning AWB with selected courier...')
-    setActionError('')
-    setOrderFeedbackMap((prev) => ({ ...prev, [ord.id]: null }))
-    try {
-      const headers = await getAdminAuthHeaders()
-      const res = await fetch('/api/bigship/orders/manifest', {
-        method: 'POST',
-        headers,
-        body: JSON.stringify({ customGlobalOrderId: bId, courierId: cid }),
-      })
-      const data = await res.json().catch(() => ({}))
-      if (!res.ok || !data.ok) {
-        throw new Error(data.error || `Failed to assign AWB via Bigship (HTTP ${res.status}).`)
-      }
-      const chosen = (bigshipRatesMap[ord.id] || []).find((r) => String(r.courierId) === String(cid))
-      await updateAdminOrderWithInventory(
-        ord,
-        'Shipped',
-        {
-          bigshipOrderId: bId,
-          bigshipReferenceNumber: data.referenceNumber || '',
-          bigshipCourierId: String(cid),
-          bigshipCancelledAt: null,
-          courierPartner: chosen?.courierName || 'Bigship',
-          bigshipFreight: Number(chosen?.total ?? chosen?.total_freight ?? 0),
-          trackingNumber: data.awbAssigned || bId,
-        },
-        catalogProducts
-      )
-      setOrderFeedback(ord.id, 'success', `AWB assigned successfully (${chosen?.courierName || 'Bigship'}): ${data.awbAssigned || bId}`)
-      if (onRefresh) await onRefresh()
-    } catch (err) {
-      setOrderFeedback(ord.id, 'error', err?.message || 'Manifest failed.')
+      setOrderFeedback(ord.id, 'error', err?.message || 'Bigship booking failed.')
     } finally {
       setBigshipBusyId(null)
       setBigshipBusyStep('')
@@ -299,9 +205,8 @@ export default function OrdersManager({ orders, loading, onRefresh, permissions 
 
   const handleBigshipTrack = async (ord) => {
     setBigshipBusyId(ord.id)
-    setBigshipBusyStep('Fetching live courier tracking from Bigship...')
-    setActionError('')
-    setOrderFeedbackMap((prev) => ({ ...prev, [ord.id]: null }))
+    setBigshipBusyStep('Fetching live Bigship tracking...')
+    clearOrderFeedback(ord.id)
     try {
       const headers = await getAdminAuthHeaders()
       const qs = new URLSearchParams()
@@ -325,8 +230,8 @@ export default function OrdersManager({ orders, loading, onRefresh, permissions 
   const handleBigshipDocument = async (ord, documentType = 'label') => {
     if (!ord.bigshipOrderId) return
     setBigshipBusyId(ord.id)
-    setBigshipBusyStep('Generating official Bigship Label PDF...')
-    setActionError('')
+    setBigshipBusyStep('Opening Bigship Label PDF...')
+    clearOrderFeedback(ord.id)
     try {
       const headers = await getAdminAuthHeaders()
       const res = await fetch(
@@ -335,7 +240,7 @@ export default function OrdersManager({ orders, loading, onRefresh, permissions 
       )
       const data = await res.json().catch(() => ({}))
       if (!res.ok || !data.ok || !data.url) {
-        throw new Error(data.error || `Bigship ${documentType} document not ready yet.`)
+        throw new Error(data.error || 'Bigship Label PDF is not ready yet.')
       }
       if (typeof data.url === 'string' && /^https:\/\//i.test(data.url)) {
         window.open(data.url, '_blank', 'noopener,noreferrer')
@@ -344,7 +249,7 @@ export default function OrdersManager({ orders, loading, onRefresh, permissions 
         throw new Error('Invalid Bigship document URL received.')
       }
     } catch (err) {
-      setOrderFeedback(ord.id, 'error', err?.message || 'Failed to download Bigship document.')
+      setOrderFeedback(ord.id, 'error', err?.message || 'Failed to open Bigship label.')
     } finally {
       setBigshipBusyId(null)
       setBigshipBusyStep('')
@@ -353,10 +258,10 @@ export default function OrdersManager({ orders, loading, onRefresh, permissions 
 
   const handleBigshipCancel = async (ord) => {
     if (!ord.bigshipOrderId) return
-    if (!window.confirm(`Cancel Bigship shipment ${ord.bigshipOrderId}? (Only allowed before Rider-Assigned status)`)) return
+    if (!window.confirm(`Cancel Bigship shipment ${ord.bigshipOrderId}?`)) return
     setBigshipBusyId(ord.id)
-    setBigshipBusyStep('Sending cancellation request to Bigship...')
-    setActionError('')
+    setBigshipBusyStep('Cancelling Bigship shipment...')
+    clearOrderFeedback(ord.id)
     try {
       const headers = await getAdminAuthHeaders()
       const res = await fetch('/api/bigship/orders/cancel', {
@@ -366,13 +271,13 @@ export default function OrdersManager({ orders, loading, onRefresh, permissions 
       })
       const data = await res.json().catch(() => ({}))
       if (!res.ok || !data.ok) {
-        throw new Error(data.error || 'Could not cancel Bigship order.')
+        throw new Error(data.error || 'Could not cancel Bigship shipment.')
       }
       await updateDoc(doc(db, 'orders', ord.id), {
         bigshipCancelledAt: new Date().toISOString(),
         updatedAt: new Date().toISOString(),
       })
-      setOrderFeedback(ord.id, 'success', `Cancelled Bigship shipment ${ord.bigshipOrderId} successfully.`)
+      setOrderFeedback(ord.id, 'success', `Bigship shipment ${ord.bigshipOrderId} cancelled.`)
       if (onRefresh) await onRefresh()
     } catch (err) {
       setOrderFeedback(ord.id, 'error', err?.message || 'Bigship cancellation failed.')
@@ -382,14 +287,36 @@ export default function OrdersManager({ orders, loading, onRefresh, permissions 
     }
   }
 
-  useEffect(() => {
-    if (!printOrders || printOrders.length === 0) return
-    const onKeyDown = (e) => {
-      if (e.key === 'Escape') setPrintOrders(null)
+  const handleSendShippedWhatsApp = async (ord) => {
+    setWaNotifyingId(ord.id)
+    clearOrderFeedback(ord.id)
+    try {
+      const headers = await getAdminAuthHeaders()
+      const res = await fetch('/api/whatsapp/notify/order-event', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          eventType: 'order_shipped',
+          order: { id: ord.id, ...ord, courierPartner: 'Bigship' },
+        }),
+      })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok || !data.ok) {
+        throw new Error(data.error || 'Could not send WhatsApp alert.')
+      }
+      if (data.skipped) {
+        setOrderFeedback(ord.id, 'error', 'Customer opted out of WhatsApp alerts.')
+      } else if (data.sent) {
+        setOrderFeedback(ord.id, 'success', `WhatsApp shipping alert sent to ${ord.phone || ord.customerPhone}.`)
+      } else {
+        setOrderFeedback(ord.id, 'success', 'WhatsApp alert previewed (Cloud API token not configured).')
+      }
+    } catch (err) {
+      setOrderFeedback(ord.id, 'error', err?.message || 'WhatsApp alert failed.')
+    } finally {
+      setWaNotifyingId(null)
     }
-    window.addEventListener('keydown', onKeyDown)
-    return () => window.removeEventListener('keydown', onKeyDown)
-  }, [printOrders])
+  }
 
   const normalizeStatus = (s) => (s ? String(s).toLowerCase() : 'pending')
 
@@ -398,9 +325,14 @@ export default function OrdersManager({ orders, loading, onRefresh, permissions 
     return normalizeStatus(o.status) === filter.toLowerCase()
   })
 
+  const visibleFilterOptions = STATUS_OPTIONS.filter((status) => {
+    if (PRIMARY_FILTERS.has(status) || filter === status) return true
+    return orders.some((o) => normalizeStatus(o.status) === status.toLowerCase())
+  })
+
   const handleStatusChange = async (ord, newStatus, extraFields = {}) => {
     setSavingId(ord.id)
-    setActionError('')
+    clearOrderFeedback(ord.id)
     try {
       const normalized = String(newStatus || '').toLowerCase()
       const isCod = /cod|whatsapp/i.test(String(ord.paymentMethod || '')) || ord.paymentStatus === 'cod_pending'
@@ -423,7 +355,6 @@ export default function OrdersManager({ orders, loading, onRefresh, permissions 
           lifecycleFields.paymentStatus = 'cod_not_collected'
           lifecycleFields.codRemittanceStatus = 'not_collected_cancelled_rto'
         } else {
-          // Never mark prepaid order refunded until actual HDFC/Razorpay gateway refund completes
           lifecycleFields.refundStatus = 'refund_pending'
           lifecycleFields.refundPendingAt = new Date().toISOString()
         }
@@ -437,33 +368,10 @@ export default function OrdersManager({ orders, loading, onRefresh, permissions 
       } else if (normalized === 'returned') {
         trackRefund({ orderId: ord.id, total: ord.total || 0, items: ord.items || [] })
       }
+      setOrderFeedback(ord.id, 'success', `Order status updated to ${newStatus}.`)
       if (onRefresh) await onRefresh()
     } catch (err) {
-      setActionError(err?.message || 'Failed to update order status.')
-    } finally {
-      setSavingId(null)
-    }
-  }
-
-  const handleSaveTracking = async (ord) => {
-    const orderId = ord.id
-    const tn = (trackingMap[orderId] ?? ord.trackingNumber ?? '').trim()
-    const courierPartner = (ord.courierPartner || 'Bigship').trim()
-    const dispatchNotes = (notesMap[orderId] ?? ord.dispatchNotes ?? '').trim()
-    if (!tn && !dispatchNotes) return
-    setSavingId(orderId)
-    setActionError('')
-    try {
-      await updateDoc(doc(db, 'orders', orderId), {
-        trackingNumber: tn,
-        courierPartner: courierPartner || 'Bigship',
-        dispatchNotes,
-        updatedAt: new Date().toISOString(),
-      })
-      setOrderFeedback(orderId, 'success', 'Order shipping notes / AWB saved.')
-      if (onRefresh) await onRefresh()
-    } catch (err) {
-      setOrderFeedback(orderId, 'error', err?.message || 'Failed to save shipping details.')
+      setOrderFeedback(ord.id, 'error', err?.message || 'Failed to update order status.')
     } finally {
       setSavingId(null)
     }
@@ -471,12 +379,12 @@ export default function OrdersManager({ orders, loading, onRefresh, permissions 
 
   const handleDeleteOrder = async (orderId) => {
     if (!window.confirm('Delete this order permanently?')) return
-    setActionError('')
+    setGlobalError('')
     try {
       await deleteDoc(doc(db, 'orders', orderId))
       if (onRefresh) await onRefresh()
     } catch (err) {
-      setActionError(err?.message || 'Failed to delete order.')
+      setGlobalError(err?.message || 'Failed to delete order.')
     }
   }
 
@@ -486,7 +394,7 @@ export default function OrdersManager({ orders, loading, onRefresh, permissions 
     const label = filter === 'All' ? `all ${targets.length} order(s)` : `${targets.length} "${filter}" order(s)`
     if (!window.confirm(`Permanently delete ${label}? This cannot be undone.`)) return
     setDeletingAll(true)
-    setActionError('')
+    setGlobalError('')
     try {
       for (let i = 0; i < targets.length; i += 20) {
         const chunk = targets.slice(i, i + 20)
@@ -495,41 +403,33 @@ export default function OrdersManager({ orders, loading, onRefresh, permissions 
       setExpandedId(null)
       if (onRefresh) await onRefresh()
     } catch (err) {
-      setActionError(err?.message || 'Failed to delete orders.')
+      setGlobalError(err?.message || 'Failed to delete orders.')
     } finally {
       setDeletingAll(false)
     }
-  }
-
-  const buildOverridesById = () => {
-    const map = {}
-    for (const o of orders) {
-      map[o.id] = {
-        courierPartner: o.courierPartner || 'Bigship',
-        trackingNumber: trackingMap[o.id] ?? o.trackingNumber,
-        dispatchNotes: notesMap[o.id] ?? o.dispatchNotes,
-      }
-    }
-    return map
   }
 
   const handleDownloadDeliveryPdf = async (targetOrders) => {
     if (!targetOrders || targetOrders.length === 0 || pdfDownloading) return
     setPdfDownloading(true)
     try {
-      const pdfBlob = await generateDeliverySheetsPdf(targetOrders, buildOverridesById())
+      const overrides = {}
+      for (const o of targetOrders) {
+        overrides[o.id] = { courierPartner: 'Bigship', trackingNumber: o.trackingNumber }
+      }
+      const pdfBlob = await generateDeliverySheetsPdf(targetOrders, overrides)
       const url = URL.createObjectURL(pdfBlob)
       const a = document.createElement('a')
       const slug =
         targetOrders.length === 1
           ? `delivery_sheet_${targetOrders[0].id.slice(-8).toUpperCase()}.pdf`
-          : `dispatch_delivery_sheets_${new Date().toISOString().slice(0, 10)}.pdf`
+          : `bigship_delivery_sheets_${new Date().toISOString().slice(0, 10)}.pdf`
       a.href = url
       a.download = slug
       a.click()
       URL.revokeObjectURL(url)
     } catch (err) {
-      setActionError(err?.message || 'Failed to generate delivery sheet PDF.')
+      setGlobalError(err?.message || 'Failed to generate delivery sheet PDF.')
     } finally {
       setPdfDownloading(false)
     }
@@ -537,7 +437,7 @@ export default function OrdersManager({ orders, loading, onRefresh, permissions 
 
   const exportCSV = () => {
     const rows = [
-      ['Order ID', 'Customer', 'Email', 'Phone', 'Shipping Address', 'Pincode', 'Items', 'Total', 'Payment Method', 'Payment ID', 'Status', 'Courier Partner', 'Tracking', 'Notes', 'Date'],
+      ['Order ID', 'Customer', 'Email', 'Phone', 'Shipping Address', 'Pincode', 'Items', 'Total', 'Payment Method', 'Payment ID', 'Status', 'Logistics', 'Bigship AWB', 'Date'],
       ...filtered.map((o) => {
         const dt = o.createdAt?.toDate
           ? o.createdAt.toDate()
@@ -556,12 +456,11 @@ export default function OrdersManager({ orders, loading, onRefresh, permissions 
           sanitizeCsvCell(o.pincode || ''),
           sanitizeCsvCell((o.items || []).map((i) => `${i.name} x${i.quantity}`).join(' | ')),
           Number(o.total || o.totalAmount || 0),
-          sanitizeCsvCell(o.paymentMethod || 'WhatsApp / COD'),
+          sanitizeCsvCell(o.paymentMethod || 'COD'),
           sanitizeCsvCell(o.paymentId || ''),
           sanitizeCsvCell(o.status || 'Pending'),
-          sanitizeCsvCell(o.courierPartner || ''),
+          sanitizeCsvCell('Bigship'),
           sanitizeCsvCell(o.trackingNumber || o.trackingId || ''),
-          sanitizeCsvCell(o.dispatchNotes || ''),
           sanitizeCsvCell(dateLabel),
         ]
       }),
@@ -571,30 +470,61 @@ export default function OrdersManager({ orders, loading, onRefresh, permissions 
     const url = URL.createObjectURL(blob)
     const a = document.createElement('a')
     a.href = url
-    a.download = 'protect_life_sciences_orders.csv'
+    a.download = 'protect_gummies_orders.csv'
     a.click()
     URL.revokeObjectURL(url)
   }
 
-  const overridesById = buildOverridesById()
-
   return (
-    <div className="admin-panel">
-      {actionError && (
-        <div role="alert" style={{ background: 'rgba(220,38,38,0.14)', border: '1px solid rgba(220,38,38,0.35)', color: '#fca5a5', padding: '12px 16px', borderRadius: '10px', marginBottom: '16px', fontSize: '13px' }}>
-          {actionError}
+    <div className="admin-panel" style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+      {globalError && (
+        <div
+          role="alert"
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: '10px',
+            background: 'rgba(220,38,38,0.14)',
+            border: '1px solid rgba(220,38,38,0.35)',
+            color: '#fca5a5',
+            padding: '10px 14px',
+            borderRadius: '10px',
+            fontSize: '12.5px',
+          }}
+        >
+          <span>{globalError}</span>
+          <button
+            type="button"
+            onClick={() => setGlobalError('')}
+            aria-label="Dismiss error"
+            style={{ background: 'none', border: 'none', color: '#fca5a5', cursor: 'pointer', padding: '2px' }}
+          >
+            <X size={14} />
+          </button>
         </div>
       )}
-      {bigshipNotice && (
-        <div role="status" style={{ background: 'rgba(16,185,129,0.14)', border: '1px solid rgba(16,185,129,0.35)', color: '#a7f3d0', padding: '11px 16px', borderRadius: '10px', marginBottom: '16px', fontSize: '13px' }}>
-          {bigshipNotice}
-        </div>
-      )}
+
+      {/* Compact Single-Line Bigship Logistics Strip */}
       {bigshipStatus && (
-        <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: '10px', background: 'rgba(15, 45, 34, 0.85)', border: '1px solid rgba(201,168,76,0.28)', borderRadius: '10px', padding: '10px 14px', marginBottom: '16px', fontSize: '12.5px', color: '#e2ede8' }}>
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: '10px',
+            flexWrap: 'wrap',
+            background: 'rgba(9, 40, 29, 0.85)',
+            border: '1px solid rgba(16, 185, 129, 0.25)',
+            borderRadius: '12px',
+            padding: '10px 14px',
+            fontSize: '12.5px',
+            color: '#d9eae1',
+          }}
+        >
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-            <PackageCheck size={16} color="#e8c872" />
-            <strong>Bigship Direct Logistics:</strong>
+            <PackageCheck size={15} color="#e8c872" />
+            <strong style={{ color: '#fff' }}>Bigship</strong>
             {bigshipStatus.mode && (
               <span
                 style={{
@@ -604,9 +534,9 @@ export default function OrdersManager({ orders, loading, onRefresh, permissions 
                   textTransform: 'uppercase',
                   padding: '2px 7px',
                   borderRadius: '999px',
-                  background: bigshipStatus.mode === 'sandbox' ? 'rgba(245, 158, 11, 0.2)' : 'rgba(16, 185, 129, 0.2)',
+                  background: bigshipStatus.mode === 'sandbox' ? 'rgba(245, 158, 11, 0.18)' : 'rgba(16, 185, 129, 0.2)',
                   color: bigshipStatus.mode === 'sandbox' ? '#fde68a' : '#86efac',
-                  border: bigshipStatus.mode === 'sandbox' ? '1px solid rgba(245, 158, 11, 0.45)' : '1px solid rgba(16, 185, 129, 0.45)',
+                  border: bigshipStatus.mode === 'sandbox' ? '1px solid rgba(245, 158, 11, 0.4)' : '1px solid rgba(16, 185, 129, 0.4)',
                 }}
               >
                 {bigshipStatus.mode}
@@ -614,26 +544,53 @@ export default function OrdersManager({ orders, loading, onRefresh, permissions 
             )}
             {bigshipStatus.connected ? (
               <span style={{ color: '#86efac' }}>
-                Connected &bull; Wallet: {bigshipStatus.walletCurrency}{bigshipStatus.walletBalance ?? '0'} &bull; Pickup PIN: {bigshipStatus.sourcePincode}
+                Wallet {bigshipStatus.walletCurrency}{bigshipStatus.walletBalance ?? '0'} &bull; Pickup {bigshipStatus.sourcePincode}
               </span>
             ) : bigshipStatus.configured ? (
-              <span style={{ color: '#fca5a5' }}>
-                {bigshipStatus.connectionError || 'Check Bigship API / KYC'}
-              </span>
+              <span style={{ color: '#fca5a5' }}>{bigshipStatus.connectionError || 'Connection issue'}</span>
             ) : (
-              <span style={{ color: '#fde68a' }}>
-                Access Key saved &mdash; add <code>BIGSHIP_PASSWORD</code> in <code>.env</code> to enable 1-click AWB &amp; live tracking
-              </span>
+              <span style={{ color: '#fde68a' }}>Not configured</span>
             )}
           </div>
-          <button type="button" onClick={fetchBigshipStatus} className="admin-btn admin-btn--ghost admin-btn--sm">
-            <RefreshCw size={12} /> Refresh Bigship
-          </button>
+
+          <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+            <button
+              type="button"
+              onClick={fetchBigshipStatus}
+              disabled={bigshipRefreshing}
+              className="admin-btn admin-btn--ghost admin-btn--sm"
+              title="Refresh Bigship status"
+            >
+              <RefreshCw size={12} style={bigshipRefreshing ? { animation: 'spin 1s linear infinite' } : undefined} />
+              <span>Sync</span>
+            </button>
+          </div>
         </div>
       )}
-      <div className="admin-orders-toolbar" style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: '12px', marginBottom: '20px' }}>
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
-          {STATUS_OPTIONS.map((status) => {
+
+      {/* Minimal Single-Row Status Filter Pills + Actions */}
+      <div
+        className="admin-orders-toolbar"
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: '10px',
+          flexWrap: 'wrap',
+        }}
+      >
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: '6px',
+            overflowX: 'auto',
+            paddingBottom: '2px',
+            WebkitOverflowScrolling: 'touch',
+            flex: '1 1 auto',
+          }}
+        >
+          {visibleFilterOptions.map((status) => {
             const count =
               status === 'All'
                 ? orders.length
@@ -645,6 +602,7 @@ export default function OrdersManager({ orders, loading, onRefresh, permissions 
                 type="button"
                 onClick={() => setFilter(status)}
                 className={`admin-btn ${active ? 'admin-btn--gold' : 'admin-btn--ghost'} admin-btn--sm`}
+                style={{ flexShrink: 0, whiteSpace: 'nowrap' }}
               >
                 {status} ({count})
               </button>
@@ -652,18 +610,9 @@ export default function OrdersManager({ orders, loading, onRefresh, permissions 
           })}
         </div>
 
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
-          {filtered.length > 0 && (
-            <button
-              type="button"
-              onClick={() => setPrintOrders(filtered)}
-              className="admin-btn admin-btn--ghost admin-btn--sm"
-            >
-              <Printer size={14} /> Delivery Sheets ({filtered.length})
-            </button>
-          )}
-          <button type="button" onClick={exportCSV} className="admin-btn admin-btn--gold admin-btn--sm">
-            <Download size={14} /> Export Ledger CSV
+        <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexShrink: 0 }}>
+          <button type="button" onClick={exportCSV} className="admin-btn admin-btn--ghost admin-btn--sm">
+            <Download size={12} /> CSV
           </button>
           {canDelete && filtered.length > 0 && (
             <button
@@ -672,36 +621,34 @@ export default function OrdersManager({ orders, loading, onRefresh, permissions 
               disabled={deletingAll}
               className="admin-btn admin-btn--danger admin-btn--sm"
             >
-              <Trash2 size={14} />{' '}
-              {deletingAll
-                ? 'Deleting...'
-                : filter === 'All'
-                  ? `Delete All (${filtered.length})`
-                  : `Delete ${filter} (${filtered.length})`}
+              <Trash2 size={12} /> {deletingAll ? '...' : `Delete All (${filtered.length})`}
             </button>
           )}
         </div>
       </div>
 
+      {/* Orders List */}
       {loading ? (
         <div className="admin-new-empty-msg">Loading orders...</div>
       ) : filtered.length === 0 ? (
-        <div className="admin-new-empty-msg">No orders matching "{filter}".</div>
+        <div className="admin-new-empty-msg">No orders in "{filter}".</div>
       ) : (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
           {filtered.map((ord) => {
             const isExpanded = expandedId === ord.id
             const badgeClass = STATUS_BADGE_CLASS[ord.status] || 'admin-badge--yellow'
-            const customerName = ord.name || ord.customerName || 'Guest Customer'
-            const customerEmail = ord.email || ord.customerEmail || '—'
+            const customerName = ord.name || ord.customerName || 'Customer'
+            const customerPhone = ord.phone || ord.customerPhone || '—'
             const isBigshipCancelled = Boolean(ord.bigshipCancelledAt)
             const isBigshipBooked = Boolean(ord.bigshipOrderId && ord.trackingNumber && !isBigshipCancelled)
-            const isBigshipDraft = Boolean(ord.bigshipOrderId && !ord.trackingNumber && !isBigshipCancelled)
             const isBusy = bigshipBusyId === ord.id
+            const isPaid =
+              String(ord.paymentStatus || '').toLowerCase() === 'paid' ||
+              /hdfc|razorpay|prepaid/i.test(String(ord.paymentMethod || ''))
             const dateStr = ord.createdAt?.toDate
-              ? ord.createdAt.toDate().toLocaleDateString('en-IN')
+              ? ord.createdAt.toDate().toLocaleDateString('en-IN', { day: '2-digit', month: 'short' })
               : ord.updatedAt
-              ? new Date(ord.updatedAt).toLocaleDateString('en-IN')
+              ? new Date(ord.updatedAt).toLocaleDateString('en-IN', { day: '2-digit', month: 'short' })
               : '—'
 
             return (
@@ -710,10 +657,13 @@ export default function OrdersManager({ orders, loading, onRefresh, permissions 
                 style={{
                   background: '#09281d',
                   borderRadius: '12px',
-                  border: '1px solid rgba(16, 185, 129, 0.2)',
+                  border: isExpanded
+                    ? '1px solid rgba(201, 168, 76, 0.45)'
+                    : '1px solid rgba(16, 185, 129, 0.2)',
                   overflow: 'hidden',
                 }}
               >
+                {/* Clean Collapsed Header */}
                 <div
                   role="button"
                   tabIndex={0}
@@ -729,18 +679,29 @@ export default function OrdersManager({ orders, loading, onRefresh, permissions 
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'space-between',
-                    gap: '12px',
-                    padding: '14px 18px',
+                    gap: '10px',
+                    padding: '13px 16px',
                     cursor: 'pointer',
-                    flexWrap: 'wrap',
                   }}
                 >
-                  <div style={{ minWidth: '200px', flex: 1 }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+                  <div style={{ minWidth: 0, flex: 1 }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
                       <strong style={{ color: '#e8c872', fontSize: '13px' }}>
                         #{ord.id.slice(-8).toUpperCase()}
                       </strong>
                       <span className={`admin-badge ${badgeClass}`}>{ord.status || 'Pending'}</span>
+                      <span
+                        style={{
+                          fontSize: '10.5px',
+                          fontWeight: 700,
+                          padding: '2px 7px',
+                          borderRadius: '999px',
+                          background: isPaid ? 'rgba(16, 185, 129, 0.16)' : 'rgba(245, 158, 11, 0.14)',
+                          color: isPaid ? '#86efac' : '#fde68a',
+                        }}
+                      >
+                        {isPaid ? 'Paid' : 'COD'}
+                      </span>
                       {isBigshipBooked && (
                         <span
                           style={{
@@ -748,201 +709,175 @@ export default function OrdersManager({ orders, loading, onRefresh, permissions 
                             alignItems: 'center',
                             gap: '4px',
                             fontSize: '10.5px',
-                            fontWeight: 800,
-                            padding: '2px 8px',
+                            fontWeight: 700,
+                            padding: '2px 7px',
                             borderRadius: '999px',
                             background: 'rgba(16, 185, 129, 0.2)',
                             color: '#6ee7b7',
-                            border: '1px solid rgba(52, 211, 153, 0.45)',
                           }}
                         >
-                          <CheckCircle2 size={11} /> Bigship AWB
-                        </span>
-                      )}
-                      {ord.paymentMethod && (
-                        <span style={{ fontSize: '11px', color: '#a0beb0', fontWeight: 600 }}>
-                          {ord.paymentMethod}
-                        </span>
-                      )}
-                      {isBigshipBooked && ord.courierPartner && (
-                        <span style={{ fontSize: '11px', color: '#86efac', fontWeight: 600 }}>
-                          &bull; Bigship ({ord.courierPartner})
+                          <CheckCircle2 size={10} /> Bigship
                         </span>
                       )}
                     </div>
-                    <div style={{ fontSize: '12px', color: '#c8dad0', marginTop: '4px' }}>
-                      {customerName} &bull; {customerEmail} &bull; {dateStr}
+                    <div style={{ fontSize: '12px', color: '#b7d1c4', marginTop: '4px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                      {customerName} &bull; {ord.pincode || '—'} &bull; {dateStr}
                     </div>
                   </div>
 
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '14px', color: '#ffffff' }}>
-                    <strong style={{ fontSize: '15px' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '10px', color: '#fff', flexShrink: 0 }}>
+                    <strong style={{ fontSize: '14.5px' }}>
                       ₹{(ord.total || 0).toLocaleString('en-IN')}
                     </strong>
                     {isExpanded ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
                   </div>
                 </div>
 
+                {/* Minimal Expanded Body */}
                 {isExpanded && (
-                  <div style={{ padding: '16px 18px', borderTop: '1px solid rgba(16, 185, 129, 0.15)', background: '#04140e' }}>
-                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '16px', marginBottom: '16px' }}>
+                  <div
+                    style={{
+                      padding: '14px 16px',
+                      borderTop: '1px solid rgba(16, 185, 129, 0.15)',
+                      background: '#051912',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: '14px',
+                    }}
+                  >
+                    {/* 2-Column Clean Summary */}
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '14px' }}>
                       <div>
-                        <div style={{ fontSize: '10px', fontWeight: 700, color: '#10B981', textTransform: 'uppercase', letterSpacing: '1px' }}>
-                          Shipping Address
+                        <div style={{ fontSize: '10.5px', fontWeight: 700, color: '#6ee7b7', textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: '4px' }}>
+                          Deliver To
                         </div>
-                        <div style={{ fontSize: '13px', color: '#e2ede8', marginTop: '6px', lineHeight: 1.5 }}>
+                        <div style={{ fontSize: '13px', color: '#e2ede8', lineHeight: 1.5 }}>
+                          <strong>{customerName}</strong> ({customerPhone})<br />
                           {ord.address || '—'}<br />
-                          {ord.city}{ord.state ? `, ${ord.state}` : ''} {ord.pincode ? `- ${ord.pincode}` : ''}<br />
-                          Phone: {ord.phone || ord.customerPhone || '—'}
+                          {[ord.city, ord.state].filter(Boolean).join(', ')} {ord.pincode ? `— ${ord.pincode}` : ''}
                         </div>
                       </div>
 
                       <div>
-                        <div style={{ fontSize: '10px', fontWeight: 700, color: '#10B981', textTransform: 'uppercase', letterSpacing: '1px' }}>
+                        <div style={{ fontSize: '10.5px', fontWeight: 700, color: '#6ee7b7', textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: '4px' }}>
                           Items ({ord.items?.length || 0})
                         </div>
-                        <ul style={{ margin: '6px 0 0', paddingLeft: '16px', fontSize: '13px', color: '#e2ede8' }}>
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', fontSize: '13px', color: '#e2ede8' }}>
                           {(ord.items || []).map((item, idx) => (
-                            <li key={idx}>
-                              {item.name} &times; {item.quantity} (₹{(item.price || 0).toLocaleString('en-IN')})
-                            </li>
+                            <div key={idx} style={{ display: 'flex', justifyContent: 'space-between', gap: '8px' }}>
+                              <span>{item.quantity} &times; {item.name}</span>
+                              <span style={{ color: '#cbd5e1', whiteSpace: 'nowrap' }}>
+                                ₹{((Number(item.price) || 0) * (Number(item.quantity) || 1)).toLocaleString('en-IN')}
+                              </span>
+                            </div>
                           ))}
-                        </ul>
-                      </div>
-
-                      <div>
-                        <div style={{ fontSize: '10px', fontWeight: 700, color: '#10B981', textTransform: 'uppercase', letterSpacing: '1px' }}>
-                          Payment &amp; Fulfillment
-                        </div>
-                        <div style={{ fontSize: '12.5px', color: '#c8dad0', marginTop: '6px', lineHeight: 1.6 }}>
-                          Payment ID: <code style={{ color: '#e8c872' }}>{ord.paymentId || 'N/A'}</code><br />
-                          Coupon: <strong>{ord.couponCode || 'None'}</strong><br />
-                          Courier: <strong>{ord.courierPartner || 'Unassigned'}</strong><br />
-                          AWB / Tracking: <code style={{ color: '#86efac' }}>{ord.trackingNumber || 'Pending'}</code><br />
-                          {ord.bigshipOrderId && (
-                            <>
-                              Bigship Order ID: <code style={{ color: '#fde68a' }}>{ord.bigshipOrderId}</code><br />
-                            </>
+                          {ord.couponCode && (
+                            <div style={{ fontSize: '11.5px', color: '#86efac', marginTop: '2px' }}>
+                              Coupon applied: <strong>{ord.couponCode}</strong>
+                            </div>
                           )}
-                          WhatsApp Alerts: <strong style={{ color: ord.whatsappOptIn === false ? '#fca5a5' : '#86efac' }}>{ord.whatsappOptIn === false ? 'Opted Out' : 'Opted In'}</strong><br />
-                          Inventory: <strong>{ord.stockRestored ? 'Restocked ✓' : ord.stockDeducted ? 'Deducted ✓' : 'Standard'}</strong>
                         </div>
                       </div>
                     </div>
 
+                    {/* Return / Cancellation Notice (only when applicable) */}
+                    {(ord.cancelReason || ord.returnReason || normalizeStatus(ord.status) === 'return requested') && (
+                      <div
+                        style={{
+                          padding: '10px 12px',
+                          borderRadius: '10px',
+                          background: 'rgba(245, 158, 11, 0.1)',
+                          border: '1px solid rgba(245, 158, 11, 0.35)',
+                          display: 'flex',
+                          justifyContent: 'space-between',
+                          alignItems: 'center',
+                          flexWrap: 'wrap',
+                          gap: '10px',
+                        }}
+                      >
+                        <div style={{ fontSize: '12.5px', color: '#fde68a' }}>
+                          <strong style={{ display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
+                            <RotateCcw size={13} /> {ord.returnReason ? 'Return Request:' : 'Cancellation:'}
+                          </strong>{' '}
+                          <span style={{ color: '#fef3c7' }}>{ord.returnReason || ord.cancelReason}</span>
+                        </div>
+                        {canManageOrders && normalizeStatus(ord.status) === 'return requested' && (
+                          <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+                            <button
+                              type="button"
+                              disabled={savingId === ord.id}
+                              onClick={() =>
+                                handleStatusChange(ord, 'Returned', {
+                                  returnResolutionNote: 'Return approved and stock restocked by Admin.',
+                                })
+                              }
+                              className="admin-btn admin-btn--gold admin-btn--sm"
+                            >
+                              Approve Return
+                            </button>
+                            <button
+                              type="button"
+                              disabled={savingId === ord.id}
+                              onClick={() =>
+                                handleStatusChange(ord, 'Delivered', {
+                                  returnResolutionNote: 'Return request declined after review.',
+                                })
+                              }
+                              className="admin-btn admin-btn--ghost admin-btn--sm"
+                            >
+                              Decline
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    {/* Unified Minimal Bigship Action Bar */}
                     <div
                       style={{
-                        marginBottom: '14px',
-                        padding: '14px',
-                        borderRadius: '12px',
-                        background: isBigshipBooked
-                          ? 'rgba(16, 185, 129, 0.12)'
-                          : isBigshipCancelled
-                          ? 'rgba(239, 68, 68, 0.08)'
-                          : 'rgba(16, 185, 129, 0.07)',
-                        border: isBigshipBooked
-                          ? '1px solid rgba(52, 211, 153, 0.45)'
-                          : isBigshipCancelled
-                          ? '1px solid rgba(248, 113, 113, 0.35)'
-                          : '1px solid rgba(16, 185, 129, 0.25)',
+                        padding: '12px',
+                        borderRadius: '10px',
+                        background: 'rgba(16, 185, 129, 0.08)',
+                        border: '1px solid rgba(16, 185, 129, 0.22)',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: '10px',
                       }}
                     >
-                      <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: '8px', marginBottom: '10px' }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                          <strong style={{ fontSize: '12px', color: '#a7f3d0', letterSpacing: '0.04em', textTransform: 'uppercase' }}>
-                            Bigship Automated Dispatch
-                          </strong>
-                          {isBigshipBooked ? (
-                            <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', fontSize: '10.5px', fontWeight: 800, padding: '3px 9px', borderRadius: '999px', background: 'rgba(16, 185, 129, 0.25)', color: '#6ee7b7', border: '1px solid rgba(52, 211, 153, 0.5)' }}>
-                              <CheckCircle2 size={12} /> BOOKED &amp; READY FOR PICKUP
-                            </span>
-                          ) : isBigshipDraft ? (
-                            <span style={{ fontSize: '10.5px', fontWeight: 800, padding: '3px 9px', borderRadius: '999px', background: 'rgba(59, 130, 246, 0.2)', color: '#93c5fd', border: '1px solid rgba(96, 165, 250, 0.45)' }}>
-                              DRAFT SAVED (#{ord.bigshipOrderId})
-                            </span>
-                          ) : isBigshipCancelled ? (
-                            <span style={{ fontSize: '10.5px', fontWeight: 800, padding: '3px 9px', borderRadius: '999px', background: 'rgba(239, 68, 68, 0.2)', color: '#fca5a5', border: '1px solid rgba(248, 113, 113, 0.45)' }}>
-                              CANCELLED IN BIGSHIP
-                            </span>
-                          ) : (
-                            <span style={{ fontSize: '10.5px', fontWeight: 800, padding: '3px 9px', borderRadius: '999px', background: 'rgba(245, 158, 11, 0.16)', color: '#fde68a', border: '1px solid rgba(251, 191, 36, 0.4)' }}>
-                              READY TO DISPATCH
-                            </span>
-                          )}
-                        </div>
-                      </div>
-
                       {isBigshipBooked && (
-                        <div
-                          style={{
-                            marginBottom: '12px',
-                            padding: '10px 12px',
-                            borderRadius: '10px',
-                            background: 'rgba(4, 20, 14, 0.7)',
-                            border: '1px solid rgba(52, 211, 153, 0.35)',
-                            fontSize: '12.5px',
-                            color: '#e2ede8',
-                            lineHeight: 1.55,
-                          }}
-                        >
-                          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', color: '#6ee7b7', fontWeight: 700, marginBottom: '4px' }}>
-                            <CheckCircle2 size={15} /> Order successfully booked in Bigship!
-                          </div>
-                          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '12px', alignItems: 'center' }}>
-                            <span>Courier: <strong style={{ color: '#fff' }}>{ord.courierPartner || 'Bigship'}</strong></span>
-                            <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
-                              AWB: <code style={{ color: '#86efac', fontWeight: 700 }}>{ord.trackingNumber}</code>
-                              <button
-                                type="button"
-                                onClick={() => handleCopyAwb(ord.id, ord.trackingNumber)}
-                                style={{
-                                  display: 'inline-flex',
-                                  alignItems: 'center',
-                                  gap: '4px',
-                                  padding: '2px 7px',
-                                  fontSize: '11px',
-                                  borderRadius: '6px',
-                                  border: '1px solid rgba(134, 239, 172, 0.35)',
-                                  background: 'rgba(16, 185, 129, 0.15)',
-                                  color: '#a7f3d0',
-                                  cursor: 'pointer',
-                                }}
-                              >
-                                {copiedAwbId === ord.id ? <><Check size={11} /> Copied</> : <><Copy size={11} /> Copy AWB</>}
-                              </button>
-                            </span>
-                            <span>Bigship ID: <code style={{ color: '#fde68a' }}>{ord.bigshipOrderId}</code></span>
-                            {Number(ord.bigshipFreight) > 0 && (
-                              <span>Freight: <strong>₹{Number(ord.bigshipFreight).toLocaleString('en-IN')}</strong></span>
-                            )}
-                          </div>
-                          {canShipBigship && (
-                            <div style={{ fontSize: '11.5px', color: '#9ec4b2', marginTop: '5px' }}>
-                              Next step: Download &amp; print the Bigship Label PDF below, then hand the parcel to the pickup rider.
-                            </div>
-                          )}
-                        </div>
-                      )}
-
-                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', alignItems: 'center' }}>
-                        {isBigshipBooked ? (
-                          <>
-                            <span
+                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '8px', fontSize: '12.5px', color: '#d9eae1' }}>
+                          <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+                            <CheckCircle2 size={14} color="#6ee7b7" />
+                            <span>Bigship AWB:</span>
+                            <code style={{ color: '#86efac', fontWeight: 700 }}>{ord.trackingNumber}</code>
+                            <button
+                              type="button"
+                              onClick={() => handleCopyAwb(ord.id, ord.trackingNumber)}
                               style={{
                                 display: 'inline-flex',
                                 alignItems: 'center',
-                                gap: '6px',
-                                padding: '7px 12px',
-                                borderRadius: '8px',
-                                fontSize: '12px',
-                                fontWeight: 700,
-                                background: 'rgba(16, 185, 129, 0.22)',
-                                color: '#6ee7b7',
-                                border: '1px solid rgba(52, 211, 153, 0.5)',
+                                gap: '3px',
+                                padding: '2px 7px',
+                                fontSize: '11px',
+                                borderRadius: '6px',
+                                border: '1px solid rgba(134, 239, 172, 0.35)',
+                                background: 'rgba(16, 185, 129, 0.15)',
+                                color: '#a7f3d0',
+                                cursor: 'pointer',
                               }}
                             >
-                              <CheckCircle2 size={14} /> Shipped via Bigship
-                            </span>
+                              {copiedAwbId === ord.id ? <><Check size={11} /> Copied</> : <><Copy size={11} /> Copy</>}
+                            </button>
+                          </span>
+                          <span style={{ fontSize: '11.5px', color: '#9ec4b2' }}>
+                            ID: #{ord.bigshipOrderId}
+                          </span>
+                        </div>
+                      )}
+
+                      <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px' }}>
+                        {isBigshipBooked ? (
+                          <>
                             {canShipBigship && (
                               <button
                                 type="button"
@@ -950,7 +885,7 @@ export default function OrdersManager({ orders, loading, onRefresh, permissions 
                                 onClick={() => handleBigshipDocument(ord, 'label')}
                                 className="admin-btn admin-btn--gold admin-btn--sm"
                               >
-                                <ExternalLink size={13} /> {isBusy ? 'Opening Label...' : 'Download Bigship Label PDF'}
+                                <ExternalLink size={13} /> Label PDF
                               </button>
                             )}
                             <button
@@ -959,7 +894,7 @@ export default function OrdersManager({ orders, loading, onRefresh, permissions 
                               onClick={() => handleBigshipTrack(ord)}
                               className="admin-btn admin-btn--ghost admin-btn--sm"
                             >
-                              Live Track
+                              <MapPin size={13} /> Track
                             </button>
                             {canSendNotifications && ord.whatsappOptIn !== false && (
                               <button
@@ -967,9 +902,8 @@ export default function OrdersManager({ orders, loading, onRefresh, permissions 
                                 disabled={waNotifyingId === ord.id}
                                 onClick={() => handleSendShippedWhatsApp(ord)}
                                 className="admin-btn admin-btn--ghost admin-btn--sm"
-                                style={{ borderColor: 'rgba(37, 211, 102, 0.45)', color: '#86efac' }}
                               >
-                                <MessageCircle size={13} /> {waNotifyingId === ord.id ? 'Sending...' : 'Notify Shipped (WhatsApp)'}
+                                <MessageCircle size={13} /> {waNotifyingId === ord.id ? 'Sending...' : 'WhatsApp'}
                               </button>
                             )}
                             {canShipBigship && (
@@ -979,72 +913,88 @@ export default function OrdersManager({ orders, loading, onRefresh, permissions 
                                 onClick={() => handleBigshipCancel(ord)}
                                 className="admin-btn admin-btn--danger admin-btn--sm"
                               >
-                                Cancel Bigship
+                                Cancel Shipment
                               </button>
                             )}
                           </>
                         ) : canShipBigship ? (
-                          <>
-                            <button
-                              type="button"
-                              disabled={isBusy}
-                              onClick={() => handleBigshipAutoShip(ord)}
-                              className="admin-btn admin-btn--gold admin-btn--sm"
-                            >
-                              {isBusy ? (
-                                <><Loader2 size={13} style={{ animation: 'spin 1s linear infinite' }} /> Booking in Bigship...</>
-                              ) : (
-                                <><Truck size={13} /> {isBigshipCancelled ? 'Book Again via Bigship' : 'Ship via Bigship (Auto AWB)'}</>
-                              )}
-                            </button>
-                            <button
-                              type="button"
-                              disabled={isBusy}
-                              onClick={() => handleBigshipCreateAndQuote(ord)}
-                              className="admin-btn admin-btn--ghost admin-btn--sm"
-                            >
-                              Compare Couriers
-                            </button>
-                          </>
-                        ) : (
-                          <span style={{ fontSize: '12px', color: '#9ec4b2' }}>
-                            View-only access — Operations or Super Admin role required to book Bigship shipments.
-                          </span>
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => handleBigshipAutoShip(ord)}
+                            className="admin-btn admin-btn--gold admin-btn--sm"
+                          >
+                            {isBusy ? (
+                              <><Loader2 size={13} style={{ animation: 'spin 1s linear infinite' }} /> Booking...</>
+                            ) : (
+                              <><Truck size={13} /> Ship via Bigship</>
+                            )}
+                          </button>
+                        ) : null}
+
+                        {canManageOrders && (
+                          <select
+                            aria-label="Order status"
+                            value={ord.status || 'Pending'}
+                            disabled={savingId === ord.id}
+                            onChange={(e) => handleStatusChange(ord, e.target.value)}
+                            style={{
+                              padding: '6px 10px',
+                              borderRadius: '8px',
+                              background: '#082018',
+                              color: '#fff',
+                              border: '1px solid rgba(255,255,255,0.18)',
+                              fontSize: '12px',
+                              fontWeight: 600,
+                            }}
+                          >
+                            {STATUS_OPTIONS.filter((s) => s !== 'All').map((s) => (
+                              <option key={s} value={s}>{s}</option>
+                            ))}
+                          </select>
+                        )}
+
+                        <button
+                          type="button"
+                          onClick={() => setPrintOrders([ord])}
+                          className="admin-btn admin-btn--ghost admin-btn--sm"
+                        >
+                          <Printer size={13} /> Print Delivery Sheet
+                        </button>
+
+                        {canDelete && (
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteOrder(ord.id)}
+                            className="admin-btn admin-btn--danger admin-btn--sm"
+                            style={{ marginLeft: 'auto' }}
+                            title="Delete order"
+                          >
+                            <Trash2 size={13} />
+                          </button>
                         )}
                       </div>
 
+                      {/* Inline Busy Indicator */}
                       {isBusy && bigshipBusyStep && (
-                        <div
-                          role="status"
-                          style={{
-                            marginTop: '10px',
-                            padding: '9px 12px',
-                            borderRadius: '8px',
-                            fontSize: '12px',
-                            display: 'flex',
-                            alignItems: 'center',
-                            gap: '8px',
-                            background: 'rgba(16, 185, 129, 0.14)',
-                            border: '1px solid rgba(52, 211, 153, 0.35)',
-                            color: '#a7f3d0',
-                          }}
-                        >
-                          <Loader2 size={14} style={{ flexShrink: 0, animation: 'spin 1s linear infinite' }} />
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '12px', color: '#a7f3d0' }}>
+                          <Loader2 size={13} style={{ animation: 'spin 1s linear infinite' }} />
                           <span>{bigshipBusyStep}</span>
                         </div>
                       )}
 
+                      {/* Inline Per-Order Feedback (Dismissible) */}
                       {orderFeedbackMap[ord.id] && (
                         <div
                           role={orderFeedbackMap[ord.id].type === 'error' ? 'alert' : 'status'}
                           style={{
-                            marginTop: '10px',
-                            padding: '10px 12px',
+                            padding: '9px 11px',
                             borderRadius: '8px',
-                            fontSize: '12.5px',
+                            fontSize: '12px',
                             lineHeight: 1.45,
                             display: 'flex',
                             alignItems: 'flex-start',
+                            justifyContent: 'space-between',
                             gap: '8px',
                             background:
                               orderFeedbackMap[ord.id].type === 'error'
@@ -1052,50 +1002,35 @@ export default function OrdersManager({ orders, loading, onRefresh, permissions 
                                 : 'rgba(16, 185, 129, 0.16)',
                             border:
                               orderFeedbackMap[ord.id].type === 'error'
-                                ? '1px solid rgba(248, 113, 113, 0.45)'
-                                : '1px solid rgba(52, 211, 153, 0.45)',
+                                ? '1px solid rgba(248, 113, 113, 0.4)'
+                                : '1px solid rgba(52, 211, 153, 0.4)',
                             color: orderFeedbackMap[ord.id].type === 'error' ? '#fecaca' : '#a7f3d0',
                           }}
                         >
-                          {orderFeedbackMap[ord.id].type === 'error' ? (
-                            <AlertCircle size={15} style={{ flexShrink: 0, marginTop: '2px' }} />
-                          ) : (
-                            <CheckCircle2 size={15} style={{ flexShrink: 0, marginTop: '2px' }} />
-                          )}
-                          <span>{orderFeedbackMap[ord.id].text}</span>
-                        </div>
-                      )}
-
-                      {Array.isArray(bigshipRatesMap[ord.id]) && bigshipRatesMap[ord.id].length > 0 && (
-                        <div style={{ marginTop: '10px', display: 'flex', flexWrap: 'wrap', gap: '8px', alignItems: 'center' }}>
-                          <select
-                            aria-label="Select Bigship Courier"
-                            value={bigshipSelectedCourier[ord.id] || ''}
-                            onChange={(e) => setBigshipSelectedCourier((prev) => ({ ...prev, [ord.id]: e.target.value }))}
-                            style={{ minWidth: '240px', padding: '7px 10px', borderRadius: '8px', background: '#071c14', color: '#fff', border: '1px solid rgba(255,255,255,0.2)' }}
-                          >
-                            {bigshipRatesMap[ord.id].map((r) => (
-                              <option key={r.courierId} value={String(r.courierId)}>
-                                {r.courierName} ({r.courierType || 'Surface'}) — ₹{r.total ?? r.total_freight ?? r.base_freight} ({r.tat ? `${r.tat}d ETA` : 'Standard'})
-                              </option>
-                            ))}
-                          </select>
+                          <div style={{ display: 'flex', alignItems: 'flex-start', gap: '7px' }}>
+                            {orderFeedbackMap[ord.id].type === 'error' ? (
+                              <AlertCircle size={14} style={{ flexShrink: 0, marginTop: '2px' }} />
+                            ) : (
+                              <CheckCircle2 size={14} style={{ flexShrink: 0, marginTop: '2px' }} />
+                            )}
+                            <span>{orderFeedbackMap[ord.id].text}</span>
+                          </div>
                           <button
                             type="button"
-                            disabled={bigshipBusyId === ord.id}
-                            onClick={() => handleBigshipManifestDraft(ord)}
-                            className="admin-btn admin-btn--gold admin-btn--sm"
+                            onClick={() => clearOrderFeedback(ord.id)}
+                            aria-label="Dismiss notice"
+                            style={{ background: 'none', border: 'none', color: 'inherit', cursor: 'pointer', padding: '0 2px' }}
                           >
-                            Assign AWB Now
+                            <X size={13} />
                           </button>
                         </div>
                       )}
 
+                      {/* Live Tracking Panel */}
                       {bigshipTrackMap[ord.id] && (
-                        <div style={{ marginTop: '10px', padding: '10px 12px', borderRadius: '8px', background: 'rgba(0,0,0,0.35)', fontSize: '12px', color: '#e2ede8' }}>
+                        <div style={{ padding: '10px 12px', borderRadius: '8px', background: 'rgba(0,0,0,0.3)', fontSize: '12px', color: '#e2ede8' }}>
                           <div>
-                            <strong>Status:</strong> {bigshipTrackMap[ord.id].order_status || 'In Progress'} &bull;{' '}
-                            <strong>Courier:</strong> {bigshipTrackMap[ord.id].courier_name || ord.courierPartner} &bull;{' '}
+                            <strong>Bigship Status:</strong> {bigshipTrackMap[ord.id].order_status || 'In Progress'} &bull;{' '}
                             <strong>AWB:</strong> {bigshipTrackMap[ord.id].tracking_number || ord.trackingNumber}
                           </div>
                           {Array.isArray(bigshipTrackMap[ord.id].checkpoints) && bigshipTrackMap[ord.id].checkpoints.length > 0 && (
@@ -1110,147 +1045,6 @@ export default function OrdersManager({ orders, loading, onRefresh, permissions 
                         </div>
                       )}
                     </div>
-
-                    {(ord.cancelReason || ord.returnReason || normalizeStatus(ord.status) === 'return requested') && (
-                      <div
-                        style={{
-                          marginBottom: '14px',
-                          padding: '12px 14px',
-                          borderRadius: '10px',
-                          background: 'rgba(245, 158, 11, 0.1)',
-                          border: '1px solid rgba(245, 158, 11, 0.35)',
-                          display: 'flex',
-                          justifyContent: 'space-between',
-                          alignItems: 'center',
-                          flexWrap: 'wrap',
-                          gap: '12px',
-                        }}
-                      >
-                        <div style={{ fontSize: '12.5px', color: '#fde68a', lineHeight: 1.5 }}>
-                          <strong style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
-                            <RotateCcw size={14} /> Customer {ord.returnReason ? 'Return Request' : 'Cancellation Note'}
-                          </strong>
-                          <div style={{ color: '#fef3c7', marginTop: '3px' }}>
-                            {ord.returnReason || ord.cancelReason || 'Customer requested a return.'}
-                          </div>
-                        </div>
-                        {canManageOrders && normalizeStatus(ord.status) === 'return requested' && (
-                          <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-                            <button
-                              type="button"
-                              disabled={savingId === ord.id}
-                              onClick={() =>
-                                handleStatusChange(ord, 'Returned', {
-                                  returnResolutionNote: 'Return approved and stock restocked by Admin.',
-                                })
-                              }
-                              className="admin-btn admin-btn--gold admin-btn--sm"
-                            >
-                              Approve Return &amp; Restock
-                            </button>
-                            <button
-                              type="button"
-                              disabled={savingId === ord.id}
-                              onClick={() =>
-                                handleStatusChange(ord, 'Delivered', {
-                                  returnResolutionNote: 'Return request declined after review.',
-                                })
-                              }
-                              className="admin-btn admin-btn--ghost admin-btn--sm"
-                            >
-                              Reject Return
-                            </button>
-                          </div>
-                        )}
-                      </div>
-                    )}
-
-                    <div className="admin-form" style={{ display: 'flex', flexDirection: 'column', gap: '10px', paddingTop: '12px', borderTop: '1px solid rgba(16, 185, 129, 0.15)' }}>
-                      {canManageOrders && (
-                        <>
-                          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px', alignItems: 'center' }}>
-                            <label style={{ width: 'auto', flexDirection: 'row', alignItems: 'center', gap: '8px' }}>
-                              Status:
-                              <select
-                                value={ord.status || 'Pending'}
-                                disabled={savingId === ord.id}
-                                onChange={(e) => handleStatusChange(ord, e.target.value)}
-                                style={{ width: 'auto' }}
-                              >
-                                {STATUS_OPTIONS.filter((s) => s !== 'All').map((s) => (
-                                  <option key={s} value={s}>{s}</option>
-                                ))}
-                              </select>
-                            </label>
-
-                            <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', padding: '6px 10px', borderRadius: '8px', background: 'rgba(16, 185, 129, 0.1)', border: '1px solid rgba(16, 185, 129, 0.25)', fontSize: '12px', color: '#a7f3d0' }}>
-                              <Truck size={14} color="#10B981" />
-                              <span>
-                                Shipping Provider: <strong style={{ color: '#fff' }}>Bigship</strong>
-                                {isBigshipBooked && ord.courierPartner && ord.courierPartner !== 'Bigship' ? ` (${ord.courierPartner})` : ''}
-                              </span>
-                            </div>
-                          </div>
-
-                          <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px' }}>
-                            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flex: '1 1 220px' }}>
-                              <Truck size={15} color="#10B981" />
-                              <input
-                                type="text"
-                                aria-label="Tracking ID"
-                                placeholder={ord.trackingNumber || 'Enter tracking ID (e.g. EM123456789IN)'}
-                                value={trackingMap[ord.id] ?? ord.trackingNumber ?? ''}
-                                onChange={(e) => setTrackingMap({ ...trackingMap, [ord.id]: e.target.value })}
-                              />
-                            </div>
-                            <input
-                              type="text"
-                              aria-label="Courier note or weight"
-                              style={{ flex: '1 1 200px' }}
-                              placeholder={ord.dispatchNotes || 'Courier note / weight (e.g. 250g · Fragile)'}
-                              value={notesMap[ord.id] ?? ord.dispatchNotes ?? ''}
-                              onChange={(e) => setNotesMap({ ...notesMap, [ord.id]: e.target.value })}
-                            />
-                            <button
-                              type="button"
-                              disabled={savingId === ord.id}
-                              onClick={() => handleSaveTracking(ord)}
-                              className="admin-btn admin-btn--gold admin-btn--sm"
-                            >
-                              Save
-                            </button>
-                          </div>
-                        </>
-                      )}
-
-                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', alignItems: 'center' }}>
-                        <button
-                          type="button"
-                          onClick={() => setPrintOrders([ord])}
-                          className="admin-btn admin-btn--ghost admin-btn--sm"
-                          style={{ borderColor: 'rgba(232, 200, 114, 0.5)', color: '#fde68a' }}
-                        >
-                          <Printer size={13} /> Print Delivery Sheet
-                        </button>
-                        <button
-                          type="button"
-                          disabled={pdfDownloading}
-                          onClick={() => handleDownloadDeliveryPdf([ord])}
-                          className="admin-btn admin-btn--ghost admin-btn--sm"
-                        >
-                          <FileText size={13} /> {pdfDownloading ? 'Generating...' : 'Download Sheet PDF'}
-                        </button>
-                        {canDelete && (
-                          <button
-                            type="button"
-                            onClick={() => handleDeleteOrder(ord.id)}
-                            className="admin-btn admin-btn--danger admin-btn--sm"
-                          >
-                            <Trash2 size={13} /> Delete
-                          </button>
-                        )}
-                      </div>
-                    </div>
                   </div>
                 )}
               </div>
@@ -1259,6 +1053,7 @@ export default function OrdersManager({ orders, loading, onRefresh, permissions 
         </div>
       )}
 
+      {/* Printable Delivery Sheet Modal */}
       {printOrders && printOrders.length > 0 && (
         <div
           className="delivery-sheet-modal-backdrop"
@@ -1269,7 +1064,7 @@ export default function OrdersManager({ orders, loading, onRefresh, permissions 
           <div className="delivery-sheet-modal-shell">
             <div className="delivery-sheet-modal-bar">
               <div>
-                <strong>Courier Dispatch &amp; Delivery Sheet</strong>
+                <strong>Bigship Dispatch &amp; Delivery Sheet</strong>
                 <span> ({printOrders.length} {printOrders.length === 1 ? 'Order' : 'Orders'})</span>
               </div>
               <div className="delivery-sheet-modal-actions">
@@ -1301,13 +1096,13 @@ export default function OrdersManager({ orders, loading, onRefresh, permissions 
 
             <div className="delivery-sheet-print-area" id="courierDeliveryPrintSheet">
               {printOrders.map((ord) => {
-                const s = formatOrderDeliverySheet(ord, overridesById[ord.id] || {})
+                const s = formatOrderDeliverySheet(ord, { courierPartner: 'Bigship', trackingNumber: ord.trackingNumber })
                 return (
                   <article key={s.id} className="delivery-sheet-page">
                     <header className="delivery-sheet-head">
                       <div>
                         <div className="delivery-sheet-brand">PROTECT LIFE SCIENCES</div>
-                        <h2>Courier Dispatch &amp; Delivery Sheet</h2>
+                        <h2>Bigship Dispatch &amp; Delivery Sheet</h2>
                       </div>
                       <div className="delivery-sheet-meta">
                         <strong>Order {s.orderRef}</strong>
@@ -1333,16 +1128,15 @@ export default function OrdersManager({ orders, loading, onRefresh, permissions 
                       <section className="delivery-sheet-box">
                         <h3>COURIER &amp; FULFILLMENT DETAILS</h3>
                         <dl className="delivery-sheet-dl">
-                          <div><dt>Courier Partner</dt><dd>{s.courierPartner}</dd></div>
-                          <div><dt>Tracking / AWB ID</dt><dd>{s.trackingNumber}</dd></div>
+                          <div><dt>Logistics Partner</dt><dd>Bigship</dd></div>
+                          <div><dt>Bigship AWB</dt><dd>{s.trackingNumber}</dd></div>
                           <div><dt>Payment ID</dt><dd>{s.paymentId}</dd></div>
-                          <div><dt>Instructions / Weight</dt><dd>{s.dispatchNotes}</dd></div>
                         </dl>
                       </section>
                     </div>
 
                     <div className="delivery-sheet-sender">
-                      <strong>SHIP FROM / RETURN ADDRESS:</strong> Protect Life Sciences &bull; Dispatch &amp; Wellness Logistics Desk &bull; Support: +91 73850 60011 &bull; www.protectgummies.com
+                      <strong>SHIP FROM / RETURN ADDRESS:</strong> Protect Life Sciences &bull; Pune Dispatch Desk (411048) &bull; Support: +91 73850 60011 &bull; www.protectgummies.com
                     </div>
 
                     <table className="delivery-sheet-table">
@@ -1379,7 +1173,7 @@ export default function OrdersManager({ orders, loading, onRefresh, permissions 
 
                     <footer className="delivery-sheet-foot">
                       <span>Packed By: ______________________</span>
-                      <span>Courier Pickup Sign / Stamp: ______________________</span>
+                      <span>Bigship Pickup Sign / Stamp: ______________________</span>
                     </footer>
                   </article>
                 )

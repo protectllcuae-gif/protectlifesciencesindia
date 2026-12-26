@@ -268,6 +268,47 @@ function parseIndianMobile(val) {
   return d.slice(-10)
 }
 
+/**
+ * Bigship strictly requires Shipping Name to contain ONLY letters, spaces, periods (.) and ampersands (&).
+ */
+function sanitizeBigshipName(raw) {
+  const cleaned = String(raw || '')
+    .replace(/[^a-zA-Z\s.&]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 60)
+  return /[a-zA-Z]{2}/.test(cleaned) ? cleaned : 'Customer'
+}
+
+function sanitizeBigshipAddress(raw, city = '', state = '') {
+  let cleaned = String(raw || '')
+    .replace(/[^a-zA-Z0-9\s,.\-/#&]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+  if (cleaned.length < 6) {
+    cleaned = [cleaned, city, state].filter(Boolean).join(', ').trim() || 'India Delivery Address'
+  }
+  return cleaned.slice(0, 180)
+}
+
+function sanitizeBigshipCityOrState(raw, fallback = '') {
+  const cleaned = String(raw || '')
+    .replace(/[^a-zA-Z\s.&-]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 60)
+  return cleaned.length >= 2 ? cleaned : fallback
+}
+
+function sanitizeBigshipProductName(raw) {
+  const cleaned = String(raw || 'Protect Gummies')
+    .replace(/[^a-zA-Z0-9\s,.\-()&]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 120)
+  return cleaned || 'Protect Gummies'
+}
+
 function computeOrderPackageMetrics(items = [], config = getBigshipConfig(), boxSpec = {}) {
   const safeItems = Array.isArray(items) ? items : []
   const totalQty =
@@ -316,7 +357,7 @@ function normalizeBigshipB2cProducts(items = [], invoiceAmountInr, isCod = false
     const qty = Math.max(1, Math.round(Number(item.quantity || item.qty || 1)))
     const unit = Math.max(1, Math.round(Number(item.price || item.amount || targetInvoice / qty)))
     return {
-      productName: String(item.name || item.productName || 'Protect Gummies').slice(0, 120),
+      productName: sanitizeBigshipProductName(item.name || item.productName || 'Protect Gummies'),
       hsn: String(item.hsn || '21069099'),
       qty,
       rawLineTotal: unit * qty,
@@ -397,6 +438,11 @@ function buildDomesticB2cOrderPayload({
       .replace(/^-+|-+$/g, '')
       .slice(0, 32) || `PLS-${Date.now()}`
 
+  const safeCity = sanitizeBigshipCityOrState(order.city, 'Pune')
+  const safeState = sanitizeBigshipCityOrState(order.state, 'Maharashtra')
+  const safeName = sanitizeBigshipName(order.name || order.customerName || 'Customer')
+  const safeAddress = sanitizeBigshipAddress(order.address, safeCity, safeState)
+
   return {
     segment_type: 'domestic_b2c',
     MasterOrderPickUpLocation: pickId,
@@ -406,15 +452,15 @@ function buildDomesticB2cOrderPayload({
     OrderInvoiceNo: invoiceNo,
     MasterOrderInvoiceAmount: exactInvoiceSum,
     MasterOrderShippingEmail: String(order.email || order.customerEmail || '').trim(),
-    MasterOrderShippingName: String(order.name || order.customerName || 'Customer').trim(),
+    MasterOrderShippingName: safeName,
     MasterOrderShippingMobileNo: mobile,
-    MasterOrderShippingAddress: String(order.address || '').trim(),
-    MasterOrderShippingAddress2: String(order.address2 || '').trim(),
-    MasterOrderShippingLandmark: String(order.landmark || '').trim(),
+    MasterOrderShippingAddress: safeAddress,
+    MasterOrderShippingAddress2: String(order.address2 || '').replace(/[^a-zA-Z0-9\s,.\-/#&]/g, ' ').trim().slice(0, 120),
+    MasterOrderShippingLandmark: String(order.landmark || '').replace(/[^a-zA-Z0-9\s,.\-/#&]/g, ' ').trim().slice(0, 80),
     MasterOrderShippingZipCode: zipCode,
     MasterOrderShippingCountry: 'India',
-    MasterOrderShippingState: String(order.state || '').trim(),
-    MasterOrderShippingCity: String(order.city || '').trim(),
+    MasterOrderShippingState: safeState,
+    MasterOrderShippingCity: safeCity,
     totalNumOfBoxes: 1,
     boxes: [
       {
@@ -595,7 +641,13 @@ async function getOrderCourierRates(masterCustomOrderId, opts = {}) {
     body: { MasterCustomOrderId: String(masterCustomOrderId) },
     ...opts,
   })
-  const rates = Array.isArray(res.data?.calculatedRates) ? res.data.calculatedRates : []
+  const rates = Array.isArray(res.data?.calculatedRates)
+    ? res.data.calculatedRates
+    : Array.isArray(res.data?.rates)
+    ? res.data.rates
+    : Array.isArray(res.data)
+    ? res.data
+    : []
   return rates.sort(
     (a, b) =>
       Number(a.total ?? a.total_freight ?? a.base_freight ?? 0) -
@@ -672,7 +724,10 @@ async function shipOrderOneClick({ order, warehouseId = null, courierId = null, 
   }
 
   if (!rates || rates.length === 0) {
-    const err = new Error('No serviceable couriers found by Bigship for this delivery pincode.')
+    const destPin = parseDigitsPincode(order?.pincode) || 'unknown'
+    const err = new Error(
+      `Bigship has no serviceable courier for pincode ${destPin} (from pickup PIN ${config.sourcePincode}). Please verify the delivery pincode.`
+    )
     err.httpStatus = 422
     err.customGlobalOrderId = customGlobalOrderId
     throw err

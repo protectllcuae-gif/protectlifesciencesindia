@@ -367,6 +367,7 @@ describe('Product, Checkout & Admin End-to-End Logic', () => {
       paymentMethod: 'Razorpay',
       paymentStatus: 'paid',
       paymentId: 'pay_UA2b0RWQGigkv3',
+      trackingNumber: 'BGSC99887766',
       subtotal: 580,
       shipping: 99,
       discount: 0,
@@ -384,7 +385,6 @@ describe('Product, Checkout & Admin End-to-End Logic', () => {
     render(<OrdersManager orders={[sampleOrder]} loading={false} onRefresh={vi.fn()} />)
 
     fireEvent.click(screen.getByText('#9SIDU5H6'))
-    fireEvent.change(screen.getByPlaceholderText(/Enter tracking ID/i), { target: { value: 'BGSC99887766' } })
     fireEvent.click(screen.getByRole('button', { name: /Print Delivery Sheet/i }))
 
     const dialog = await screen.findByRole('dialog', { name: /Printable Courier Delivery Sheet/i })
