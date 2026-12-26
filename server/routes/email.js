@@ -1,5 +1,6 @@
 const express = require('express')
 const { verifyFirebaseUser, verifyRoleRequest } = require('./bigship')
+const { verifyWaitlistWelcomeToken } = require('./waitlist').helpers
 const {
   getEmailConfigStatus,
   buildOrderConfirmationEmail,
@@ -10,6 +11,9 @@ const {
 } = require('../utils/emailService')
 
 const emailRateBuckets = new Map()
+const welcomeSentEmails = new Map()
+const WELCOME_DEDUP_TTL_MS = 24 * 60 * 60_000
+
 function checkEmailRateLimit(ip, limit = 15, windowMs = 60_000) {
   const now = Date.now()
   if (emailRateBuckets.size > 5000) {
@@ -27,9 +31,23 @@ function checkEmailRateLimit(ip, limit = 15, windowMs = 60_000) {
   return entry.count <= limit
 }
 
+function markAndCheckWelcomeDedup(email) {
+  const now = Date.now()
+  if (welcomeSentEmails.size > 5000) {
+    for (const [k, exp] of welcomeSentEmails.entries()) {
+      if (now > exp) welcomeSentEmails.delete(k)
+    }
+  }
+  const existing = welcomeSentEmails.get(email)
+  if (existing && now < existing) return true
+  welcomeSentEmails.set(email, now + WELCOME_DEDUP_TTL_MS)
+  return false
+}
+
 function createEmailRouter(deps = {}) {
   const verifyUser = deps.verifyFirebaseUser || verifyFirebaseUser
   const verifyRole = deps.verifyRoleRequest || verifyRoleRequest
+  const verifyWaitlistToken = deps.verifyWaitlistWelcomeToken || verifyWaitlistWelcomeToken
   const sendMailImpl = deps.sendEmail || sendEmail
   const getStatusImpl = deps.getEmailConfigStatus || getEmailConfigStatus
   const env = deps.env || process.env
@@ -37,17 +55,18 @@ function createEmailRouter(deps = {}) {
   const router = express.Router()
 
   router.get('/email/status', (_req, res) => {
-    return res.json({ ok: true, ...getStatusImpl(env) })
+    const status = getStatusImpl(env)
+    return res.json({ ok: true, configured: Boolean(status?.configured) })
   })
 
   router.post('/email/notify', async (req, res) => {
-    const rawIp = req.headers['x-forwarded-for'] || req.ip || 'unknown'
+    const rawIp = req.headers['x-vercel-forwarded-for'] || req.headers['x-real-ip'] || req.ip || 'unknown'
     const ip = String(rawIp).split(',')[0].trim() || 'unknown'
     if (!checkEmailRateLimit(ip)) {
       return res.status(429).json({ ok: false, error: 'Too many email requests. Please wait a minute.' })
     }
 
-    const { type, order = {}, shipment = {}, lead = {}, to = '' } = req.body || {}
+    const { type, order = {}, shipment = {}, lead = {}, to = '', welcomeToken = '' } = req.body || {}
     const cleanType = String(type || '').trim().toLowerCase()
 
     try {
@@ -55,6 +74,16 @@ function createEmailRouter(deps = {}) {
         const recipient = String(lead.email || to || '').trim().toLowerCase()
         if (!recipient || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(recipient)) {
           return res.status(400).json({ ok: false, error: 'Valid email address required.' })
+        }
+        // Prevent unauthenticated spam relay: require server-signed waitlist validation token
+        if (!verifyWaitlistToken(recipient, welcomeToken, env)) {
+          return res.status(403).json({
+            ok: false,
+            error: 'Valid waitlist verification token required to send welcome email.',
+          })
+        }
+        if (markAndCheckWelcomeDedup(recipient)) {
+          return res.json({ ok: true, sent: false, skipped: true, reason: 'ALREADY_SENT' })
         }
         const tpl = buildEarlyAccessWelcomeEmail(lead)
         const result = await sendMailImpl({ to: recipient, ...tpl }, { env })
@@ -94,8 +123,11 @@ function createEmailRouter(deps = {}) {
         if (!auth.ok) {
           return res.status(auth.status).json({ ok: false, error: auth.error })
         }
-        // Only send transactional customer emails to the signed-in user's own email (prevents spam relay!)
-        const recipient = String(auth.email || order.email || '').trim().toLowerCase()
+        // Strictly send customer transactional emails ONLY to the authenticated account's email
+        const recipient = String(auth.email || '').trim().toLowerCase()
+        if (!recipient) {
+          return res.status(400).json({ ok: false, error: 'Authenticated account email required.' })
+        }
         const tpl =
           cleanType === 'order_confirmed'
             ? buildOrderConfirmationEmail(order)

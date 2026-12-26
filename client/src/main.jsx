@@ -11,7 +11,6 @@ import { ToastProvider } from './context/ToastContext'
 import './assets/styles.css'
 import './assets/hero.css'
 import './assets/animations.css'
-import './assets/admin.css'
 
 const Shop = lazy(() => import('./pages/Shop'))
 const Product = lazy(() => import('./pages/Product'))

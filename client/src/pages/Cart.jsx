@@ -12,6 +12,16 @@ export default function Cart() {
   const { activePhase } = useCampaign()
   const { products } = useProducts()
 
+  const total = cart ? cart.reduce((sum, item) => sum + item.price * item.quantity, 0) : 0
+  const shipping = total >= 999 ? 0 : 99
+  const grandTotal = total + shipping
+
+  useEffect(() => {
+    if (activePhase.allowPurchase && cart && cart.length > 0) {
+      trackViewCart(cart, grandTotal)
+    }
+  }, [activePhase.allowPurchase, cart?.length, grandTotal])
+
   if (!activePhase.allowPurchase) {
     return (
       <section className="dashboard-page">
@@ -32,15 +42,6 @@ export default function Cart() {
     )
   }
 
-  const total = cart ? cart.reduce((sum, item) => sum + item.price * item.quantity, 0) : 0
-  const shipping = total >= 999 ? 0 : 99
-  const grandTotal = total + shipping
-
-  useEffect(() => {
-    if (activePhase.allowPurchase && cart && cart.length > 0) {
-      trackViewCart(cart, grandTotal)
-    }
-  }, [activePhase.allowPurchase, cart?.length])
   const cartSlugs = new Set((cart || []).map((c) => c.slug || c.id))
   const recommendedUpsells = (products || [])
     .filter((p) => !cartSlugs.has(p.slug) && !cartSlugs.has(p.id) && normalizeStock(p.stock, DEFAULT_INITIAL_STOCK) > 0)
@@ -160,7 +161,7 @@ export default function Cart() {
             {recommendedUpsells.map((rec) => (
               <div key={rec.slug} className="pg-cart-upsell-card">
                 <Link to={`/product/${rec.slug}`} className="pg-cart-upsell-img">
-                  <img src={rec.image_url} alt={rec.name} loading="lazy" />
+                  <img src={rec.image_url} alt={rec.name} width="120" height="120" loading="lazy" />
                 </Link>
                 <div className="pg-cart-upsell-info">
                   <Link to={`/product/${rec.slug}`}>

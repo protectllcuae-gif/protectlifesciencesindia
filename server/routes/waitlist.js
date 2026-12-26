@@ -1,7 +1,49 @@
 const express = require('express')
+const crypto = require('crypto')
 const dns = require('dns').promises
 
 const router = express.Router()
+
+function getWaitlistTokenSecret(env = process.env) {
+  return String(
+    env.WAITLIST_TOKEN_SECRET ||
+      env.SMTP_PASS ||
+      env.HDFC_API_KEY ||
+      env.RAZORPAY_KEY_SECRET ||
+      env.VITE_FIREBASE_API_KEY ||
+      'pls-waitlist-token-v1'
+  ).trim()
+}
+
+function signWaitlistWelcomeToken(email, env = process.env, nowMs = Date.now()) {
+  const clean = String(email || '').trim().toLowerCase()
+  if (!clean) return ''
+  const exp = nowMs + 15 * 60_000
+  const sig = crypto
+    .createHmac('sha256', getWaitlistTokenSecret(env))
+    .update(`waitlist_welcome|${clean}|${exp}`)
+    .digest('hex')
+  return `${exp}.${sig}`
+}
+
+function verifyWaitlistWelcomeToken(email, token, env = process.env, nowMs = Date.now()) {
+  const clean = String(email || '').trim().toLowerCase()
+  const raw = String(token || '').trim()
+  const parts = raw.split('.')
+  if (!clean || parts.length !== 2) return false
+  const exp = Number(parts[0])
+  const provided = parts[1]
+  if (!Number.isFinite(exp) || exp < nowMs || !/^[0-9a-f]{64}$/i.test(provided)) {
+    return false
+  }
+  const expected = crypto
+    .createHmac('sha256', getWaitlistTokenSecret(env))
+    .update(`waitlist_welcome|${clean}|${exp}`)
+    .digest('hex')
+  const a = Buffer.from(expected, 'hex')
+  const b = Buffer.from(provided, 'hex')
+  return a.length === b.length && crypto.timingSafeEqual(a, b)
+}
 
 const rateBuckets = new Map()
 function checkWaitlistRateLimit(ip, limit = 20, windowMs = 60_000) {
@@ -23,11 +65,17 @@ function checkWaitlistRateLimit(ip, limit = 20, windowMs = 60_000) {
 
 async function verifyEmailDomainMx(domain, resolver = dns) {
   if (!domain) return { valid: false, reason: 'missing_domain' }
-  const withTimeout = (promise) =>
-    Promise.race([
+  const withTimeout = (promise) => {
+    let timer = null
+    return Promise.race([
       promise,
-      new Promise((_, reject) => setTimeout(() => reject(new Error('DNS_TIMEOUT')), 2500)),
-    ])
+      new Promise((_, reject) => {
+        timer = setTimeout(() => reject(new Error('DNS_TIMEOUT')), 2500)
+      }),
+    ]).finally(() => {
+      if (timer) clearTimeout(timer)
+    })
+  }
 
   try {
     const mxRecords = await withTimeout(resolver.resolveMx(domain))
@@ -136,16 +184,21 @@ router.post('/waitlist/validate', async (req, res) => {
       })
     }
 
-    return res.json({ valid: true, dnsChecked: mxResult.dnsChecked })
+    const welcomeToken = signWaitlistWelcomeToken(email)
+    return res.json({ valid: true, dnsChecked: mxResult.dnsChecked, welcomeToken })
   } catch (err) {
     console.error('Waitlist validation error:', err)
-    return res.json({ valid: true, dnsChecked: false })
+    const fallbackEmail = String(req.body?.email || '').trim().toLowerCase()
+    const welcomeToken = fallbackEmail ? signWaitlistWelcomeToken(fallbackEmail) : ''
+    return res.json({ valid: true, dnsChecked: false, welcomeToken })
   }
 })
 
 router.helpers = {
   checkWaitlistRateLimit,
   verifyEmailDomainMx,
+  signWaitlistWelcomeToken,
+  verifyWaitlistWelcomeToken,
 }
 
 module.exports = router

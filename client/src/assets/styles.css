@@ -14695,3 +14695,23 @@ textarea:focus-visible,
     align-items: stretch;
   }
 }
+
+/* Contact row spacing & Staging banner visual clearances */
+.contact-row-icon {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 6px;
+  flex-wrap: wrap;
+}
+
+.has-staging-banner .pls-toast-viewport {
+  top: 118px;
+}
+
+@media (max-width: 768px) {
+  .has-staging-banner .hero-d2c__content,
+  .has-staging-banner .hero-d2c {
+    padding-top: calc(var(--staging-banner-height, 34px) + 12px);
+  }
+}

@@ -23,9 +23,7 @@
     <title>Protect Life Sciences | Premium Scientific Nutraceutical Gummies</title>
     <link rel="icon" type="image/png" href="/images/protect-logo-icon.png" />
 
-    <!-- Preload responsive luxury hero images & preconnect fonts -->
-    <link rel="preload" as="image" type="image/jpeg" href="/images/hero-luxury-desktop.jpg" media="(min-width: 821px)" />
-    <link rel="preload" as="image" type="image/jpeg" href="/images/hero-luxury-mobile.jpg" media="(max-width: 820px)" />
+    <!-- Preconnect Google Fonts -->
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
 
@@ -47,23 +45,8 @@
         }
       }
     </script>
-
-    <!-- Meta Pixel Loader (PageView fired with deduplicated event_id by tracking.js) -->
-    <script>
-      !function(f,b,e,v,n,t,s)
-      {if(f.fbq)return;n=f.fbq=function(){n.callMethod?
-      n.callMethod.apply(n,arguments):n.queue.push(arguments)};
-      if(!f._fbq)f._fbq=n;n.push=n;n.loaded=!0;n.version='2.0';
-      n.queue=[];t=b.createElement(e);t.async=!0;
-      t.src=v;s=b.getElementsByTagName(e)[0];
-      s.parentNode.insertBefore(t,s)}(window, document,'script',
-      'https://connect.facebook.net/en_US/fbevents.js');
-      fbq('init', '1904288587683945');
-    </script>
-    <!-- End Meta Pixel Loader -->
   </head>
   <body>
-    <noscript><img height="1" width="1" style="display:none" src="https://www.facebook.com/tr?id=1904288587683945&ev=PageView&noscript=1" alt="" /></noscript>
     <div id="root"></div>
     <script type="module" src="/src/main.jsx"></script>
   </body>

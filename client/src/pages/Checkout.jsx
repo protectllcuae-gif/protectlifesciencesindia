@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react'
 import { Link, useOutletContext } from 'react-router-dom'
-import { db } from '../firebase'
+import { auth, db } from '../firebase'
 import { collection, addDoc, doc, getDoc, setDoc, serverTimestamp } from 'firebase/firestore'
 
 function loadRazorpayScript() {
@@ -43,8 +43,49 @@ import { adjustProductStockForOrder, createOrderAtomic, validateCartStock } from
 import OrderThankYou from '../components/OrderThankYou'
 import { useToast } from '../context/ToastContext'
 
+const INDIAN_STATES_AND_UTS = [
+  'Andaman and Nicobar Islands',
+  'Andhra Pradesh',
+  'Arunachal Pradesh',
+  'Assam',
+  'Bihar',
+  'Chandigarh',
+  'Chhattisgarh',
+  'Dadra and Nagar Haveli and Daman and Diu',
+  'Delhi',
+  'Goa',
+  'Gujarat',
+  'Haryana',
+  'Himachal Pradesh',
+  'Jammu and Kashmir',
+  'Jharkhand',
+  'Karnataka',
+  'Kerala',
+  'Ladakh',
+  'Lakshadweep',
+  'Madhya Pradesh',
+  'Maharashtra',
+  'Manipur',
+  'Meghalaya',
+  'Mizoram',
+  'Nagaland',
+  'Odisha',
+  'Puducherry',
+  'Punjab',
+  'Rajasthan',
+  'Sikkim',
+  'Tamil Nadu',
+  'Telangana',
+  'Tripura',
+  'Uttar Pradesh',
+  'Uttarakhand',
+  'West Bengal',
+]
+
 export default function Checkout() {
-  const { cart, clearCart, currentUser } = useOutletContext() || { cart: [] }
+  const outletCtx = useOutletContext() || { cart: [] }
+  const { cart, clearCart, currentUser } = outletCtx
+  const authReady = outletCtx.authReady !== false
   const { activePhase } = useCampaign()
   const { products: catalogProducts } = useProducts()
   const { showToast } = useToast()
@@ -390,10 +431,11 @@ export default function Checkout() {
       extraFields?.paymentId || basePayload?.paymentId || payload.paymentId || codAttemptIdRef.current
 
     // Authoritative server-side order creation + atomic stock deduction
+    const activeUser = currentUser || auth.currentUser
     let idToken = ''
     try {
-      if (typeof currentUser?.getIdToken === 'function') {
-        idToken = await currentUser.getIdToken()
+      if (typeof activeUser?.getIdToken === 'function') {
+        idToken = await activeUser.getIdToken()
       }
     } catch {
       idToken = ''
@@ -598,35 +640,44 @@ export default function Checkout() {
     })
 
     try {
-      localStorage.setItem(
-        'pls_pending_hdfc_order',
-        JSON.stringify({
-          orderId: sessionData.orderId,
-          sessionToken: sessionData.sessionToken || '',
-          payload: pendingPayload,
-          createdAt: Date.now(),
-        })
-      )
+      const pendingJson = JSON.stringify({
+        orderId: sessionData.orderId,
+        sessionToken: sessionData.sessionToken || '',
+        payload: pendingPayload,
+        createdAt: Date.now(),
+      })
+      sessionStorage.setItem('pls_pending_hdfc_order', pendingJson)
     } catch {
       // ignore storage errors
     }
 
     if (typeof sessionData.onRedirect === 'function') {
       sessionData.onRedirect(sessionData.sessionUrl)
-    } else {
+    } else if (
+      typeof sessionData.sessionUrl === 'string' &&
+      /^https:\/\/smartgateway\.hdfc(bank\.com|uat\.bank\.in)\//i.test(sessionData.sessionUrl)
+    ) {
       window.location.assign(sessionData.sessionUrl)
+    } else {
+      throw new CheckoutFlowError(
+        'GATEWAY_AUTH_OR_SERVER',
+        'Invalid payment gateway redirect URL received. Please try again.'
+      )
     }
     return { redirected: true, orderId: sessionData.orderId }
   }
 
   useEffect(() => {
+    if (!authReady) return
     const params = new URLSearchParams(window.location.search)
     const returnedOrderId = params.get('hdfc_order_id')
     const returnedStatus = params.get('hdfc_status') || ''
 
     let stashed = null
     try {
-      const raw = localStorage.getItem('pls_pending_hdfc_order')
+      const raw =
+        sessionStorage.getItem('pls_pending_hdfc_order') ||
+        localStorage.getItem('pls_pending_hdfc_order')
       if (raw) {
         const parsed = JSON.parse(raw)
         if (returnedOrderId) {
@@ -714,7 +765,11 @@ export default function Checkout() {
           if (silentIfAbandoned && (!verifyData.isPending || verifyRes.status >= 500)) {
             return
           }
-          const errCode = verifyData.isCancelled ? 'PAYMENT_CANCELLED' : 'PAYMENT_BANK_FAILED'
+          const errCode = verifyData.isCancelled
+            ? 'PAYMENT_CANCELLED'
+            : verifyData.isPending || verifyRes.status === 504
+            ? 'PAYMENT_PENDING_VERIFICATION'
+            : 'PAYMENT_BANK_FAILED'
           const flowErr = new CheckoutFlowError(
             errCode,
             verifyData.message || 'Payment could not be completed via HDFC SmartGateway.',
@@ -747,6 +802,8 @@ export default function Checkout() {
           paymentId: verifyData.paymentId || targetOrderId,
           hdfcOrderId: targetOrderId,
           verificationToken: verifyData.verificationToken || null,
+          paidAmount: paidTotal,
+          paidAmountPaise: verifyData.paidAmountPaise || Math.round(paidTotal * 100),
           total: paidTotal,
         }
         const finalPayload = { ...basePayload, ...paidExtras }
@@ -787,6 +844,8 @@ export default function Checkout() {
         }
 
         try {
+          sessionStorage.removeItem('pls_pending_hdfc_order')
+          sessionStorage.removeItem('pls_pending_paid_order')
           localStorage.removeItem('pls_pending_hdfc_order')
           localStorage.removeItem('pls_pending_paid_order')
         } catch {
@@ -865,7 +924,7 @@ export default function Checkout() {
         }
       }
     })()
-  }, [])
+  }, [authReady, currentUser])
 
   const handleRazorpayCheckout = async () => {
     const scriptLoaded = await loadRazorpayScript()
@@ -989,6 +1048,7 @@ export default function Checkout() {
               paymentId: response.razorpay_payment_id,
               razorpayOrderId: response.razorpay_order_id,
               verificationToken: verifyData.verificationToken || null,
+              paidAmountPaise: verifyData.paidAmountPaise || Math.round(Number(verifiedTotals.total || grandTotal) * 100),
               ...verifiedTotals,
             }
             const paidPayload = buildOrderPayload(paidExtras)
@@ -1099,6 +1159,15 @@ export default function Checkout() {
         canSaveRecovery: false,
         canSwitchCod: false,
       })
+      return
+    }
+
+    if (deliveryCheck.status === 'unserviceable') {
+      const msg =
+        deliveryCheck.summary ||
+        'This delivery pincode is currently not serviceable by our courier partners. Please try another pincode.'
+      setError(msg)
+      showToast(msg, 'warning')
       return
     }
 
@@ -1410,6 +1479,31 @@ export default function Checkout() {
     )
   }
 
+  if (!authReady && !submitted) {
+    return (
+      <section className="dashboard-page">
+        <div className="dashboard-card" style={{ textAlign: 'center', padding: '56px 32px' }}>
+          <p className="eyebrow" style={{ color: 'var(--green-mid)' }}>SECURE CHECKOUT</p>
+          <h1>Loading Your Checkout Session...</h1>
+        </div>
+      </section>
+    )
+  }
+
+  if (hdfcVerifying) {
+    return (
+      <section className="dashboard-page">
+        <div className="dashboard-card" style={{ textAlign: 'center', padding: '56px 32px' }}>
+          <p className="eyebrow" style={{ color: 'var(--green-mid)' }}>HDFC SMARTGATEWAY</p>
+          <h1>Verifying Your Payment...</h1>
+          <p style={{ marginTop: '12px', color: 'var(--text-muted)' }}>
+            Please wait while we securely confirm your payment status with HDFC Bank. Do not refresh or close this tab.
+          </p>
+        </div>
+      </section>
+    )
+  }
+
   if (!currentUser && !submitted) {
     return (
       <section className="dashboard-page">
@@ -1429,20 +1523,6 @@ export default function Checkout() {
               ← Back to Cart
             </Link>
           </div>
-        </div>
-      </section>
-    )
-  }
-
-  if (hdfcVerifying) {
-    return (
-      <section className="dashboard-page">
-        <div className="dashboard-card" style={{ textAlign: 'center', padding: '56px 32px' }}>
-          <p className="eyebrow" style={{ color: 'var(--green-mid)' }}>HDFC SMARTGATEWAY</p>
-          <h1>Verifying Your Payment...</h1>
-          <p style={{ marginTop: '12px', color: 'var(--text-muted)' }}>
-            Please wait while we securely confirm your payment status with HDFC Bank. Do not refresh or close this tab.
-          </p>
         </div>
       </section>
     )
@@ -1483,7 +1563,7 @@ export default function Checkout() {
           modal={statusModal}
           loading={loading}
           onClose={() => setStatusModal(null)}
-          onRetryPayment={() => executeCheckout('razorpay')}
+          onRetryPayment={() => executeCheckout(hdfcConfig.configured ? 'hdfc' : 'razorpay')}
           onRetryRecoverySave={handleRetryRecoverySave}
           onSwitchToCod={() => {
             setPaymentMethod('whatsapp')
@@ -1549,8 +1629,8 @@ export default function Checkout() {
             <label>City<input name="city" value={form.city} onChange={handleChange} required placeholder="Mumbai" /></label>
             <label>State
               <select name="state" value={form.state} onChange={handleChange}>
-                {['Maharashtra', 'Delhi', 'Karnataka', 'Tamil Nadu', 'Telangana', 'Gujarat', 'Rajasthan', 'Uttar Pradesh', 'West Bengal', 'Kerala'].map((s) => (
-                  <option key={s}>{s}</option>
+                {INDIAN_STATES_AND_UTS.map((s) => (
+                  <option key={s} value={s}>{s}</option>
                 ))}
               </select>
             </label>
@@ -1690,6 +1770,8 @@ export default function Checkout() {
             }}
           >
             <input
+              id="checkoutWhatsappOptIn"
+              name="whatsappOptIn"
               type="checkbox"
               checked={whatsappOptIn}
               onChange={(e) => setWhatsappOptIn(e.target.checked)}
@@ -1723,7 +1805,10 @@ export default function Checkout() {
 
           <div style={{ display: 'flex', gap: '8px', marginTop: '14px', width: '100%', minWidth: 0 }}>
             <input
+              id="checkoutCouponInput"
+              name="couponCode"
               type="text"
+              aria-label="Coupon code"
               placeholder="Coupon code (e.g. LAUNCH25)"
               value={couponInput}
               onChange={(e) => setCouponInput(e.target.value)}

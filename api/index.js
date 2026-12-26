@@ -10,6 +10,7 @@ const emailRoutes = require('../server/routes/email')
 
 const app = express()
 app.disable('x-powered-by')
+app.set('trust proxy', 1)
 
 app.use(express.urlencoded({ extended: true, limit: '100kb' }))
 app.use(
@@ -33,9 +34,17 @@ app.get('/api/health', (req, res) => {
   res.json({ ok: true, service: 'protect-life-sciences-api' })
 })
 
+app.use('/api', (_req, res) => {
+  res.status(404).json({ error: 'API endpoint not found' })
+})
+
 app.use((error, req, res, _next) => {
+  const status = Number(error?.status || error?.statusCode)
+  if (status >= 400 && status < 500) {
+    return res.status(status).json({ error: error?.message || 'Bad Request' })
+  }
   console.error('Serverless API error:', error)
-  res.status(500).json({ error: 'Internal Server Error' })
+  return res.status(500).json({ error: 'Internal Server Error' })
 })
 
 module.exports = app

@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react'
+import '../assets/admin.css'
 import { Link } from 'react-router-dom'
 import { auth, db } from '../firebase'
 import { signOut } from 'firebase/auth'

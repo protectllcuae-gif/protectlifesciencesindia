@@ -144,12 +144,19 @@ export default function Home() {
       return
     }
     try {
-      await verifyAndRegisterLead?.({ name: 'Newsletter Subscriber', whatsapp: '', email: trimmed }, 'newsletter')
+      const res = await verifyAndRegisterLead?.(
+        { name: 'Newsletter Subscriber', whatsapp: '', email: trimmed },
+        'newsletter'
+      )
+      if (res && !res.valid) {
+        setLoopStatus(res.error || 'Please enter a valid email address.')
+        return
+      }
+      setLoopStatus('Subscribed! Watch your inbox for new arrivals & wellness offers.')
+      setLoopEmail('')
     } catch {
-      // Fall back gracefully if backend lead endpoint is optional
+      setLoopStatus('Could not subscribe right now. Please try again in a moment.')
     }
-    setLoopStatus('Subscribed! Watch your inbox for new arrivals & wellness offers.')
-    setLoopEmail('')
   }
 
   const activeBundles = (
@@ -431,7 +438,10 @@ export default function Home() {
               <p>Subscribe to our newsletter and be the first to know about new arrivals and wellness offers.</p>
               <form className="stay-in-loop-card__form" onSubmit={handleLoopSubmit}>
                 <input
+                  id="newsletterEmail"
+                  name="email"
                   type="email"
+                  autoComplete="email"
                   value={loopEmail}
                   onChange={(e) => setLoopEmail(e.target.value)}
                   placeholder="Enter your email address"
@@ -451,9 +461,15 @@ export default function Home() {
       <section className="cta-band">
         <div className="container cta-wrap">
           <h2>The Science of Health. The Joy of Taste.</h2>
-          <Link to="/shop" className="btn btn-gold">
-            Shop Now
-          </Link>
+          {activePhase.allowPurchase ? (
+            <Link to="/shop" className="btn btn-gold">
+              Shop Now
+            </Link>
+          ) : (
+            <a href="#early-access" className="btn btn-gold">
+              Join Early Access
+            </a>
+          )}
         </div>
       </section>
     </div>

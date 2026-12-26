@@ -3,6 +3,17 @@ const fs = require('fs')
 
 const TOKEN_ENDPOINT = 'https://oauth2.googleapis.com/token'
 const FIRESTORE_SCOPE = 'https://www.googleapis.com/auth/datastore'
+const DEFAULT_FETCH_TIMEOUT_MS = 5500
+
+async function fetchWithTimeout(fetchImpl, url, options = {}, timeoutMs = DEFAULT_FETCH_TIMEOUT_MS) {
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), timeoutMs)
+  try {
+    return await fetchImpl(url, { ...options, signal: controller.signal })
+  } finally {
+    clearTimeout(timer)
+  }
+}
 
 let tokenCache = { key: null, accessToken: null, expiresAt: 0 }
 
@@ -109,7 +120,7 @@ async function getAccessToken({ env = process.env, fetchImpl = global.fetch } = 
     assertion,
   }).toString()
 
-  const res = await fetchImpl(TOKEN_ENDPOINT, {
+  const res = await fetchWithTimeout(fetchImpl, TOKEN_ENDPOINT, {
     method: 'POST',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
     body,
@@ -208,7 +219,7 @@ function serverTimestampMarker(date = new Date()) {
  * Supports `tx.get(collection, docId)`, `tx.set(collection, docId, data)`,
  * and `tx.update(collection, docId, partialData)`.
  */
-async function runFirestoreTransaction(callback, { env = process.env, fetchImpl = global.fetch } = {}) {
+async function executeSingleTransaction(callback, { env = process.env, fetchImpl = global.fetch } = {}) {
   const { accessToken, projectId } = await getAccessToken({ env, fetchImpl })
   const dbBase = `projects/${projectId}/databases/(default)/documents`
   const apiBase = `https://firestore.googleapis.com/v1/${dbBase}`
@@ -218,7 +229,7 @@ async function runFirestoreTransaction(callback, { env = process.env, fetchImpl 
     Accept: 'application/json',
   }
 
-  const beginRes = await fetchImpl(`${apiBase}:beginTransaction`, {
+  const beginRes = await fetchWithTimeout(fetchImpl, `${apiBase}:beginTransaction`, {
     method: 'POST',
     headers,
     body: JSON.stringify({ options: { readWrite: {} } }),
@@ -236,7 +247,7 @@ async function runFirestoreTransaction(callback, { env = process.env, fetchImpl 
   const tx = {
     async get(collectionName, docId) {
       const url = `${apiBase}/${encodeURIComponent(collectionName)}/${encodeURIComponent(docId)}?transaction=${encodeURIComponent(transaction)}`
-      const res = await fetchImpl(url, { method: 'GET', headers })
+      const res = await fetchWithTimeout(fetchImpl, url, { method: 'GET', headers })
       if (res.status === 404) {
         return { exists: false, id: docId, data: null }
       }
@@ -278,7 +289,7 @@ async function runFirestoreTransaction(callback, { env = process.env, fetchImpl 
 
   try {
     const result = await callback(tx)
-    const commitRes = await fetchImpl(`${apiBase}:commit`, {
+    const commitRes = await fetchWithTimeout(fetchImpl, `${apiBase}:commit`, {
       method: 'POST',
       headers,
       body: JSON.stringify({ transaction, writes }),
@@ -292,13 +303,64 @@ async function runFirestoreTransaction(callback, { env = process.env, fetchImpl 
     }
     return result
   } catch (err) {
-    await fetchImpl(`${apiBase}:rollback`, {
+    await fetchWithTimeout(fetchImpl, `${apiBase}:rollback`, {
       method: 'POST',
       headers,
       body: JSON.stringify({ transaction }),
-    }).catch(() => {})
+    }, 3000).catch(() => {})
     throw err
   }
+}
+
+async function runFirestoreTransaction(callback, opts = {}) {
+  const maxRetries = Number.isInteger(opts.maxRetries) ? opts.maxRetries : 2
+  let lastErr = null
+  for (let attempt = 0; attempt <= maxRetries; attempt += 1) {
+    try {
+      return await executeSingleTransaction(callback, opts)
+    } catch (err) {
+      lastErr = err
+      if (err?.code === 'FIRESTORE_TX_CONFLICT' && attempt < maxRetries) {
+        await new Promise((r) => setTimeout(r, 120 * (attempt + 1)))
+        continue
+      }
+      throw err
+    }
+  }
+  throw lastErr
+}
+
+async function getFirestoreDoc(collectionName, docId, { env = process.env, fetchImpl = global.fetch } = {}) {
+  const { accessToken, projectId } = await getAccessToken({ env, fetchImpl })
+  const url = `https://firestore.googleapis.com/v1/projects/${projectId}/databases/(default)/documents/${encodeURIComponent(collectionName)}/${encodeURIComponent(docId)}`
+  const res = await fetchWithTimeout(fetchImpl, url, {
+    method: 'GET',
+    headers: { Authorization: `Bearer ${accessToken}`, Accept: 'application/json' },
+  })
+  if (res.status === 404) return { exists: false, id: docId, data: null }
+  const json = await res.json().catch(() => null)
+  if (!res.ok) return { exists: false, id: docId, data: null }
+  const parsed = fromFirestoreDoc(json)
+  return { exists: Boolean(parsed), id: docId, data: parsed?.data || null }
+}
+
+async function setFirestoreDoc(collectionName, docId, data, { env = process.env, fetchImpl = global.fetch, merge = true } = {}) {
+  const { accessToken, projectId } = await getAccessToken({ env, fetchImpl })
+  const cleanKeys = Object.keys(data).filter((k) => data[k] !== undefined)
+  const maskQs = merge && cleanKeys.length > 0
+    ? `?${cleanKeys.map((k) => `updateMask.fieldPaths=${encodeURIComponent(k)}`).join('&')}`
+    : ''
+  const url = `https://firestore.googleapis.com/v1/projects/${projectId}/databases/(default)/documents/${encodeURIComponent(collectionName)}/${encodeURIComponent(docId)}${maskQs}`
+  const res = await fetchWithTimeout(fetchImpl, url, {
+    method: 'PATCH',
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      'Content-Type': 'application/json',
+      Accept: 'application/json',
+    },
+    body: JSON.stringify({ fields: toFirestoreFields(data) }),
+  })
+  return res.ok
 }
 
 module.exports = {
@@ -312,4 +374,6 @@ module.exports = {
   fromFirestoreDoc,
   serverTimestampMarker,
   runFirestoreTransaction,
+  getFirestoreDoc,
+  setFirestoreDoc,
 }

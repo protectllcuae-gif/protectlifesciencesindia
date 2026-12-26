@@ -83,7 +83,7 @@ test('buildDomesticB2cOrderPayload builds spec-compliant Prepaid and COD B2C pay
   const codPayload = bigship.buildDomesticB2cOrderPayload({
     order: {
       id: 'ord_cod_456',
-      name: 'Asha Patel',
+      name: 'Asha_Patel-123 (VIP)',
       phone: '9820112233',
       address: '45 CG Road, Navrangpura',
       city: 'Ahmedabad',
@@ -98,6 +98,8 @@ test('buildDomesticB2cOrderPayload builds spec-compliant Prepaid and COD B2C pay
     config: TEST_CONFIG,
   })
 
+  assert.equal(codPayload.MasterOrderShippingName, 'Asha Patel VIP')
+  assert.match(codPayload.MasterOrderShippingName, /^[a-zA-Z\s.&]+$/)
   assert.equal(codPayload.MasterOrderPaymentMode, 2)
   assert.equal(codPayload.boxes[0].dimensions[0].length, 11)
   assert.equal(codPayload.boxes[0].dimensions[0].breadth, 11)

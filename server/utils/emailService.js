@@ -220,8 +220,21 @@ function buildOrderStatusEmail(order = {}, type = 'cancelled') {
   }
 }
 
+function sanitizeLeadName(raw) {
+  const cleaned = String(raw || '')
+    .replace(/https?:\/\/\S+/gi, '')
+    .replace(/www\.\S+/gi, '')
+    .replace(/[@\r\n<>]/g, '')
+    .replace(/[^a-zA-Z0-9\s.'-]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 60)
+  return cleaned.length >= 2 ? cleaned : 'Early Access Member'
+}
+
 function buildEarlyAccessWelcomeEmail(lead = {}) {
-  const name = escapeHtml(lead.name || 'Early Access Member')
+  const safeName = sanitizeLeadName(lead.name)
+  const name = escapeHtml(safeName)
   const bodyHtml = `
     <p style="margin:0 0 14px;">Hi <strong>${name}</strong>,</p>
     <p style="margin:0 0 14px;">Thank you for joining the <strong>Protect Gummies Early Access</strong> list! You&apos;re officially reserved for priority launch access and an exclusive Early Access discount the moment ordering opens.</p>
@@ -238,7 +251,7 @@ function buildEarlyAccessWelcomeEmail(lead = {}) {
       bodyHtml,
       includeUnsubscribe: true,
     }),
-    text: `Hi ${lead.name || 'Member'}, thank you for joining Protect Gummies Early Access! We'll notify you first with your exclusive launch discount when ordering opens. Preview the lineup at ${SITE_URL}/shop. To unsubscribe, reply UNSUBSCRIBE or visit ${SITE_URL}/data-deletion.`,
+    text: `Hi ${safeName}, thank you for joining Protect Gummies Early Access! We'll notify you first with your exclusive launch discount when ordering opens. Preview the lineup at ${SITE_URL}/shop. To unsubscribe, reply UNSUBSCRIBE or visit ${SITE_URL}/data-deletion.`,
   }
 }
 
@@ -263,8 +276,29 @@ async function sendEmail({ to, subject, html, text }, { env = process.env, maile
   return { sent: true, messageId: info?.messageId || null }
 }
 
+/**
+ * Awaits SMTP delivery within a bounded deadline so Vercel Serverless functions
+ * do not freeze mid-handshake while keeping API responses snappy.
+ */
+async function sendEmailReliably(payload, { env = process.env, mailer = nodemailer, timeoutMs = 4500 } = {}) {
+  let timer = null
+  try {
+    const sendPromise = sendEmail(payload, { env, mailer }).catch((err) => ({
+      sent: false,
+      error: err?.message || 'SMTP send failed',
+    }))
+    const timeoutPromise = new Promise((resolve) => {
+      timer = setTimeout(() => resolve({ sent: false, timedOut: true }), timeoutMs)
+    })
+    return await Promise.race([sendPromise, timeoutPromise])
+  } finally {
+    if (timer) clearTimeout(timer)
+  }
+}
+
 module.exports = {
   escapeHtml,
+  sanitizeLeadName,
   getSmtpConfig,
   getEmailConfigStatus,
   buildOrderConfirmationEmail,
@@ -272,4 +306,5 @@ module.exports = {
   buildOrderStatusEmail,
   buildEarlyAccessWelcomeEmail,
   sendEmail,
+  sendEmailReliably,
 }

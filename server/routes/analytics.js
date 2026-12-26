@@ -5,7 +5,7 @@ const {
   evaluateAbandonedSessions,
   deriveOrderLifecycleStatuses,
 } = require('../utils/analyticsEngine')
-const { verifyRoleRequest } = require('./bigship')
+const { verifyFirebaseUser, verifyRoleRequest } = require('./bigship')
 
 const router = express.Router()
 const capiRateBuckets = new Map()
@@ -50,9 +50,18 @@ router.get('/analytics/status', (_req, res) => {
  * Server-side Meta Conversions API relay with SHA-256 PII hashing & exact event_id deduplication.
  */
 router.post('/analytics/meta-capi', async (req, res) => {
-  const clientIp = req.ip || req.socket?.remoteAddress || ''
+  const rawIp = req.headers['x-vercel-forwarded-for'] || req.headers['x-real-ip'] || req.ip || ''
+  const clientIp = String(rawIp).split(',')[0].trim() || 'unknown'
   if (!checkCapiRateLimit(clientIp)) {
     return res.status(429).json({ ok: false, error: 'Too many analytics events.' })
+  }
+
+  // Require an authenticated Firebase user before relaying Purchase events to Meta CAPI (prevents ROAS poisoning)
+  if (String(req.body?.eventName || '').trim() === 'Purchase') {
+    const auth = await verifyFirebaseUser(req)
+    if (!auth.ok) {
+      return res.status(401).json({ ok: false, error: 'Authenticated session required for Purchase analytics.' })
+    }
   }
 
   const built = buildMetaCapiPayload(req.body || {}, {

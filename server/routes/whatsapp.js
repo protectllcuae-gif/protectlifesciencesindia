@@ -13,6 +13,11 @@ const {
   getPrimaryProductName,
 } = require('../utils/whatsappNotifications')
 const { verifyRoleRequest } = require('./bigship')
+const {
+  isServiceAccountConfigured,
+  getFirestoreDoc,
+  setFirestoreDoc,
+} = require('../utils/firestoreAdmin')
 
 const router = express.Router()
 
@@ -63,8 +68,7 @@ function timingSafeStringMatch(a, b) {
 function verifyMetaWebhookSignature(req) {
   const appSecret = (process.env.WHATSAPP_APP_SECRET || '').trim()
   if (!appSecret) {
-    const isProd = process.env.NODE_ENV === 'production' || process.env.VERCEL === '1'
-    return !isProd
+    return process.env.ALLOW_UNSIGNED_WEBHOOKS === 'true' || process.env.NODE_ENV === 'test'
   }
   const signatureHeader = String(req.get('x-hub-signature-256') || '')
   if (!signatureHeader.startsWith('sha256=')) return false
@@ -238,8 +242,22 @@ router.post('/whatsapp/webhook', async (req, res) => {
   const cleanFrom = normalizeWhatsAppPhone(incoming.from)
   if (cleanFrom && botResult.optOutChange === 'opt_out') {
     runtimeOptOutPhones.add(cleanFrom)
+    if (isServiceAccountConfigured()) {
+      await setFirestoreDoc('whatsappOptOuts', cleanFrom, {
+        phone: cleanFrom,
+        optedOut: true,
+        updatedAt: new Date().toISOString(),
+      }).catch(() => {})
+    }
   } else if (cleanFrom && botResult.optOutChange === 'opt_in') {
     runtimeOptOutPhones.delete(cleanFrom)
+    if (isServiceAccountConfigured()) {
+      await setFirestoreDoc('whatsappOptOuts', cleanFrom, {
+        phone: cleanFrom,
+        optedOut: false,
+        updatedAt: new Date().toISOString(),
+      }).catch(() => {})
+    }
   }
   try {
     const delivery = await sendMetaCloudReply({ to: incoming.from, botResult })
@@ -298,7 +316,12 @@ router.post('/whatsapp/notify/order-event', async (req, res) => {
   if (!cleanPhone) {
     return res.status(400).json({ ok: false, error: 'Valid customer phone number is required.' })
   }
-  if (order.whatsappOptIn === false || runtimeOptOutPhones.has(cleanPhone)) {
+  let persistedOptOut = false
+  if (isServiceAccountConfigured()) {
+    const snap = await getFirestoreDoc('whatsappOptOuts', cleanPhone).catch(() => ({ exists: false }))
+    persistedOptOut = Boolean(snap.exists && snap.data?.optedOut === true)
+  }
+  if (order.whatsappOptIn === false || runtimeOptOutPhones.has(cleanPhone) || persistedOptOut) {
     return res.json({ ok: true, skipped: true, reason: 'customer_opted_out' })
   }
 

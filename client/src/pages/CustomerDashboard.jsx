@@ -445,7 +445,7 @@ export default function CustomerDashboard() {
             <div className="cd-profile-text">
               <span className="cd-member-pill">
                 <ShieldCheck size={12} aria-hidden="true" />
-                Verified Member
+                {currentUser.emailVerified ? 'Verified Member' : 'Member Account'}
               </span>
               <h1>Welcome back{currentUser.displayName ? `, ${currentUser.displayName}` : ''}!</h1>
               <p>{currentUser.email}</p>

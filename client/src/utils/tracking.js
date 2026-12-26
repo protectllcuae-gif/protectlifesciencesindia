@@ -91,21 +91,21 @@ export function hasStoredAnalyticsConsent() {
 }
 
 export function getAnalyticsConsent() {
-  if (typeof window === 'undefined') return { analytics: true, marketing: true }
+  if (typeof window === 'undefined') return { analytics: false, marketing: false }
   try {
     const raw = localStorage.getItem(CONSENT_KEY)
     if (raw) {
       const parsed = JSON.parse(raw)
       return {
-        analytics: parsed.analytics !== false,
-        marketing: parsed.marketing !== false,
+        analytics: parsed.analytics === true,
+        marketing: parsed.marketing === true,
         updatedAt: parsed.updatedAt || null,
       }
     }
   } catch {
-    // default
+    // default opt-in required
   }
-  return { analytics: true, marketing: true }
+  return { analytics: false, marketing: false }
 }
 
 export function setAnalyticsConsent(next = {}) {
@@ -334,6 +334,18 @@ function sendMetaCapiBeacon(eventName, eventId, customData = {}, userInfo = {}) 
   })
 
   try {
+    if (eventName === 'Purchase' && userInfo.idToken) {
+      fetch('/api/analytics/meta-capi', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${userInfo.idToken}`,
+        },
+        body,
+        keepalive: true,
+      }).catch(() => {})
+      return
+    }
     if (typeof navigator !== 'undefined' && typeof navigator.sendBeacon === 'function') {
       const blob = new Blob([body], { type: 'application/json' })
       navigator.sendBeacon('/api/analytics/meta-capi', blob)
@@ -474,6 +486,8 @@ export function initAnalytics() {
 
 export function trackPageView(pathname = '') {
   if (typeof window === 'undefined' || isTestEnv()) return
+  const consent = getAnalyticsConsent()
+  if (!consent.analytics && !consent.marketing) return
   const path = pathname || window.location.pathname || '/'
   const now = Date.now()
   // Deduplicate accidental double React strict-mode / rapid same-path mounts within 600ms

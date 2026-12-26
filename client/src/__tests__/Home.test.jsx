@@ -59,6 +59,12 @@ describe('Home page', () => {
     fireEvent.change(emailInput, { target: { value: 'wellness@example.com' } })
     fireEvent.submit(form)
     await waitFor(() =>
+      expect(screen.getByText(/Please enter a real personal or business email address/i)).toBeInTheDocument()
+    )
+
+    fireEvent.change(emailInput, { target: { value: 'riya.sharma@gmail.com' } })
+    fireEvent.submit(form)
+    await waitFor(() =>
       expect(screen.getByText(/Subscribed! Watch your inbox/i)).toBeInTheDocument()
     )
   })

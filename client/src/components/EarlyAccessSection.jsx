@@ -49,12 +49,13 @@ export default function EarlyAccessSection({
       }
       const savedLead = res.lead || { name: name.trim(), email: email.trim() }
       setRegisteredLead(savedLead)
-      if (!import.meta.env?.VITEST) {
+      if (!import.meta.env?.VITEST && res.welcomeToken) {
         fetch('/api/email/notify', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             type: 'early_access_welcome',
+            welcomeToken: res.welcomeToken,
             lead: { name: savedLead.name || name.trim(), email: savedLead.email || email.trim() },
           }),
         }).catch(() => {})
@@ -131,8 +132,11 @@ export default function EarlyAccessSection({
                   )}
 
                   <input
+                    id="eaFullName"
+                    name="name"
                     type="text"
                     required
+                    autoComplete="name"
                     aria-label="Full Name"
                     placeholder="Full Name"
                     value={name}
@@ -140,8 +144,11 @@ export default function EarlyAccessSection({
                     className="ea-input"
                   />
                   <input
+                    id="eaEmail"
+                    name="email"
                     type="email"
                     required
+                    autoComplete="email"
                     aria-label="Email Address"
                     placeholder="Email Address"
                     value={email}
@@ -149,17 +156,22 @@ export default function EarlyAccessSection({
                     className="ea-input"
                   />
                   <input
+                    id="eaWhatsApp"
+                    name="whatsapp"
                     type="tel"
                     required
+                    autoComplete="tel"
                     aria-label="WhatsApp Number"
-                    placeholder="WhatsApp Number (10-digit mobile)"
+                    placeholder="WhatsApp Number (10 digits)"
                     value={whatsapp}
                     onChange={(e) => setWhatsapp(e.target.value)}
                     className="ea-input"
                   />
 
-                  <label className="ea-consent-check">
+                  <label className="ea-consent-check" htmlFor="eaAgeConsent">
                     <input
+                      id="eaAgeConsent"
+                      name="ageConsent"
                       type="checkbox"
                       checked={ageConsent}
                       onChange={(e) => {

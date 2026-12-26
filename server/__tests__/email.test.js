@@ -104,6 +104,17 @@ test('POST /api/email/notify enforces staff RBAC on order_shipped and prevents c
   })
 
   await withServer(router, async (baseUrl) => {
+    // Unauthenticated early_access_welcome without signed waitlist token must be blocked (prevents spam relay!)
+    const spamRes = await fetch(`${baseUrl}/api/email/notify`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        type: 'early_access_welcome',
+        lead: { name: 'Click https://evil.test', email: 'victim@example.com' },
+      }),
+    })
+    assert.equal(spamRes.status, 403)
+
     // Non-staff blocked from order_shipped
     const blocked = await fetch(`${baseUrl}/api/email/notify`, {
       method: 'POST',

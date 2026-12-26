@@ -506,7 +506,13 @@ export function CampaignProvider({ children }) {
       return next
     })
 
-    trackLead({ source, phase: phaseId })
+    trackLead({
+      source,
+      phase: phaseId,
+      email: leadRecord.email,
+      whatsapp: leadRecord.whatsapp,
+      name: leadRecord.name,
+    })
     return leadRecord
   }
 
@@ -530,7 +536,8 @@ export function CampaignProvider({ children }) {
   }
 
   const verifyAndRegisterLead = async (input, source = 'hero_waitlist') => {
-    const check = validateWaitlistLead(input)
+    const isNewsletterOnly = source === 'newsletter'
+    const check = validateWaitlistLead(input, { requireWhatsApp: !isNewsletterOnly })
     if (!check.valid) {
       return { valid: false, error: check.error }
     }
@@ -545,6 +552,7 @@ export function CampaignProvider({ children }) {
       }
     }
 
+    let welcomeToken = ''
     if (!isTestEnv && !input?.emailVerified) {
       try {
         const controller = new AbortController()
@@ -556,28 +564,29 @@ export function CampaignProvider({ children }) {
           body: JSON.stringify({ email: check.lead.email }),
         })
         clearTimeout(timer)
+        const data = await res.json().catch(() => ({}))
         if (res.status === 400 || res.status === 429) {
-          const data = await res.json().catch(() => ({}))
           return { valid: false, error: data.error || 'Please check your email address.' }
+        }
+        if (data?.welcomeToken) {
+          welcomeToken = String(data.welcomeToken)
         }
       } catch {
         // Fail open when backend API/DNS is unreachable
       }
     }
 
-    const lead = registerEmail(
-      {
-        ...check.lead,
-        authProvider: input?.authProvider || 'form',
-        emailVerified: Boolean(input?.emailVerified),
-      },
-      source
-    )
-    if (!lead) {
-      return { valid: false, error: 'This email or WhatsApp number is already registered.' }
+    const leadCandidate = {
+      ...check.lead,
+      authProvider: input?.authProvider || 'form',
+      emailVerified: Boolean(input?.emailVerified),
+      phaseId,
+      source,
+      registeredAt: new Date().toISOString(),
     }
+
     try {
-      await persistLeadToFirestore(lead, source)
+      await persistLeadToFirestore(leadCandidate, source)
     } catch (err) {
       console.warn('Could not persist waitlist signup to Firestore:', err?.message || err)
       return {
@@ -585,7 +594,9 @@ export function CampaignProvider({ children }) {
         error: 'Could not save your VIP spot right now. Please try again in a moment.',
       }
     }
-    return { valid: true, lead }
+
+    const lead = registerEmail(leadCandidate, source) || leadCandidate
+    return { valid: true, lead, welcomeToken }
   }
 
   const toggleWishlist = (slug) => {

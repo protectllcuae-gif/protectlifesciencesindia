@@ -226,7 +226,22 @@ export default function AnalyticsDashboard() {
     })
 
     const validOrders = ordersInRange.filter((o) => !isNonRevenueStatus(o.status))
-    const revenue = validOrders.reduce((sum, o) => sum + (Number(o.total || o.totalAmount) || 0), 0)
+    // Separate Collected Revenue (paid prepaid + delivered/remitted COD) from pending COD orders
+    const collectedRevenue = validOrders.reduce((sum, o) => {
+      const amount = Number(o.total || o.totalAmount) || 0
+      const isCod =
+        /cod|whatsapp/i.test(String(o.paymentMethod || '')) ||
+        String(o.paymentStatus || '').toLowerCase() === 'cod_pending'
+      if (!isCod) {
+        return String(o.paymentStatus || 'paid').toLowerCase() === 'paid' ? sum + amount : sum
+      }
+      const st = String(o.status || '').toLowerCase()
+      const remit = String(o.codRemittanceStatus || '').toLowerCase()
+      return st === 'delivered' || remit === 'remitted' || remit === 'collected_pending_remittance'
+        ? sum + amount
+        : sum
+    }, 0)
+    const revenue = collectedRevenue
     const avgOrderValue = validOrders.length > 0 ? Math.round(revenue / validOrders.length) : 0
     const pendingOrders = ordersInRange.filter(
       (o) => String(o.status || 'pending').toLowerCase() === 'pending'
