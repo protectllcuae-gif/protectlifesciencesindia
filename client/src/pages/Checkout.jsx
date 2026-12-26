@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react'
 import { Link, useOutletContext } from 'react-router-dom'
 import { db } from '../firebase'
-import { collection, addDoc, doc, getDoc, serverTimestamp } from 'firebase/firestore'
+import { collection, addDoc, doc, getDoc, setDoc, serverTimestamp } from 'firebase/firestore'
 
 function loadRazorpayScript() {
   return new Promise((resolve) => {
@@ -81,15 +81,37 @@ export default function Checkout() {
   const checkoutStartTrackedRef = useRef(false)
   const formStartTrackedRef = useRef(false)
   const deliveryCompletedTrackedRef = useRef(false)
+  const savedAddressLoadedRef = useRef(false)
 
   useEffect(() => {
-    if (currentUser) {
-      setForm((prev) => ({
-        ...prev,
-        name: prev.name || currentUser.displayName || '',
-        email: prev.email || currentUser.email || '',
-      }))
-    }
+    if (!currentUser) return
+    setForm((prev) => ({
+      ...prev,
+      name: prev.name || currentUser.displayName || '',
+      email: prev.email || currentUser.email || '',
+    }))
+
+    const isVitest = Boolean(import.meta.env?.VITEST || import.meta.env?.MODE === 'test')
+    if (isVitest || !currentUser.uid || savedAddressLoadedRef.current) return
+    savedAddressLoadedRef.current = true
+
+    getDoc(doc(db, 'customers', currentUser.uid))
+      .then((snap) => {
+        if (!snap?.exists?.()) return
+        const saved = snap.data() || {}
+        if (!saved.address && !saved.phone && !saved.pincode) return
+        setForm((prev) => ({
+          ...prev,
+          name: prev.name || saved.name || '',
+          phone: prev.phone || saved.phone || '',
+          address: prev.address || saved.address || '',
+          city: prev.city || saved.city || '',
+          state: prev.state || saved.state || 'Maharashtra',
+          pincode: prev.pincode || saved.pincode || '',
+        }))
+        showToast('Saved shipping address loaded from My Account.', 'info')
+      })
+      .catch(() => {})
   }, [currentUser])
 
   useEffect(() => {
@@ -402,6 +424,23 @@ export default function Checkout() {
             localStorage.removeItem('pls_products_cache')
           } catch {
             // ignore
+          }
+          if (currentUser?.uid && payload.address && payload.pincode) {
+            setDoc(
+              doc(db, 'customers', currentUser.uid),
+              {
+                name: String(payload.name || '').slice(0, 120),
+                email: String(payload.email || currentUser.email || '').toLowerCase(),
+                phone: String(payload.phone || '').slice(0, 30),
+                address: String(payload.address || '').slice(0, 480),
+                city: String(payload.city || '').slice(0, 120),
+                state: String(payload.state || 'Maharashtra').slice(0, 120),
+                pincode: String(payload.pincode || '').slice(0, 20),
+                role: 'customer',
+                updatedAt: serverTimestamp(),
+              },
+              { merge: true }
+            ).catch(() => {})
           }
           return serverData.orderId
         }

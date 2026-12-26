@@ -8,6 +8,7 @@ import {
   ChevronUp,
   ClipboardCheck,
   Copy,
+  FileText,
   MapPin,
   Package,
   RefreshCw,
@@ -17,6 +18,7 @@ import {
   XCircle,
 } from 'lucide-react'
 import { useToast } from '../context/ToastContext'
+import { openPrintableOrderInvoice } from '../utils/invoiceGenerator'
 
 export const ORDER_JOURNEY_STEPS = [
   {
@@ -515,15 +517,32 @@ export default function OrderStatusTracker({
       {/* Action Footer */}
       {!isEditingAction && (
         <div className="ost-actions">
-          <button
-            type="button"
-            className="ost-action-btn ost-action-btn--muted"
-            onClick={() => setDetailsOpen((prev) => !prev)}
-            aria-expanded={detailsOpen}
-          >
-            {detailsOpen ? <ChevronUp size={14} aria-hidden="true" /> : <ChevronDown size={14} aria-hidden="true" />}
-            <span>{detailsOpen ? 'Hide Details' : 'Order Details'}</span>
-          </button>
+          <div className="ost-actions__left">
+            <button
+              type="button"
+              className="ost-action-btn ost-action-btn--muted"
+              onClick={() => setDetailsOpen((prev) => !prev)}
+              aria-expanded={detailsOpen}
+            >
+              {detailsOpen ? <ChevronUp size={14} aria-hidden="true" /> : <ChevronDown size={14} aria-hidden="true" />}
+              <span>{detailsOpen ? 'Hide Details' : 'Order Details'}</span>
+            </button>
+            <button
+              type="button"
+              className="ost-action-btn ost-action-btn--muted"
+              onClick={() => {
+                const opened = openPrintableOrderInvoice(order)
+                if (opened) {
+                  showToast('Receipt opened — tap Print / Save as PDF.', 'info')
+                } else {
+                  showToast('Pop-up blocked — allow pop-ups to open your invoice.', 'warning')
+                }
+              }}
+            >
+              <FileText size={13} aria-hidden="true" />
+              <span>Invoice / Receipt</span>
+            </button>
+          </div>
 
           <div className="ost-actions__right">
             {(order.bigshipOrderId || awbCode) && (
