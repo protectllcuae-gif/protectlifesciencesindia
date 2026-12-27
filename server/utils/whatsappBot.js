@@ -150,7 +150,7 @@ function generateBotReply(rawMessage, options = {}) {
       intent: 'menu',
       reply:
         'Welcome to *Protect Life Sciences* (Protect Gummies)! 🌿\n\n' +
-        'Pharma-grade, FSSAI-licensed, 100% vegetarian & sugar-free gummies delivered across India.\n\n' +
+        'Pharma-grade, FSSAI-licensed, clean-label & sugar-free gummies delivered across India.\n\n' +
         'Reply with an option or topic:\n' +
         '1️⃣ *Products & Prices*\n' +
         '2️⃣ *Recommend by Goal* (Sleep, Weight, Skin, Energy, Kids)\n' +
@@ -223,7 +223,7 @@ function generateBotReply(rawMessage, options = {}) {
       reply:
         '🛡️ *The Protect Standard*\n\n' +
         '• Pharma-grade nutraceuticals crafted under USA technical guidance\n' +
-        '• FSSAI licensed, 100% vegetarian pectin, and zero added sugar\n' +
+        '• FSSAI licensed, zero artificial colours, and zero added sugar\n' +
         '• Lab-tested purity with zero artificial colours.\n\n' +
         'Which wellness goal are you shopping for (*Sleep*, *Weight*, *Skin/Hair*, *Energy*, or *Immunity*)?',
       quickReplies: ['Sleep & Calm', 'Weight Care', 'Skin & Hair', 'Energy & Stamina'],

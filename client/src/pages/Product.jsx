@@ -433,7 +433,7 @@ export default function Product() {
             {activeTab === 'ingredients' && (
               <div className="pdp-simple-tab">
                 <h3>Key Active Ingredients</h3>
-                <p>{product.ingredients || 'Clinically backed vitamins, botanical extracts, and 100% vegetarian pectin base with zero artificial colours.'}</p>
+                <p>{product.ingredients || 'Clinically backed vitamins, botanical extracts, and clean-label pectin base with zero artificial colours.'}</p>
               </div>
             )}
 
@@ -447,7 +447,7 @@ export default function Product() {
             {activeTab === 'nutrition' && (
               <div className="pdp-simple-tab">
                 <h3>Quality &amp; Nutritional Standards</h3>
-                <p>Manufactured in pharma-grade, lab-tested facilities. 100% Vegetarian, FSSAI Licensed, Zero Added Sugar, Gluten-Free.</p>
+                <p>Manufactured in pharma-grade, lab-tested facilities. FSSAI Licensed, Zero Added Sugar, Gluten-Free, Lab-Tested.</p>
               </div>
             )}
 

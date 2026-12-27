@@ -27,7 +27,7 @@ export default function About() {
             Protect Life Sciences was built with a straightforward belief: daily health shouldn&apos;t feel like swallowing another chalky pill from the back of a drawer.
           </p>
           <p style={{ marginTop: '16px' }}>
-            Under technical guidance from our USA formulation team and produced in pharma-grade clean-label facilities, every Protect Gummy delivers bioavailable vitamins, minerals, and botanicals in a 100% vegetarian, sugar-free format.
+            Under technical guidance from our USA formulation team and produced in pharma-grade clean-label facilities, every Protect Gummy delivers bioavailable vitamins, minerals, and botanicals in a clean-label, sugar-free gummy format.
           </p>
           <p style={{ marginTop: '16px' }}>
             From restful Magnesium and Melatonin to vibrant Glutathione, Vitamin C, and Shilajit, each batch goes through strict quality and stability checks across 20+ global markets and nationwide delivery across India.
@@ -59,7 +59,7 @@ export default function About() {
             </div>
             <div className="cert-card">
               <h3>Clean Formulation</h3>
-              <p>100% vegetarian pectin base, zero added sugar, and no artificial synthetic dyes.</p>
+              <p>Fruit-pectin base, zero added sugar, and no artificial synthetic dyes.</p>
             </div>
           </div>
         </div>

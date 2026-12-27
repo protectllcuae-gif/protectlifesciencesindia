@@ -42,7 +42,7 @@ const PROTECT_STORY_CHAPTERS = [
     key: 'what-makes-different',
     eyebrow: '04 · THE PROTECT STANDARD',
     title: 'What Makes Protect Different',
-    body: 'Formulated under technical guidance from our USA team in pharma-grade clean-label facilities—100% vegetarian, zero artificial colours, and lab-tested purity.',
+    body: 'Formulated under technical guidance from our USA team in pharma-grade clean-label facilities—zero added sugar, zero artificial colours, and lab-tested purity.',
   },
 ]
 
@@ -248,7 +248,7 @@ export default function Home() {
             </div>
             <div className="hero-d2c__trust-item">
               <Leaf size={18} strokeWidth={1.7} aria-hidden="true" />
-              <span>100% Vegetarian · Zero Sugar</span>
+              <span>Zero Added Sugar · Clean Label</span>
             </div>
             <div className="hero-d2c__trust-item">
               <CheckCircle2 size={18} strokeWidth={1.7} aria-hidden="true" />
