@@ -111,7 +111,7 @@ export function buildClientBotResponse(rawMessage, { products = [], activePhase 
 
   if (/(certif|veg|vegetarian|sugar|gmp|fda|dubai|uae|quality|ingredients)/i.test(lower)) {
     return {
-      text: 'All Protect Gummies are formulated in pharma-grade facilities with technical guidance from our USA team—100% vegetarian pectin, FSSAI licensed, and zero artificial colours.',
+      text: 'All Protect Gummies are formulated in pharma-grade facilities with technical guidance from our USA team—FSSAI licensed, zero added sugar, and zero artificial colours.',
       quickReplies: hideProducts ? ['Early Access Info', 'Talk to Team'] : ['Browse Gummies', 'Sleep & Calm', 'Skin & Hair'],
       matchedProducts: [],
     }

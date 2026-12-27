@@ -232,7 +232,7 @@ function drawCoverPage(logoImg, options) {
   const pillars = [
     'Pharmaceutical-Grade & Lab-Tested Quality Standards',
     'Trusted Globally  •  Formulated Under USA Technical Guidance',
-    '100% Vegetarian, Sugar-Free Delicious Gummy Format',
+    'Clean-Label, Sugar-Free Delicious Gummy Format',
     `${options.productCount} Premium Daily Wellness Formulations (30 Gummies / Jar)`,
   ]
   ctx.textAlign = 'left'
