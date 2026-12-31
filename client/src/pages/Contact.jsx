@@ -60,6 +60,13 @@ export default function Contact() {
             <p className="contact-row-icon"><Mail size={14} aria-hidden="true" /> <span>sales@protectgummies.com</span></p>
           </div>
           <div className="contact-detail">
+            <h4>India Merchant &amp; Registered Office</h4>
+            <p><strong>AS MEDCONNECT</strong> (Proprietor: Shakeel Khan)</p>
+            <p>GSTIN: 27JGYPK6322L3ZE &bull; Udyam: UDYAM-MH-26-0315152</p>
+            <p>Flat No. C-1501, 15th Floor, Elina Living, Katraj Hadapsar Road, Mohammad Wadi, Pune, Maharashtra 411060, India</p>
+            <p style={{ marginTop: '6px' }}><strong>Dispatch Desk:</strong> Shop No. 23, Ground Floor, The Vue, Near Sai Service, Kondhwa BK, NIBM Road, Pune, Maharashtra 411048, India</p>
+          </div>
+          <div className="contact-detail">
             <h4>Business Hours</h4>
             <p>Mon – Sat: 9:00 AM – 6:00 PM IST</p>
             <p>Sunday: Closed</p>

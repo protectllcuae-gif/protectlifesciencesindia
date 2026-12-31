@@ -23,13 +23,16 @@ const BUSINESS_IDENTITY_NOTE = (
       Business Entity &amp; Grievance Officer Details
     </strong>
     <div>
-      <strong>Brand &amp; Legal Entity:</strong> Protect Life Sciences FZE LLC (Protect Gummies — India Storefront)
+      <strong>India Merchant &amp; Operating Entity:</strong> AS MEDCONNECT (Proprietor: Shakeel Khan) — Authorized India Online Storefront Operator for Protect Gummies (Protect Life Sciences)
     </div>
     <div>
-      <strong>India Operations &amp; Dispatch Desk:</strong> Pune, Maharashtra 411048, India
+      <strong>Registered Office (GST Principal Place of Business):</strong> Flat No. C-1501, 15th Floor, Elina Living, Katraj Hadapsar Road, Mohammad Wadi, Pune, Maharashtra 411060, India
     </div>
     <div>
-      <strong>Regulatory &amp; Tax Identifiers:</strong> FSSAI License &amp; GSTIN printed on every retail bottle label and tax invoice (updated on storefront prior to public commercial launch).
+      <strong>India Operations &amp; Dispatch Desk (Udyam):</strong> Shop No. 23, Ground Floor, The Vue, Near Sai Service, Kondhwa BK, NIBM Road, Pune, Maharashtra 411048, India
+    </div>
+    <div>
+      <strong>Regulatory &amp; Tax Identifiers:</strong> GSTIN: <strong>27JGYPK6322L3ZE</strong> &bull; Udyam Registration: <strong>UDYAM-MH-26-0315152</strong> (FSSAI License &amp; GSTIN printed on every retail bottle label and tax invoice).
     </div>
     <div>
       <strong>Grievance Officer &amp; Privacy Desk:</strong> Customer Care &amp; Privacy Officer &bull;{' '}
@@ -96,7 +99,7 @@ export function PrivacyPolicy() {
         },
         {
           heading: '3. Third-Party Service Providers & Data Security',
-          body: 'Online payments are processed through PCI-DSS compliant gateways (HDFC Bank SmartGateway and authorized partners) using encrypted HTTPS connections and server-side verification — we never store card numbers, CVVs, or UPI PINs. Orders are fulfilled using Bigship Logistics for courier dispatch and live tracking. Authentication and database records are secured on Google Firebase with strict role-based access controls. With your consent, we use Google Analytics 4 (GA4), Google Tag Manager (GTM), Meta Pixel, and Meta Conversions API (with SHA-256 hashed identifiers), as well as Meta WhatsApp Cloud API for order & opt-in reminders.',
+          body: 'Online payments are processed through PCI-DSS compliant gateways (Razorpay, HDFC Bank SmartGateway, and authorized partners) using encrypted HTTPS connections and server-side verification — we never store card numbers, CVVs, or UPI PINs. Orders are fulfilled by AS MEDCONNECT using Bigship Logistics for courier dispatch and live tracking. Authentication and database records are secured on Google Firebase with strict role-based access controls. With your consent, we use Google Analytics 4 (GA4), Google Tag Manager (GTM), Meta Pixel, and Meta Conversions API (with SHA-256 hashed identifiers), as well as Meta WhatsApp Cloud API for order & opt-in reminders.',
         },
         {
           heading: '4. Children’s Privacy & 18+ Age Requirement',
@@ -142,13 +145,48 @@ export function Terms() {
         },
         {
           heading: '4. Order Verification, Payment & Acceptance',
-          body: 'Orders placed online are confirmed upon successful payment verification via HDFC Bank SmartGateway (or authorized payment gateways) or Cash on Delivery (COD) confirmation. Protect Life Sciences reserves the right to cancel orders exhibiting fraudulent activity, pricing errors, stock unavailability, or unserviceable pin codes, with a full refund for any prepaid amount.',
+          body: 'Orders placed online on protectgummies.com are sold and fulfilled in India by AS MEDCONNECT (GSTIN: 27JGYPK6322L3ZE) and confirmed upon successful payment verification via Razorpay (UPI, Credit/Debit Cards, Netbanking), HDFC Bank SmartGateway, or Cash on Delivery (COD) confirmation. AS MEDCONNECT / Protect Life Sciences reserves the right to cancel orders exhibiting fraudulent activity, pricing errors, stock unavailability, or unserviceable pin codes, with a full refund for any prepaid amount.',
         },
         {
           heading: '5. Intellectual Property & Licensing',
           body: 'All Protect Life Sciences trademarks, product photography, formulations, copy, and licensed fonts/assets displayed on this storefront remain the property of Protect Life Sciences FZE LLC or their respective licensors and may not be reproduced without written permission.',
         },
       ]}
+    />
+  )
+}
+
+export function ShippingPolicy() {
+  return (
+    <PolicyShell
+      title="Shipping & Delivery Policy"
+      description="Order dispatch timelines, India shipping charges, Bigship courier delivery windows, and live order tracking for Protect Gummies (AS MEDCONNECT)."
+      updatedAt="December 2026"
+      sections={[
+        {
+          heading: '1. Dispatch & Processing Time',
+          body: 'All confirmed orders placed on protectgummies.com are processed and dispatched by AS MEDCONNECT within 24–48 business hours (Monday to Saturday, excluding public holidays) from our Pune, Maharashtra dispatch hub via Bigship Logistics and leading national courier partners.',
+        },
+        {
+          heading: '2. Shipping Charges (India)',
+          body: 'Free standard shipping applies automatically to all orders of ₹999 or above across India. For orders below ₹999, a transparent flat shipping fee of ₹99 is displayed clearly at checkout prior to payment.',
+        },
+        {
+          heading: '3. Estimated Delivery Timelines',
+          body: 'Standard delivery across India takes 3–7 business days from dispatch depending on the destination pin code (metro cities typically receive orders within 2–4 business days; remote areas within 5–7 business days).',
+        },
+        {
+          heading: '4. Order Tracking & Delivery Support',
+          body: 'Once your order is dispatched, tracking details and courier AWB numbers are shared via email/WhatsApp and displayed live in My Account (Dashboard). For delivery assistance, contact +91 7385060011 or sales@protectgummies.com with your Order ID.',
+        },
+      ]}
+      extra={
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px', marginTop: '8px' }}>
+          <Link to="/refund-policy" className="btn btn-outline-dark" style={{ fontSize: '13px', padding: '10px 18px' }}>
+            View Cancellation &amp; Refund Policy
+          </Link>
+        </div>
+      }
     />
   )
 }
