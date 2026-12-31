@@ -273,7 +273,7 @@ export default function Shop() {
         </div>
       </section>
 
-      <EarlyAccessMarquee to="/#early-access" />
+      <EarlyAccessMarquee />
 
       <div className="shop-catalog-wrap container">
         {!activePhase.hideProducts && (
