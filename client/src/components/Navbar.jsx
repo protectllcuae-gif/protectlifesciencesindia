@@ -178,7 +178,7 @@ export default function Navbar({ cart, currentUser, userRole }) {
                   {!activePhase.allowPurchase ? (
                     <div style={{ padding: '16px', textAlign: 'center' }}>
                       <p className="navbar-pill__cart-empty" style={{ marginBottom: '12px' }}>
-                        Ordering is coming soon — join Early Access for your launch discount.
+                        Ordering is coming soon — first 200 Early Access customers get 20% OFF at launch.
                       </p>
                       <a href="/#early-access" className="btn btn-gold navbar-pill__cart-view" onClick={() => setCartOpen(false)}>
                         Join Early Access

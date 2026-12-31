@@ -8,7 +8,7 @@ export default function EarlyAccessSection({
   compact = false,
   eyebrow = 'COMING SOON · EARLY ACCESS',
   title = 'Launching Soon — Join Early Access',
-  subtitle = 'Explore our full nutraceutical gummy lineup today. Register for Early Access below to be notified the moment ordering opens and unlock your exclusive launch discount.',
+  subtitle = 'Explore our full nutraceutical gummy lineup today. Register for Early Access below to be notified the moment ordering opens — the first 200 Early Access customers get 20% OFF at launch.',
   source = 'home_early_access',
 }) {
   const { verifyAndRegisterLead } = useCampaign()
@@ -60,7 +60,7 @@ export default function EarlyAccessSection({
           }),
         }).catch(() => {})
       }
-      showToast('You are on the Early Access list! Watch for your launch discount.', 'success')
+      showToast('You are on the Early Access list! First 200 Early Access customers get 20% OFF at launch.', 'success')
       setName('')
       setEmail('')
       setWhatsapp('')
@@ -100,7 +100,7 @@ export default function EarlyAccessSection({
                 </div>
                 <div className="ea-perk-item">
                   <Tag size={15} aria-hidden="true" style={{ flexShrink: 0, color: '#e8c872' }} />
-                  <span>Exclusive Early Access member discount at launch</span>
+                  <span><strong>20% OFF at launch</strong> for the first 200 Early Access customers</span>
                 </div>
                 <div className="ea-perk-item">
                   <ShieldCheck size={15} aria-hidden="true" style={{ flexShrink: 0, color: '#6ee7b7' }} />
@@ -115,7 +115,7 @@ export default function EarlyAccessSection({
                   <CheckCircle2 size={36} color="#34d399" style={{ marginBottom: '10px' }} />
                   <h3>You&apos;re on the Early Access List</h3>
                   <p>
-                    Thank you, <strong>{registeredLead.name || 'Member'}</strong>! We&apos;ll notify you on email &amp; WhatsApp with your exclusive discount as soon as ordering goes live.
+                    Thank you, <strong>{registeredLead.name || 'Member'}</strong>! We&apos;ll notify you on email &amp; WhatsApp as soon as ordering goes live — our first 200 Early Access customers unlock <strong>20% OFF</strong> at launch.
                   </p>
                 </div>
               ) : (

@@ -237,21 +237,21 @@ function buildEarlyAccessWelcomeEmail(lead = {}) {
   const name = escapeHtml(safeName)
   const bodyHtml = `
     <p style="margin:0 0 14px;">Hi <strong>${name}</strong>,</p>
-    <p style="margin:0 0 14px;">Thank you for joining the <strong>Protect Gummies Early Access</strong> list! You&apos;re officially reserved for priority launch access and an exclusive Early Access discount the moment ordering opens.</p>
+    <p style="margin:0 0 14px;">Thank you for joining the <strong>Protect Gummies Early Access</strong> list! You&apos;re officially reserved for priority launch access — our <strong>first 200 Early Access customers get 20% OFF</strong> the moment ordering opens.</p>
     <p style="margin:0 0 18px;">We&apos;ll notify you first by email and WhatsApp as soon as our inaugural India batch opens for checkout.</p>
     <div style="text-align:center;margin:20px 0 8px;">
       <a href="${SITE_URL}/shop" style="display:inline-block;background:#0c261c;color:#f4d786;text-decoration:none;padding:12px 24px;border-radius:999px;font-weight:700;font-size:13.5px;">Preview the Gummy Lineup</a>
     </div>`
 
   return {
-    subject: 'Welcome to Protect Gummies Early Access!',
+    subject: 'Welcome to Protect Gummies Early Access — 20% OFF for First 200!',
     html: wrapEmailLayout({
-      preheader: 'Your Early Access spot & exclusive launch discount are reserved.',
+      preheader: 'Your Early Access spot is reserved — first 200 customers unlock 20% OFF at launch.',
       heading: 'Welcome to Early Access',
       bodyHtml,
       includeUnsubscribe: true,
     }),
-    text: `Hi ${safeName}, thank you for joining Protect Gummies Early Access! We'll notify you first with your exclusive launch discount when ordering opens. Preview the lineup at ${SITE_URL}/shop. To unsubscribe, reply UNSUBSCRIBE or visit ${SITE_URL}/data-deletion.`,
+    text: `Hi ${safeName}, thank you for joining Protect Gummies Early Access! Our first 200 Early Access customers get 20% OFF when ordering opens. Preview the lineup at ${SITE_URL}/shop. To unsubscribe, reply UNSUBSCRIBE or visit ${SITE_URL}/data-deletion.`,
   }
 }
 
