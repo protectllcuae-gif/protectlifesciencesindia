@@ -14,6 +14,7 @@ import {
 import WellnessGoalsAndStories from '../components/WellnessGoalsAndStories'
 import BestSellerShowcase from '../components/BestSellerShowcase'
 import EarlyAccessSection from '../components/EarlyAccessSection'
+import EarlyAccessMarquee from '../components/EarlyAccessMarquee'
 import { useProducts } from '../context/ProductContext'
 import { useCampaign } from '../context/CampaignContext'
 import { resolveBundleProducts, seedBundles } from '../bundles-catalog'
@@ -257,6 +258,8 @@ export default function Home() {
           </div>
         </div>
       </section>
+
+      <EarlyAccessMarquee to="/#early-access" />
 
       {isEarlyAccessOpen && <EarlyAccessSection source="home_early_access" />}
 
