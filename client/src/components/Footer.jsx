@@ -39,7 +39,8 @@ export default function Footer() {
           {activePhase.allowPurchase && <Link to="/checkout">Checkout</Link>}
           <Link to="/privacy-policy">Privacy Policy</Link>
           <Link to="/terms">Terms &amp; Conditions</Link>
-          <Link to="/refund-policy">Shipping &amp; Refunds</Link>
+          <Link to="/shipping-policy">Shipping Policy</Link>
+          <Link to="/refund-policy">Cancellation &amp; Refunds</Link>
           <Link to="/cookie-policy">Cookie Policy</Link>
           <Link to="/data-deletion">Data Deletion Request</Link>
           <button
@@ -55,7 +56,8 @@ export default function Footer() {
           <h4>Contact &amp; Business</h4>
           <p className="footer__contact-row"><Phone size={13} aria-hidden="true" /> <span>+91 7385060011</span></p>
           <p className="footer__contact-row"><Mail size={13} aria-hidden="true" /> <span>sales@protectgummies.com</span></p>
-          <p className="footer__biz-meta">Protect Life Sciences FZE LLC · India Dispatch Desk, Pune 411048</p>
+          <p className="footer__biz-meta">Operated in India by <strong>AS MEDCONNECT</strong> (GSTIN: 27JGYPK6322L3ZE)</p>
+          <p className="footer__biz-meta">Reg. Office: Flat C-1501, Elina Living, Mohammad Wadi, Pune 411060 · Dispatch: Shop 23, The Vue, NIBM Road, Pune 411048</p>
           <p className="footer__biz-meta">Grievance &amp; Privacy Officer: sales@protectgummies.com</p>
           <a href={whatsappUrl} target="_blank" rel="noopener noreferrer" className="footer__wa">
             <MessageCircle size={14} aria-hidden="true" />
@@ -64,7 +66,7 @@ export default function Footer() {
         </div>
       </div>
       <div className="footer__bottom">
-        <p>&copy; {new Date().getFullYear()} Protect Life Sciences FZE LLC. All rights reserved. Nutraceuticals are not intended to diagnose, treat, cure, or prevent any disease.</p>
+        <p>&copy; {new Date().getFullYear()} Protect Life Sciences · Operated in India by AS MEDCONNECT. All rights reserved. Nutraceuticals are not intended to diagnose, treat, cure, or prevent any disease.</p>
       </div>
     </footer>
   )

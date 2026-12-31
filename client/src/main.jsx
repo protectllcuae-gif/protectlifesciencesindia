@@ -27,6 +27,7 @@ const Admin = lazy(() => import('./pages/Admin'))
 const AdminLogin = lazy(() => import('./pages/AdminLogin'))
 const PrivacyPolicy = lazy(() => import('./pages/LegalPages').then((m) => ({ default: m.PrivacyPolicy })))
 const Terms = lazy(() => import('./pages/LegalPages').then((m) => ({ default: m.Terms })))
+const ShippingPolicy = lazy(() => import('./pages/LegalPages').then((m) => ({ default: m.ShippingPolicy })))
 const RefundPolicy = lazy(() => import('./pages/LegalPages').then((m) => ({ default: m.RefundPolicy })))
 const CookiePolicy = lazy(() => import('./pages/LegalPages').then((m) => ({ default: m.CookiePolicy })))
 const DataDeletionPage = lazy(() => import('./pages/LegalPages').then((m) => ({ default: m.DataDeletionPage })))
@@ -71,6 +72,7 @@ createRoot(document.getElementById('root')).render(
                     <Route path="launch-demo" element={<Home />} />
                     <Route path="privacy-policy" element={<PrivacyPolicy />} />
                     <Route path="terms" element={<Terms />} />
+                    <Route path="shipping-policy" element={<ShippingPolicy />} />
                     <Route path="refund-policy" element={<RefundPolicy />} />
                     <Route path="cookie-policy" element={<CookiePolicy />} />
                     <Route path="data-deletion" element={<DataDeletionPage />} />
