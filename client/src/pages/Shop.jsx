@@ -2,6 +2,7 @@ import React, { useEffect, useState, useMemo } from 'react'
 import { Link, useOutletContext, useSearchParams } from 'react-router-dom'
 import { ArrowRight, Package, ShoppingBag, SlidersHorizontal, Trash2, X } from 'lucide-react'
 import ProductCard from '../components/ProductCard'
+import EarlyAccessMarquee from '../components/EarlyAccessMarquee'
 import { useProducts } from '../context/ProductContext'
 import { useCampaign } from '../context/CampaignContext'
 import { resolveBundleProducts, seedBundles } from '../bundles-catalog'
@@ -271,6 +272,8 @@ export default function Shop() {
           <p>Thoughtfully formulated gummies for everyday immunity, energy, beauty, and rest.</p>
         </div>
       </section>
+
+      <EarlyAccessMarquee to="/#early-access" />
 
       <div className="shop-catalog-wrap container">
         {!activePhase.hideProducts && (

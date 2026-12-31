@@ -14715,3 +14715,62 @@ textarea:focus-visible,
     padding-top: calc(var(--staging-banner-height, 34px) + 12px);
   }
 }
+
+/* ── Early Access 20% OFF Marquee Strip ── */
+.ea-marquee-bar {
+  background: linear-gradient(90deg, #092218 0%, #113a2a 50%, #092218 100%);
+  border-top: 1px solid rgba(232, 200, 114, 0.35);
+  border-bottom: 1px solid rgba(232, 200, 114, 0.35);
+  overflow: hidden;
+  white-space: nowrap;
+  position: relative;
+  z-index: 2;
+}
+
+.ea-marquee-bar__link {
+  display: block;
+  text-decoration: none;
+  color: #f4d786;
+  padding: 11px 0;
+}
+
+.ea-marquee-bar__track {
+  display: inline-flex;
+  width: max-content;
+  animation: marqueeScroll 26s linear infinite;
+}
+
+.ea-marquee-bar:hover .ea-marquee-bar__track {
+  animation-play-state: paused;
+}
+
+.ea-marquee-bar__group {
+  display: inline-flex;
+  align-items: center;
+  gap: 44px;
+  padding-right: 44px;
+  flex-shrink: 0;
+}
+
+.ea-marquee-bar__item {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: #f4d786;
+}
+
+.ea-marquee-bar__icon {
+  color: #fbbf24;
+  flex-shrink: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ea-marquee-bar__track {
+    animation: none;
+    white-space: normal;
+  }
+}
