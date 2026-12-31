@@ -114,7 +114,7 @@ describe('Evergreen Live Storefront & Preserved Early Access Leads', () => {
     })
     expect(screen.getByText('aarav.sharma@gmail.com')).toBeInTheDocument()
     expect(screen.getByText(/\+91 9820145678/)).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /Activate "EARLY25" in Firebase/i })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /Activate "EARLY20" in Firebase/i })).toBeInTheDocument()
     expect(screen.getByRole('link', { name: /Open Bulk Email/i })).toHaveAttribute(
       'href',
       expect.stringContaining('aarav.sharma%40gmail.com')

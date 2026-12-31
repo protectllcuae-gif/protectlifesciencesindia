@@ -27,13 +27,14 @@ export default function CampaignManager({ permissions = { canManageSettings: tru
   const [loadError, setLoadError] = useState('')
   const [searchTerm, setSearchTerm] = useState('')
 
-  const [discountCode, setDiscountCode] = useState('EARLY25')
-  const [discountPercent, setDiscountPercent] = useState('25')
+  const [discountCode, setDiscountCode] = useState('EARLY20')
+  const [discountPercent, setDiscountPercent] = useState('20')
+  const [discountMaxUses, setDiscountMaxUses] = useState('200')
   const [emailSubject, setEmailSubject] = useState(
-    'Thank You for Choosing Protect Gummies! Your Exclusive Early Access Discount'
+    'Thank You for Choosing Protect Gummies! Your Exclusive 20% OFF Early Access Discount'
   )
   const [emailBody, setEmailBody] = useState(
-    'Hi {{name}},\n\nThank you so much for registering early and choosing Protect Gummies! We are officially live and thrilled to welcome you.\n\nAs a token of appreciation for being one of our Early Access members, enjoy {{discount}}% OFF your order using your exclusive code: {{code}}\n\nShop the collection here: https://www.protectgummies.com/shop\n\nWarm regards,\nTeam Protect Life Sciences\n\n---\nYou received this email because you registered for Protect Gummies Early Access.\nTo unsubscribe from future marketing emails, reply UNSUBSCRIBE or visit https://www.protectgummies.com/data-deletion'
+    'Hi {{name}},\n\nThank you so much for registering early and choosing Protect Gummies! We are officially live and thrilled to welcome you.\n\nAs a token of appreciation for our first 200 Early Access customers, enjoy {{discount}}% OFF your order using your exclusive code: {{code}} (limited to the first 200 redemptions).\n\nShop the collection here: https://www.protectgummies.com/shop\n\nWarm regards,\nTeam Protect Life Sciences\n\n---\nYou received this email because you registered for Protect Gummies Early Access.\nTo unsubscribe from future marketing emails, reply UNSUBSCRIBE or visit https://www.protectgummies.com/data-deletion'
   )
 
   const [creatingCoupon, setCreatingCoupon] = useState(false)
@@ -105,8 +106,8 @@ export default function CampaignManager({ permissions = { canManageSettings: tru
   )
 
   const formatMessageForLead = (leadName = 'Valued Member') => {
-    const cleanCode = discountCode.trim().toUpperCase() || 'EARLY25'
-    const pct = String(discountPercent || '25').trim()
+    const cleanCode = discountCode.trim().toUpperCase() || 'EARLY20'
+    const pct = String(discountPercent || '20').trim()
     return emailBody
       .replace(/\{\{name\}\}/gi, leadName || 'Valued Member')
       .replace(/\{\{code\}\}/gi, cleanCode)
@@ -125,7 +126,8 @@ export default function CampaignManager({ permissions = { canManageSettings: tru
 
   const handleActivateEarlyCoupon = async () => {
     const cleanCode = discountCode.trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '')
-    const pct = Math.min(90, Math.max(1, Number(discountPercent) || 25))
+    const pct = Math.min(90, Math.max(1, Number(discountPercent) || 20))
+    const parsedMaxUses = Math.max(0, parseInt(discountMaxUses, 10) || 0)
     if (!cleanCode) {
       setCouponError('Please enter a valid coupon code (letters and numbers).')
       return
@@ -141,17 +143,24 @@ export default function CampaignManager({ permissions = { canManageSettings: tru
           discount: pct,
           type: 'percentage',
           minOrder: 0,
-          maxUses: 0,
+          maxUses: parsedMaxUses,
           usedCount: 0,
           active: true,
           audience: 'early_access',
-          description: `Early Access Thank-You Discount (${pct}% OFF)`,
+          description:
+            parsedMaxUses > 0
+              ? `Early Access Launch Discount (${pct}% OFF · First ${parsedMaxUses} customers)`
+              : `Early Access Thank-You Discount (${pct}% OFF)`,
           updatedAt: serverTimestamp(),
         },
         { merge: true }
       )
       setDiscountCode(cleanCode)
-      setCouponNotice(`Coupon "${cleanCode}" (${pct}% OFF) is active in Firebase and ready for checkout!`)
+      setCouponNotice(
+        parsedMaxUses > 0
+          ? `Coupon "${cleanCode}" (${pct}% OFF, limited to first ${parsedMaxUses} customers) is active in Firebase and ready for checkout!`
+          : `Coupon "${cleanCode}" (${pct}% OFF) is active in Firebase and ready for checkout!`
+      )
     } catch (err) {
       setCouponError(err?.message || 'Failed to save coupon to Firestore.')
     } finally {
@@ -314,7 +323,7 @@ export default function CampaignManager({ permissions = { canManageSettings: tru
             disabled={creatingCoupon}
             className="admin-btn admin-btn--gold admin-btn--sm"
           >
-            <Ticket size={14} /> {creatingCoupon ? 'Saving...' : `Activate "${discountCode.trim().toUpperCase() || 'EARLY25'}" in Firebase`}
+            <Ticket size={14} /> {creatingCoupon ? 'Saving...' : `Activate "${discountCode.trim().toUpperCase() || 'EARLY20'}" in Firebase`}
           </button>
         </div>
 
@@ -337,7 +346,7 @@ export default function CampaignManager({ permissions = { canManageSettings: tru
                 type="text"
                 value={discountCode}
                 onChange={(e) => setDiscountCode(e.target.value.toUpperCase())}
-                placeholder="EARLY25"
+                placeholder="EARLY20"
               />
             </label>
             <label>
@@ -348,7 +357,17 @@ export default function CampaignManager({ permissions = { canManageSettings: tru
                 max="90"
                 value={discountPercent}
                 onChange={(e) => setDiscountPercent(e.target.value)}
-                placeholder="25"
+                placeholder="20"
+              />
+            </label>
+            <label>
+              Max Uses (First N Customers · 0 = unlimited)
+              <input
+                type="number"
+                min="0"
+                value={discountMaxUses}
+                onChange={(e) => setDiscountMaxUses(e.target.value)}
+                placeholder="200"
               />
             </label>
           </div>
