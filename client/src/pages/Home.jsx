@@ -259,7 +259,7 @@ export default function Home() {
         </div>
       </section>
 
-      <EarlyAccessMarquee to="/#early-access" />
+      <EarlyAccessMarquee />
 
       {isEarlyAccessOpen && <EarlyAccessSection source="home_early_access" />}
 

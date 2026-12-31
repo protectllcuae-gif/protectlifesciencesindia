@@ -14769,8 +14769,25 @@ textarea:focus-visible,
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .ea-marquee-bar {
+    white-space: normal;
+  }
+
   .ea-marquee-bar__track {
     animation: none;
+    width: 100%;
     white-space: normal;
+    justify-content: center;
+  }
+
+  .ea-marquee-bar__group {
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 8px 24px;
+    padding: 0 16px;
+  }
+
+  .ea-marquee-bar__group[aria-hidden="true"] {
+    display: none;
   }
 }
