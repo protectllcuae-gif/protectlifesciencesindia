@@ -11382,15 +11382,11 @@ body,
   width: 100%;
 }
 
-.vs-carousel-wrap::after {
-  content: '';
-  position: absolute;
-  top: 0;
-  right: 0;
-  bottom: 8px;
-  width: 48px;
-  background: linear-gradient(90deg, rgba(10, 36, 27, 0) 0%, rgba(10, 36, 27, 0.88) 100%);
-  pointer-events: none;
+@media (min-width: 1024px) {
+  .vs-carousel-track {
+    -webkit-mask-image: linear-gradient(90deg, #000 0%, #000 calc(100% - 36px), transparent 100%);
+    mask-image: linear-gradient(90deg, #000 0%, #000 calc(100% - 36px), transparent 100%);
+  }
 }
 
 .vs-carousel-track {
@@ -12417,16 +12413,18 @@ body,
 
   .vs-carousel-track {
     gap: 12px;
+    align-items: stretch;
+    padding-right: 12px;
   }
 
   .vs-video-card--vertical {
-    width: 176px;
-    height: 290px;
+    width: 164px;
+    height: 248px;
   }
 
   .vs-video-card--horizontal {
-    width: 284px;
-    height: 184px;
+    width: 248px;
+    height: 248px;
   }
 
   .vs-frame--vertical {
