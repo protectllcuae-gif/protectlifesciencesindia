@@ -11419,13 +11419,13 @@ body,
 }
 
 .vs-video-card--vertical {
-  width: 206px;
-  height: 332px;
+  width: 232px;
+  height: 380px;
 }
 
 .vs-video-card--horizontal {
-  width: 396px;
-  height: 244px;
+  width: 440px;
+  height: 280px;
 }
 
 .vs-video-card:hover {
@@ -12418,13 +12418,13 @@ body,
   }
 
   .vs-video-card--vertical {
-    width: 164px;
-    height: 248px;
+    width: 204px;
+    height: 344px;
   }
 
   .vs-video-card--horizontal {
-    width: 248px;
-    height: 248px;
+    width: min(300px, 78vw);
+    height: 344px;
   }
 
   .vs-frame--vertical {
