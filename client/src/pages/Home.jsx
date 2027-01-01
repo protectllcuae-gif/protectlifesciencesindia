@@ -189,10 +189,10 @@ export default function Home() {
             <div className="hero-d2c__copy">
               <span className="hero-d2c__eyebrow">GUMMY SUPPLEMENTS EDITION</span>
               <h1 className="hero-d2c__title">
-                Made to Fit.
+                Made to Fit.{' '}
                 <br />
                 <span className="hero-d2c__title-accent">
-                  Formulated
+                  Formulated{' '}
                   <br className="hero-d2c__desktop-br" />{' '}
                   to Matter.
                 </span>

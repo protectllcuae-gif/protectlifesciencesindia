@@ -416,7 +416,7 @@ export default function VideoShowcase() {
                 <img src={vid.posterUrl} alt={vid.title} loading="lazy" />
                 <span className="vs-video-card__scrim" aria-hidden="true" />
 
-                <div className="vs-video-card__top">
+                <div className="vs-video-card__top" aria-hidden="true">
                   <span className="vs-video-card__badge">
                     {isVertical ? <Smartphone size={11} /> : <Monitor size={11} />}
                     <span>{isVertical ? '9:16' : '16:9'}</span>
@@ -428,7 +428,7 @@ export default function VideoShowcase() {
                   <Play size={20} fill="currentColor" />
                 </span>
 
-                <div className="vs-video-card__bottom">
+                <div className="vs-video-card__bottom" aria-hidden="true">
                   <span className="vs-video-card__cat">{vid.category}</span>
                   <strong>{vid.title}</strong>
                 </div>

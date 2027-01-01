@@ -1,5 +1,6 @@
 import React from 'react'
 import { Link } from 'react-router-dom'
+import { Globe, ShieldCheck, Truck } from 'lucide-react'
 import SEO from '../components/SEO'
 
 export default function About() {
@@ -34,9 +35,9 @@ export default function About() {
           </p>
         </div>
         <div className="about-image-block">
-          <div className="about-badge">🇮🇳 Pan-India Delivery</div>
-          <div className="about-badge" style={{ marginTop: '12px' }}>🌍 20+ Global Markets</div>
-          <div className="about-badge" style={{ marginTop: '12px' }}>✅ FSSAI Licensed</div>
+          <div className="about-badge"><Truck size={16} aria-hidden="true" style={{ marginRight: '8px', verticalAlign: 'text-bottom' }} />Pan-India Delivery</div>
+          <div className="about-badge" style={{ marginTop: '12px' }}><Globe size={16} aria-hidden="true" style={{ marginRight: '8px', verticalAlign: 'text-bottom' }} />20+ Global Markets</div>
+          <div className="about-badge" style={{ marginTop: '12px' }}><ShieldCheck size={16} aria-hidden="true" style={{ marginRight: '8px', verticalAlign: 'text-bottom' }} />FSSAI Licensed</div>
         </div>
       </section>
 

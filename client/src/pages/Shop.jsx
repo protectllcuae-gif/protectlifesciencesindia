@@ -328,7 +328,9 @@ export default function Shop() {
 
                     return (
                       <article key={bundleKey} className="bundle-card shop-bundle-card">
-                        <span className="bundle-card__badge">{bundle.badge || 'Curated Bundle'}</span>
+                        <div className="bundle-card__top">
+                          <span className="bundle-card__badge">{bundle.badge || 'Curated Bundle'}</span>
+                        </div>
                         <Link
                           to={`/bundle/${bundle.slug}`}
                           className="bundle-card__visual bundle-card__visual--single"

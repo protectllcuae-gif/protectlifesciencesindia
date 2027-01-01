@@ -25,7 +25,7 @@ export default function Footer() {
         </div>
 
         <div className="footer__col">
-          <h4>Quick Links</h4>
+          <h3>Quick Links</h3>
           <Link to="/">Home</Link>
           <Link to="/shop">Shop</Link>
           <Link to="/about">About Us</Link>
@@ -33,7 +33,7 @@ export default function Footer() {
         </div>
 
         <div className="footer__col">
-          <h4>Customer &amp; Policies</h4>
+          <h3>Customer &amp; Policies</h3>
           <Link to="/dashboard">My Account</Link>
           {activePhase.allowPurchase && <Link to="/cart">Cart</Link>}
           {activePhase.allowPurchase && <Link to="/checkout">Checkout</Link>}
@@ -53,7 +53,7 @@ export default function Footer() {
         </div>
 
         <div className="footer__col">
-          <h4>Contact &amp; Business</h4>
+          <h3>Contact &amp; Business</h3>
           <p className="footer__contact-row"><Phone size={13} aria-hidden="true" /> <span>+91 7385060011</span></p>
           <p className="footer__contact-row"><Mail size={13} aria-hidden="true" /> <span>sales@protectgummies.com</span></p>
           <p className="footer__biz-meta">Operated in India by <strong>AS MEDCONNECT</strong> (GSTIN: 27JGYPK6322L3ZE)</p>

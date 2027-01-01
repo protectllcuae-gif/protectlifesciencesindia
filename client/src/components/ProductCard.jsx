@@ -96,7 +96,9 @@ export default function ProductCard({ product, onQuickView }) {
 
   const nameParts = String(product.name || '').split(' - ')
   const displayTitle = nameParts[0] || product.name
-  const displaySubtitle = nameParts[1] ? nameParts[1].replace(', ', ' · ') : product.category || ''
+  const displaySubtitle = nameParts[1]
+    ? nameParts[1].replace(/\s*Flavour,\s*/i, ' · ').replace(', ', ' · ')
+    : product.category || ''
 
   return (
     <article className="product-card" style={{ position: 'relative' }}>

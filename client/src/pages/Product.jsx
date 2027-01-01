@@ -229,7 +229,7 @@ export default function Product() {
                   Launch Price Coming Soon
                 </span>
               ) : (
-                <span className="pdp-price-current">₹{numericPrice}</span>
+                <span className="pdp-price-current">₹{numericPrice.toLocaleString('en-IN')}</span>
               )}
               <a href="#productReviewsAnchor" className="pdp-rating-line" style={{ textDecoration: 'none' }}>
                 <span className="pdp-pack-note">Zero Added Sugar · 30 Gummies</span>
@@ -304,16 +304,18 @@ export default function Product() {
                     className={`pdp-btn pdp-btn--cart ${addedToCart ? 'pdp-btn--added' : ''}`}
                     onClick={handleAddToCart}
                     disabled={isOutOfStock}
+                    aria-label={isOutOfStock ? 'Out of Stock' : addedToCart ? 'Added to Cart' : existingCartQty > 0 ? `Add More to Cart (${existingCartQty} in Cart)` : 'Add to Cart'}
                     style={{ opacity: isOutOfStock ? 0.55 : 1, cursor: isOutOfStock ? 'not-allowed' : 'pointer' }}
                     id="addToCartBtn"
                   >
                     <ShoppingCart size={16} />
-                    <span>{isOutOfStock ? 'Out of Stock' : addedToCart ? 'Added to Cart ✓' : existingCartQty > 0 ? `Add More to Cart (${existingCartQty} in Cart)` : 'Add to Cart'}</span>
+                    <span>{isOutOfStock ? 'Out of Stock' : addedToCart ? 'Added ✓' : existingCartQty > 0 ? `Add More (${existingCartQty})` : 'Add to Cart'}</span>
                   </button>
                   {existingCartQty > 0 && removeFromCart && (
                     <button
                       type="button"
                       className="pdp-btn pdp-btn--remove"
+                      aria-label="Remove from Cart"
                       onClick={() => {
                         const cartMatch = cart.find((c) => c.slug === product.slug || c.id === product.id)
                         removeFromCart(cartMatch?.slug || product.slug)
@@ -322,7 +324,7 @@ export default function Product() {
                       id="removeFromCartBtn"
                     >
                       <Trash2 size={15} />
-                      <span>Remove from Cart</span>
+                      <span>Remove</span>
                     </button>
                   )}
                   <button
@@ -382,6 +384,7 @@ export default function Product() {
 
         {/* ── Tabbed Editorial Details (Overview, Ingredients, How to Use, Nutritional Info, Reviews) ── */}
         <div className="container pdp-tabs-section">
+          <div className="pdp-tabs-bar-wrap">
           <div className="pdp-tabs-bar" role="tablist" aria-label="Product details">
             {[
               { id: 'overview', label: 'Overview' },
@@ -404,6 +407,7 @@ export default function Product() {
                 {tab.label}
               </button>
             ))}
+          </div>
           </div>
 
           <div className="pdp-tab-panel">
@@ -479,7 +483,7 @@ export default function Product() {
                       <Link to={`/product/${item.slug}`} className="pdp-bundle-item">
                         <img src={item.image_url} alt={item.name} loading="lazy" />
                         <span className="pdp-bundle-item-name">{item.name.split(' - ')[0]}</span>
-                        <strong>₹{item.price}</strong>
+                        <strong>₹{Number(item.price || 0).toLocaleString('en-IN')}</strong>
                       </Link>
                     </React.Fragment>
                   ))}
@@ -519,7 +523,7 @@ export default function Product() {
             <p className="eyebrow">CURATED FOR YOU</p>
             <h2>You May Also Like</h2>
           </div>
-          <div className="product-grid">
+          <div className="product-grid product-grid--4col">
             {relatedProducts.map((p) => (
               <ProductCard key={p.id} product={p} />
             ))}
