@@ -11419,13 +11419,13 @@ body,
 }
 
 .vs-video-card--vertical {
-  width: 232px;
-  height: 380px;
+  width: 206px;
+  height: 332px;
 }
 
 .vs-video-card--horizontal {
-  width: 440px;
-  height: 280px;
+  width: 396px;
+  height: 244px;
 }
 
 .vs-video-card:hover {
@@ -12413,18 +12413,16 @@ body,
 
   .vs-carousel-track {
     gap: 12px;
-    align-items: stretch;
-    padding-right: 12px;
   }
 
   .vs-video-card--vertical {
-    width: 204px;
-    height: 344px;
+    width: 176px;
+    height: 290px;
   }
 
   .vs-video-card--horizontal {
-    width: min(300px, 78vw);
-    height: 344px;
+    width: 284px;
+    height: 184px;
   }
 
   .vs-frame--vertical {
