@@ -364,34 +364,37 @@ export default function VideoShowcase() {
   return (
     <div id="watchDiscover" className="vs-section-card" aria-label="Watch and Discover Videos">
       <div className="vs-header">
-        <div className="vs-header__copy">
-          <span className="section-kicker" style={{ color: '#e8c872' }}>
+        <div className="vs-header__top">
+          <span className="section-kicker" style={{ color: '#e8c872', marginBottom: 0 }}>
             WATCH &amp; DISCOVER
           </span>
-          <h3>Watch &amp; Discover Protect Gummies</h3>
+
+          <div className="vs-header__controls">
+            <div className="vs-playlist-nav">
+              <button
+                type="button"
+                onClick={() => scrollTrack(-1)}
+                aria-label="Scroll videos left"
+              >
+                <ChevronLeft size={17} />
+              </button>
+              <button
+                type="button"
+                onClick={() => scrollTrack(1)}
+                aria-label="Scroll videos right"
+              >
+                <ChevronRight size={17} />
+              </button>
+            </div>
+            <Link to="/shop" className="vs-explore-link">
+              <span>Explore</span>
+              <span className="vs-explore-full"> Full Lineup</span>
+              <ArrowRight size={13} aria-hidden="true" />
+            </Link>
+          </div>
         </div>
 
-        <div className="vs-header__controls">
-          <div className="vs-playlist-nav">
-            <button
-              type="button"
-              onClick={() => scrollTrack(-1)}
-              aria-label="Scroll videos left"
-            >
-              <ChevronLeft size={17} />
-            </button>
-            <button
-              type="button"
-              onClick={() => scrollTrack(1)}
-              aria-label="Scroll videos right"
-            >
-              <ChevronRight size={17} />
-            </button>
-          </div>
-          <Link to="/shop" className="vs-explore-link">
-            Explore Full Lineup <ArrowRight size={13} aria-hidden="true" />
-          </Link>
-        </div>
+        <h3 className="vs-header__title">Watch &amp; Discover Protect Gummies</h3>
       </div>
 
       {/* ── Horizontal Side-Scroll Video Cards ── */}

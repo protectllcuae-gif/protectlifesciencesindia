@@ -11310,7 +11310,7 @@ body,
 ══════════════════════════════════════════════════════ */
 .vs-section-card {
   border-radius: 24px;
-  padding: 38px 36px 40px;
+  padding: 28px;
   background:
     radial-gradient(ellipse at 10% 10%, rgba(45, 106, 79, 0.36), transparent 52%),
     linear-gradient(145deg, #071e15 0%, #0d2f22 58%, #092118 100%);
@@ -11325,35 +11325,33 @@ body,
 
 .vs-header {
   display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: 16px 24px;
-  margin-bottom: 22px;
+  flex-direction: column;
+  gap: 10px;
+  margin-bottom: 20px;
 }
 
-.vs-header__copy h3 {
+.vs-header__top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.vs-header__title {
   font-family: 'Cormorant Garamond', Georgia, serif;
-  font-size: clamp(26px, 2.8vw, 34px);
+  font-size: clamp(24px, 2.8vw, 34px);
   font-weight: 500;
   color: #ffffff;
-  margin: 0 0 6px;
-  line-height: 1.1;
-}
-
-.vs-header__copy p {
   margin: 0;
-  font-size: 13.5px;
-  color: rgba(248, 244, 236, 0.78);
-  max-width: 54ch;
-  line-height: 1.5;
+  line-height: 1.12;
 }
 
 .vs-header__controls {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   max-width: 100%;
 }
 
@@ -11361,10 +11359,10 @@ body,
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 8px 14px;
-  border-radius: 999px;
-  background: rgba(232, 200, 114, 0.12);
-  border: 1px solid rgba(232, 200, 114, 0.36);
+  padding: 7px 14px;
+  border-radius: 6px;
+  background: rgba(232, 200, 114, 0.08);
+  border: 1px solid rgba(232, 200, 114, 0.42);
   color: #e8c872;
   font-size: 12px;
   font-weight: 700;
@@ -11373,7 +11371,7 @@ body,
 }
 
 .vs-explore-link:hover {
-  background: rgba(232, 200, 114, 0.22);
+  background: rgba(232, 200, 114, 0.2);
 }
 
 .vs-carousel-wrap {
@@ -11391,7 +11389,7 @@ body,
 
 .vs-carousel-track {
   display: flex;
-  align-items: center;
+  align-items: flex-end;
   gap: 16px;
   overflow-x: auto;
   scroll-snap-type: x mandatory;
@@ -12407,27 +12405,42 @@ body,
 
 @media (max-width: 768px) {
   .vs-section-card {
-    width: calc(100% + 6vw);
-    max-width: calc(100% + 6vw);
-    margin-inline: -3vw;
-    padding: 24px 16px 28px;
-    border-radius: 20px;
+    width: 100%;
+    max-width: 100%;
+    margin-inline: 0;
+    padding: 20px 16px 22px;
+    border-radius: 18px;
+  }
+
+  .vs-header {
+    gap: 10px;
+    margin-bottom: 16px;
+  }
+
+  .vs-header__title {
+    font-size: clamp(19px, 5.4vw, 24px);
+    white-space: nowrap;
+  }
+
+  .vs-explore-full {
+    display: none;
   }
 
   .vs-carousel-track {
     gap: 12px;
-    margin-inline: -16px;
-    padding: 6px 16px 10px;
+    align-items: flex-end;
+    margin-inline: 0;
+    padding: 4px 2px 8px;
   }
 
   .vs-video-card--vertical {
     width: 176px;
-    height: 290px;
+    height: 300px;
   }
 
   .vs-video-card--horizontal {
-    width: 284px;
-    height: 184px;
+    width: 254px;
+    height: 176px;
   }
 
   .vs-frame--vertical {
