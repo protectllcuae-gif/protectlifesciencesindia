@@ -11310,7 +11310,7 @@ body,
 ══════════════════════════════════════════════════════ */
 .vs-section-card {
   border-radius: 24px;
-  padding: 28px;
+  padding: 38px 36px 40px;
   background:
     radial-gradient(ellipse at 10% 10%, rgba(45, 106, 79, 0.36), transparent 52%),
     linear-gradient(145deg, #071e15 0%, #0d2f22 58%, #092118 100%);
@@ -12407,12 +12407,17 @@ body,
 
 @media (max-width: 768px) {
   .vs-section-card {
-    padding: 18px 14px;
-    border-radius: 18px;
+    width: calc(100% + 6vw);
+    max-width: calc(100% + 6vw);
+    margin-inline: -3vw;
+    padding: 24px 16px 28px;
+    border-radius: 20px;
   }
 
   .vs-carousel-track {
     gap: 12px;
+    margin-inline: -16px;
+    padding: 6px 16px 10px;
   }
 
   .vs-video-card--vertical {
