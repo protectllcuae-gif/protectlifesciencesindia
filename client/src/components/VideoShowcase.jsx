@@ -369,7 +369,6 @@ export default function VideoShowcase() {
             WATCH &amp; DISCOVER
           </span>
           <h3>Watch &amp; Discover Protect Gummies</h3>
-          <p>Tap any vertical reel or widescreen film card to open and play.</p>
         </div>
 
         <div className="vs-header__controls">
